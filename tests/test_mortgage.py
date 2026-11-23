@@ -135,6 +135,18 @@ class Correctie(unittest.TestCase):
         self.assertEqual(mortgage.balance_at(p, s, "2024-08", c), 300000)
         self.assertEqual((s[-1]["month"], s[-1]["balance"]), ("2025-01", 0))
 
+    def test_einde_blijft_het_einde_van_de_looptijd(self):
+        p = part(principal=1200000, term=12)
+        s = mortgage.schedule(p, (), [corr("2026-06-30", 500000)])
+        self.assertEqual(s[-1]["month"], "2026-06")                        # rij voor de correctie
+        self.assertEqual(mortgage.end_month(p, s), "2025-01")              # contract loopt niet langer
+
+    def test_einde_bij_eerder_aflossen(self):
+        p = part(principal=1200000, rate=0.0, term=12)
+        self.assertEqual(mortgage.end_month(p, mortgage.schedule(p, (), [corr("2024-04-30", 0)])), "2024-04")
+        self.assertEqual(mortgage.end_month(p, mortgage.schedule(p)), "2025-01")
+        self.assertIsNone(mortgage.end_month(p, []))
+
     def test_afgelost_zonder_latere_correctie_stopt_het_schema(self):
         p = part(principal=1200000, rate=0.0, term=12)
         s = mortgage.schedule(p, (), [corr("2024-04-30", 0)])

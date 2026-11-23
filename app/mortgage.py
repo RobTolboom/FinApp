@@ -29,6 +29,14 @@ def opening_balance(part, corrections=()):
     return int(early[-1]["balance"]) if early else int(part["principal"])
 
 
+def end_month(part, sched):
+    """Laatste maand van het schema binnen de looptijd. Een correctie na de
+    looptijd voegt rijen toe, maar verschuift het einde van het contract niet."""
+    end = _add(part["start"][:7], int(part["term_months"]))
+    months = [r["month"] for r in sched if r["month"] <= end]
+    return months[-1] if months else None
+
+
 def schedule(part, rates=(), corrections=()):
     """Geeft een lijst maanden met dict(month, interest, repayment, extra,
     balance). 'extra' is wat een correctie in die maand extra van de
