@@ -7,11 +7,13 @@ import itertools
 import os
 import random
 import sys
+import tempfile
 import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 
+import app  # noqa: E402
 import mortgage  # noqa: E402
 
 
@@ -84,11 +86,11 @@ class Correctie(unittest.TestCase):
         self.assertEqual(s[-1]["balance"], 0)
         self.assertEqual(s[-1]["month"], "2054-01")                        # looptijd blijft gelijk
 
-    def test_in_of_voor_de_startmaand_is_de_beginstand(self):
+    def test_in_de_startmaand_is_de_beginstand(self):
         """#33"""
         p = part()
         expected = mortgage.schedule(part(principal=19000000))
-        for date in ("2024-01-20", "2024-01-01", "2023-11-30"):
+        for date in ("2024-01-20", "2024-01-01", "2024-01-31"):
             with self.subTest(datum=date):
                 c = [corr(date, 19000000)]
                 s = mortgage.schedule(p, (), c)
@@ -96,11 +98,21 @@ class Correctie(unittest.TestCase):
                 self.assertEqual(s[0]["interest"], 63333)                  # 190.000 x 4% / 12
                 self.assertEqual(mortgage.balance_at(p, s, "2024-01", c), 19000000)
 
+    def test_voor_de_startmaand_telt_niet(self):
+        # bijvoorbeeld 2014 getikt in plaats van 2024: de cijfers veranderen niet
+        p = part()
+        for date in ("2023-12-31", "2014-06-30"):
+            with self.subTest(datum=date):
+                c = [corr(date, 15000000)]
+                s = mortgage.schedule(p, (), c)
+                self.assertEqual(s, mortgage.schedule(p))
+                self.assertEqual(mortgage.balance_at(p, s, "2024-01", c), 20000000)
+
     def test_voor_de_ingangsdatum_nog_geen_restschuld(self):
         self.assertIsNone(mortgage.balance_at(part(), [], "2023-12", [corr("2023-11-30", 19000000)]))
 
-    def test_laatste_vroege_correctie_telt(self):
-        c = [corr("2023-10-01", 18000000), corr("2024-01-10", 19500000)]
+    def test_laatste_correctie_in_de_startmaand_telt(self):
+        c = [corr("2023-10-01", 18000000), corr("2024-01-05", 19000000), corr("2024-01-10", 19500000)]
         self.assertEqual(mortgage.schedule(part(), (), c), mortgage.schedule(part(principal=19500000)))
 
     def test_lineair_stap_volgt_de_beginstand(self):
@@ -158,6 +170,44 @@ class Correctie(unittest.TestCase):
         s = mortgage.schedule(p, (), c)
         self.assertEqual(mortgage.balance_at(p, s, "2027-02", c), 5000000)
         self.assertEqual(mortgage.balance_at(p, s, "2027-04", c), 2000000)
+
+
+class CorrectieInvoer(unittest.TestCase):
+    """Correcties via /api/mortgage, zoals de app ze opslaat en teruggeeft."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = app.Store(os.path.join(self.dir.name, "finapp.db"))
+        self.store.mortgage_action({"action": "add_part", "name": "Leningdeel 1", "principal": "12000",
+                                    "rate": "4", "years": "1", "start": "2024-01-15", "kind": "annuitair"})
+        self.id = self.parts()[0]["id"]
+
+    def parts(self):
+        return self.store.data()["mortgage"]["parts"]
+
+    def add(self, date, balance="5000"):
+        self.store.mortgage_action({"action": "add_corr", "id": self.id, "date": date, "balance": balance})
+
+    def test_voor_de_ingangsdatum_geweigerd(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.add("2014-01-31")
+        self.assertEqual(str(ctx.exception), "Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
+        self.assertEqual(self.parts()[0]["corrections"], [])
+
+    def test_in_de_startmaand_toegestaan(self):
+        self.add("2024-01-01", "11000")
+        self.assertEqual(self.parts()[0]["corrections"], [{"date": "2024-01-01", "balance": 1100000}])
+
+    def test_onbekend_leningdeel(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.store.mortgage_action({"action": "add_corr", "id": self.id + 1, "date": "2024-06-30",
+                                        "balance": "5000"})
+        self.assertEqual(str(ctx.exception), "Onbekend leningdeel")
+
+    def test_einddatum_na_correctie_na_de_looptijd(self):
+        self.add("2026-06-30")
+        self.assertEqual(self.parts()[0]["end_month"], "2025-01")
 
 
 class ExtraAflossing(unittest.TestCase):

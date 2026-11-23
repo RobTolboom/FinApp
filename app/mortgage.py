@@ -5,7 +5,8 @@ ingangsdatum en aflosvorm (annuitair, lineair of aflossingsvrij).
 Renteherzieningen gelden vanaf de maand van hun datum. Een correctie zet de
 restschuld op een bekende waarde (bijvoorbeeld uit het jaaroverzicht van de
 bank of na een extra aflossing); vanaf daar wordt verder gerekend. Een
-correctie in of vóór de maand van de ingangsdatum is de beginstand.
+correctie in de maand van de ingangsdatum is de beginstand; een correctie
+daarvoor telt niet mee.
 
 Bedragen in centen. Maand = 'YYYY-MM'. De eerste termijn valt in de maand
 na de ingangsdatum.
@@ -23,9 +24,11 @@ def _add(key, n):
 
 def opening_balance(part, corrections=()):
     """Restschuld bij de ingangsdatum: de hoofdsom, of de laatste correctie
-    in of vóór de startmaand."""
+    in de startmaand. Een correctie van vóór de startmaand telt niet mee: het
+    leningdeel bestond toen nog niet, dus het is vrijwel zeker een tikfout in
+    het jaartal."""
     start = part["start"][:7]
-    early = [c for c in sorted(corrections, key=lambda c: c["date"]) if c["date"][:7] <= start]
+    early = [c for c in sorted(corrections, key=lambda c: c["date"]) if c["date"][:7] == start]
     return int(early[-1]["balance"]) if early else int(part["principal"])
 
 

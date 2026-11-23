@@ -444,6 +444,11 @@ class Store:
                 c.execute("DELETE FROM mortgage_rates WHERE part_id=? AND date=?", (int(body["id"]), body["date"]))
             elif act == "add_corr":
                 date.fromisoformat(body["date"])
+                row = c.execute("SELECT start FROM mortgage_parts WHERE id=?", (int(body["id"]),)).fetchone()
+                if not row:
+                    raise ValueError("Onbekend leningdeel")
+                if body["date"][:7] < row["start"][:7]:
+                    raise ValueError("Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
                 c.execute("INSERT OR REPLACE INTO mortgage_corrections VALUES (?,?,?)",
                           (int(body["id"]), body["date"], _cents(body["balance"])))
             elif act == "del_corr":
