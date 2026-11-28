@@ -49,6 +49,16 @@ Goedkeuring voor de ene actie geldt niet automatisch voor de volgende.
 Begin van een sessie
 1. `git switch main && git pull origin main`
 
+UI-ontwerp
+- Grotere UI-wijzigingen en nieuwe schermen eerst op het ontwerpcanvas
+  *FinApp – Schermen*, volgens [`docs/ui/ontwerpcanvas.md`](docs/ui/ontwerpcanvas.md).
+  Alleen verzonnen gegevens; de link naar het canvas komt niet in de
+  repository. In een PR die de UI raakt, houdt Claude het voorstel op het
+  canvas gelijk aan de code; na de merge vervangt het voorstel het scherm
+  op *Productie*.
+- Kleine schermpunten gaan als issue via het formulier *Schermpunt*
+  (label `ui`), zonder canvas.
+
 Na een codewijziging
 1. `python3 -m py_compile app/*.py`
 2. De app starten met een wegwerpdatabase en de wijziging in de browser
