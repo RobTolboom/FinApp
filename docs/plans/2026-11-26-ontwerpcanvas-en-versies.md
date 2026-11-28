@@ -3,7 +3,7 @@
 Datum: 2026-11-26
 Branch: nog te bepalen (`docs/ontwerpcanvas` en `feat/versienummer`)
 Status: besluiten genomen op 2026-11-28, uitvoering nog niet gestart
-Issue: nog aan te maken (wens, zie *Tekst voor het issue* onderaan)
+Issue: #73
 
 ## In het kort
 
