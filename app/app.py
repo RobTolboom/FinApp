@@ -125,12 +125,25 @@ def _months(a, b):
 
 
 def _cents(v):
-    s = str(v).strip().replace("\u20ac", "").replace(" ", "")
+    """Bedrag uit een invoerveld naar centen, zonder float. De komma is het
+    decimaalteken; punten in groepen van drie scheiden duizendtallen
+    (450.000), een losse punt is een decimaalteken (12.5). Meer dan twee
+    decimalen wordt geweigerd in plaats van stil afgerond; nullen daarna
+    mogen (0,280)."""
+    raw = str(v).strip()
+    s = raw.replace("\u20ac", "").replace(" ", "").replace("\u00a0", "")
     if "," in s:
         s = s.replace(".", "").replace(",", ".")
     elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", s):
         s = s.replace(".", "")          # 450.000 = vierhonderdvijftigduizend
-    return int(round(float(s) * 100))
+    m = re.fullmatch(r"([+-]?)(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(2) or m.group(3)):
+        raise ValueError("Bedrag '%s' is geen getal" % raw)
+    sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
+    if dec[2:].strip("0"):
+        raise ValueError("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
+    cents = int(whole) * 100 + int((dec + "00")[:2])
+    return -cents if sign == "-" else cents
 
 
 EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6", "#c98a4b"]

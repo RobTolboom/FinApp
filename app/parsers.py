@@ -46,6 +46,22 @@ def _hash(*parts):
     return h.hexdigest()[:20]
 
 
+def _xml_amount(text):
+    """Bedrag uit CAMT.053 (xs:decimal, zoals '1234.56') naar centen, zonder
+    float. Nullen na de tweede decimaal mogen ('12.340'); een ander cijfer
+    daar is een fractie van een cent en wordt geweigerd in plaats van stil
+    afgerond. Een onleesbaar bedrag geeft ValueError."""
+    s = (text or "").strip()
+    m = re.fullmatch(r"\+?(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(1) or m.group(2)):
+        raise ValueError("Bedrag '%s' is geen getal" % s)
+    whole, dec = m.group(1) or "0", m.group(2) or ""
+    if dec[2:].strip("0"):
+        raise ImportFout("Bedrag '%s' heeft meer dan twee decimalen; "
+                         "het bestand is niet geïmporteerd." % s)
+    return int(whole) * 100 + int((dec + "00")[:2])
+
+
 # ---------------------------------------------------------------- normalisatie
 
 _SPLIT2 = re.compile(r"\s{2,}")
@@ -145,7 +161,7 @@ def parse_camt053(data):
         if el is None or (el.get("Ccy") or "EUR").upper() != "EUR":
             return None
         try:
-            c = int(round(float(el.text) * 100))
+            c = _xml_amount(el.text)
         except (TypeError, ValueError):
             return None
         own_sign = t(det, "c:CdtDbtInd")
@@ -167,7 +183,7 @@ def parse_camt053(data):
                 raise ImportFout("Rekening %s bevat boekingen in %s. FinApp rekent alleen in euro; "
                                  "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN", ccy))
             amt = t(ntry, "c:Amt")
-            cents = int(round(float(amt) * 100))
+            cents = _xml_amount(amt)
             sign = t(ntry, "c:CdtDbtInd")
             if sign == "DBIT":
                 cents = -cents
@@ -380,7 +396,7 @@ def camt_balances(data):
             dt = bal.find("c:Dt/c:Dt", ns)
             if code is None or amt is None or dt is None:
                 continue
-            cents = int(round(float(amt.text) * 100))
+            cents = _xml_amount(amt.text)
             if sign is not None and sign.text == "DBIT":
                 cents = -cents
             out.append({"account": iban, "date": dt.text.strip(), "kind": code.text.strip(), "amount": cents})
