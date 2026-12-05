@@ -94,25 +94,30 @@ gecommit is, zodat de codehash die van de getagde code is.
    de tabel hierboven. Commit als `chore: release X.Y.Z`, open een pull
    request en herschrijf het concept in gewone taal (zie hierboven).
 
-2. **Na de merge**, op de bijgewerkte `main`:
+2. **Na de merge**: zoek de commit van de release-PR op `main` (de
+   squash-commit `chore: release X.Y.Z`) en controleer op die commit:
 
    ```bash
+   git switch --detach <commit>
    python3 tools/release.py
+   git switch main
    ```
 
-   Controleer dat versie en codehash gelijk zijn aan die in de tekst uit
-   stap 1. Stond er intussen nog iets anders op `main`, gebruik dan de hash
-   uit deze run.
+   Versie en codehash moeten gelijk zijn aan die in de tekst uit stap 1.
 
-3. **Release op GitHub**: *Releases → Draft a new release*, tag `vX.Y.Z` op
-   `main`, titel `FinApp X.Y.Z`, en de herschreven releasetekst.
+3. **Release op GitHub**: *Releases → Draft a new release*, tag `vX.Y.Z`,
+   als *Target* **de commit van de release-PR** (niet zomaar de nieuwste
+   `main`: is er na de release-PR nog iets in `app/` gemerged, dan klopt de
+   codehash in de releasetekst anders niet), titel `FinApp X.Y.Z`, en de
+   herschreven releasetekst.
 
 4. **Controleren** op de computer of NAS waar FinApp draait: na bijwerken en
    herstarten moeten versie en codehash in de app gelijk zijn aan die in de
    release.
 
-**De eerste release (`1.0.0`)** slaat de versie ophogen in stap 1 over:
-`app/version.py` staat al op `1.0.0`. Begin daar bij stap 2.
+**De eerste release (`1.0.0`)** heeft geen release-PR: `app/version.py`
+staat al op `1.0.0`. Draai `python3 tools/release.py` op de commit die de
+release wordt, en zet de tag in stap 3 op diezelfde commit.
 
 Het publiceren van een Docker-image bij een release volgt in een volgende
 stap; zie `docs/plans/2026-12-05-releases-en-docker.md`.

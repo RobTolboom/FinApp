@@ -98,6 +98,11 @@ Een release (alleen als de eigenaar erom vraagt; zie `docs/release.md`)
   Dit maakt de branch ook op GitHub aan. Lost één branch meerdere issues
   op, koppel hem dan aan het eerste issue; de andere worden via de pull
   request gekoppeld.
+- Uitzondering: lost de branch een issue maar **gedeeltelijk** op, maak hem
+  dan niet vanuit het issue aan, maar met `git switch -c`, en noem het
+  issue in de pull request met `Zie #nr`. GitHub sluit een issue bij de
+  merge van een gekoppelde branch, ook als de pull request alleen
+  `Zie #nr` zegt.
 - Wijs alles waar je aan werkt toe aan wie eraan werkt, zodat niemand er
   dubbel aan begint en zichtbaar is wie waarmee bezig is:
   - een issue zodra het werk begint:
