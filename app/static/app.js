@@ -1321,8 +1321,8 @@ document.addEventListener("click", async (e) => {
       const vac = $("#l-vac") && $("#l-vac").value;
       if (vac) {
         const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
-        await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
-        toast(`Label aangemaakt met ${uids.length} transacties`);
+        const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
+        toast(`Label aangemaakt met ${done.count} transacties`);
       } else toast("Label aangemaakt");
       await reload();
     }

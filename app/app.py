@@ -526,18 +526,29 @@ class Store:
         return {"ok": True}
 
     def tx_labels(self, body):
-        lid, uids = int(body["label_id"]), list(body.get("uids") or [])
+        """Een label toekennen aan of weghalen van transacties. Alleen bestaande
+        transacties krijgen een label: berekende regels (zoals de aflossing bij
+        de hypotheeksplitsing) hebben een uid die niet in transactions staat
+        (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
+        dus zonder transacties die het label al hadden of niet hadden."""
+        lid = int(body["label_id"])
+        uids = list(dict.fromkeys(body.get("uids") or []))
+        remove = body.get("action") == "remove"
+        count = 0
         with self.lock, self.conn() as c:
-            if body.get("action") == "remove":
-                c.executemany("DELETE FROM tx_labels WHERE uid=? AND label_id=?", [(u, lid) for u in uids])
-            else:
-                # Alleen bestaande transacties: berekende regels (zoals de
-                # aflossing bij de hypotheeksplitsing) hebben een uid die niet
-                # in transactions staat en krijgen geen label (#37).
-                uids = [u for u in uids
-                        if c.execute("SELECT 1 FROM transactions WHERE uid=?", (u,)).fetchone()]
-                c.executemany("INSERT OR IGNORE INTO tx_labels VALUES (?,?)", [(u, lid) for u in uids])
-        return {"ok": True, "count": len(uids)}
+            # per 500, onder de limiet van SQLite voor het aantal parameters
+            for i in range(0, len(uids), 500):
+                part = uids[i:i + 500]
+                marks = ",".join("?" * len(part))
+                if remove:
+                    cur = c.execute("DELETE FROM tx_labels WHERE label_id=? AND uid IN (%s)" % marks,
+                                    [lid] + part)
+                else:
+                    cur = c.execute("INSERT OR IGNORE INTO tx_labels (uid, label_id) "
+                                    "SELECT uid, ? FROM transactions WHERE uid IN (%s)" % marks,
+                                    [lid] + part)
+                count += cur.rowcount
+        return {"ok": True, "count": count}
 
     # ------------------------------------------------------------ vermogen
     def asset(self, body):
