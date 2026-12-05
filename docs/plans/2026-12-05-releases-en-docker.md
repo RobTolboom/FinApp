@@ -89,7 +89,8 @@ werkwijze met het ontwerpcanvas) blijft daar.
 
 ### Deel A: versienummer en codehash (#73)
 
-- **`app/version.py`**: alleen `VERSION = "1.0.0"`.
+- **`app/version.py`**: `VERSION = "1.0.0"` en de functie `code_hash()`
+  (zie hieronder).
 - **Codehash** (zie *Besluiten*): een functie `code_hash()` in
   `app/version.py` die bij het starten de SHA-256 berekent over per
   bestand een regel `<sha256>  <pad>` (pad relatief en met `/`), gesorteerd
@@ -131,13 +132,18 @@ werkwijze met het ontwerpcanvas) blijft daar.
 ### Deel B: Docker-image (#25, #43)
 
 - **`Dockerfile`** in de hoofdmap:
-  - `FROM python:3.12-slim@sha256:…`, vastgezet op een digest; bijwerken is
-    een bewuste wijziging in een PR;
+  - `FROM python:3.12-slim@sha256:…`, vastgezet op de digest van de
+    **index voor alle platforms** (uit `docker buildx imagetools inspect
+    python:3.12-slim`), niet die van één platform: anders bouwt een van de
+    twee runners op het verkeerde basisimage. Bijwerken is een bewuste
+    wijziging in een PR; `docs/release.md` noemt de controle;
   - een gebruiker `finapp` (UID/GID 1000), `WORKDIR /app`, `COPY app/` en
     `LICENSE`;
   - `ENV FINAPP_DB=/data/finapp.db FINAPP_HOST=0.0.0.0
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1`;
-  - `VOLUME /data`, `EXPOSE 8765`, `USER finapp`;
+  - `RUN mkdir /data && chown finapp:finapp /data` vóór `VOLUME /data`,
+    zodat ook een container zonder gekoppelde map kan schrijven; daarna
+    `EXPOSE 8765`, `USER finapp`;
   - `HEALTHCHECK` met Python zelf (er zit geen `curl` in het slim-image):
     een verzoek naar `http://127.0.0.1:<poort>/`, met de poort uit
     `FINAPP_PORT` (standaard 8765), net als de app zelf; elk HTTP-antwoord,
@@ -147,9 +153,13 @@ werkwijze met het ontwerpcanvas) blijft daar.
   - OCI-labels voor versie, commit, bron en licentie, gevuld via
     `--build-arg` in de workflow.
 - **`.dockerignore`**: alles weigeren, alleen `app/` en `LICENSE` toelaten,
-  en daarbinnen weer weigeren wat niet bij de code hoort: `__pycache__`,
-  verborgen bestanden (`.DS_Store`), `@eaDir` en `#recycle`. Zo bevat een
-  lokaal gebouwd image hetzelfde als dat uit de workflow.
+  en daarbinnen weer weigeren wat niet bij de code hoort: `**/__pycache__`,
+  `**/.*` (zoals `.DS_Store`), `**/@eaDir` en `**/#recycle`. **Let op:** in
+  een `.dockerignore` is een regel die met `#` begint commentaar; `#recycle`
+  alleen zou dus niets uitsluiten, en een prullenbak met bijvoorbeeld een
+  verwijderde database kon in het image komen. Daarom het voorvoegsel
+  `**/`. Zo bevat een lokaal gebouwd image hetzelfde als dat uit de
+  workflow; de acceptatiecriteria controleren de inhoud.
 - **Controle bij het starten** (`app/app.py`): is de map van de database,
   of de database zelf, niet schrijfbaar, dan stopt de app direct met een
   melding die zegt welke gebruiker (UID/GID) schrijfrechten nodig heeft en
@@ -182,9 +192,11 @@ werkwijze met het ontwerpcanvas) blijft daar.
   van `docker compose restart`.
 
 - **`.github/workflows/release.yml`**, `on: release: types: [published,
-  released]`, `permissions: contents: read, packages: write`, met een
-  `concurrency`-groep per tag zodat twee runs voor dezelfde release nooit
-  tegelijk lopen. De imagenaam staat vast als `ghcr.io/robtolboom/finapp`,
+  released]`, `permissions: contents: read, packages: write`. Bouwen heeft
+  een `concurrency`-groep per tag; **tags verplaatsen** heeft één
+  `concurrency`-groep voor de hele repository, zodat ook twee verschillende
+  releases kort na elkaar hun tags na elkaar verplaatsen en nooit op een
+  verouderde lijst beslissen. De imagenaam staat vast als `ghcr.io/robtolboom/finapp`,
   in kleine letters (`GITHUB_REPOSITORY` is `RobTolboom/FinApp`, en een
   imagenaam met hoofdletters wordt geweigerd).
   - Code ophalen gaat zoals in `controle.yml` (alleen de commit van de tag).
@@ -204,13 +216,18 @@ werkwijze met het ontwerpcanvas) blijft daar.
     4. is het geen prerelease: *tags verplaatsen* (zie hieronder);
     5. de workflow toont de codehash van de getagde code in zijn log.
   - Bij **`released`** (een gewone release, of een prerelease die gewoon
-    wordt): bestaat `X.Y.Z` al op GHCR, dan *tags verplaatsen*; bestaat het
-    nog niet, dan stopt de run zonder fout, want de run voor `published`
-    bouwt het en verplaatst daarna zelf de tags. Het event zegt niet of een
-    release eerst een prerelease was, en de volgorde van de twee runs ligt
-    niet vast; daarom is *tags verplaatsen* idempotent: twee keer uitvoeren
-    geeft hetzelfde resultaat.
-  - **Tags verplaatsen** gebeurt alleen naar een **hogere** versie, en
+    wordt): wachten tot `X.Y.Z` op GHCR staat, hoogstens 30 minuten (bij
+    een gewone release bouwt de run voor `published` het intussen), en dan
+    *tags verplaatsen*. Staat het image er na 30 minuten nog niet, dan
+    wordt de run **rood**: bijvoorbeeld een prerelease waarvan de build
+    mislukte en die toch gewoon is gemaakt. Zo blijft niemand ongemerkt op
+    een oude versie. Het event zegt niet of een release eerst een
+    prerelease was, en de volgorde van de runs ligt niet vast; daarom is
+    *tags verplaatsen* idempotent: twee keer uitvoeren geeft hetzelfde
+    resultaat.
+  - **Tags verplaatsen** haalt de lijst met releases pas binnen de eigen
+    `concurrency`-groep op, vlak voor het verplaatsen, en gebeurt alleen
+    naar een **hogere** versie, en
     alleen gewone releases tellen mee (geen prereleases, geen concepten):
     `X.Y` alleen als `X.Y.Z` de hoogste gewone release in `X.Y.*` is, `X`
     alleen als het de hoogste in `X.*` is, `latest` alleen als het de
@@ -285,7 +302,8 @@ werkwijze met het ontwerpcanvas) blijft daar.
 |---|---|
 | Een kapotte release wordt automatisch uitgerold | Eerst een prerelease met alleen een vaste tag, testen op de eigen NAS, dan pas de verplaatsbare tags; omzettingen maken een back-up en de app start niet als het mislukt |
 | Een patch op een oudere lijn trekt `1` of `latest` terug naar een versie die een al omgezette database weigert | Tags alleen naar een hogere versie verplaatsen; zie *Deel C* |
-| Twee runs voor dezelfde release lopen door elkaar (`published` en `released`) | `concurrency`-groep per tag; `released` doet alleen iets voor een prerelease die gewoon wordt, en controleert eerst dat het image bestaat |
+| Runs lopen door elkaar: `published` en `released` van één release, of twee releases kort na elkaar | Tags verplaatsen in één `concurrency`-groep voor de hele repository, met de lijst met releases vlak ervoor opgehaald; het verplaatsen is idempotent; `released` wacht op het image en wordt rood als het er niet komt |
+| Persoonlijke gegevens in het image via een map die de `.dockerignore` mist | Patronen met `**/` (een regel die met `#` begint is commentaar); de acceptatiecriteria controleren de inhoud van het image |
 | Wie releases kan maken, draait code op andermans NAS | Alleen de eigenaar publiceert; ruleset op `v*`-tags; de workflow start alleen bij een gepubliceerde release; codehash in app en releasetekst |
 | Persoonlijke gegevens in het image | `.dockerignore` die alleen `app/` en `LICENSE` toelaat; `privacy_check.py` in de workflow vóór het bouwen |
 | Bestaande installaties starten niet na de overstap naar een gebruiker die niet root is | Overstapstappen in de README; een nieuwe controle bij het starten stopt met een duidelijke melding als `data/` of de database niet schrijfbaar is (deel B) |
@@ -302,7 +320,7 @@ werkwijze met het ontwerpcanvas) blijft daar.
   hash.
 - `docker build` op de Mac levert een image dat start, niet als root
   draait, `healthy` wordt, en alleen in `/data` schrijft (ook met
-  `read_only: true`).
+  `read_only: true`), zowel met een gekoppelde map als zonder.
 - Een prerelease `v1.0.0` levert op GHCR `1.0.0` voor amd64 en arm64,
   zonder `1`, `1.0` of `latest`; de release gewoon maken verplaatst die drie
   tags. Een gewone release publiceren levert één build op, geen twee.
