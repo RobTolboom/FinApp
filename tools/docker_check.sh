@@ -18,7 +18,9 @@ WORK="$(mktemp -d)"
 CONTAINERS=()
 
 cleanup() {
-    for c in "${CONTAINERS[@]+"${CONTAINERS[@]}"}"; do docker rm -f "$c" >/dev/null 2>&1 || true; done
+    # -v: ook het anonieme volume voor /data van deze testcontainers;
+    # gekoppelde mappen en benoemde volumes blijven staan
+    for c in "${CONTAINERS[@]+"${CONTAINERS[@]}"}"; do docker rm -f -v "$c" >/dev/null 2>&1 || true; done
     docker image rm -f "$IMAGE" >/dev/null 2>&1 || true
     chmod -R u+rwx "$WORK" 2>/dev/null || true
     rm -rf "$WORK"
