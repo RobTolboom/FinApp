@@ -564,13 +564,41 @@ class Store:
         return {"ok": True}
 
     def tx_labels(self, body):
-        lid, uids = int(body["label_id"]), list(body.get("uids") or [])
+        """Een label toekennen aan of weghalen van transacties. Alleen bestaande
+        transacties krijgen een label: berekende regels (zoals de aflossing bij
+        de hypotheeksplitsing) hebben een uid die niet in transactions staat
+        (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
+        dus zonder transacties die het label al hadden of niet hadden."""
+        try:
+            lid = int(body.get("label_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Ongeldig label")
+        raw = body.get("uids") or []
+        if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
+            raise ValueError("Ongeldige lijst met transacties")
+        uids = list(dict.fromkeys(raw))
+        if body.get("action") not in ("add", "remove"):
+            raise ValueError("Onbekende actie")
+        remove = body["action"] == "remove"
+        count = 0
         with self.lock, self.conn() as c:
-            if body.get("action") == "remove":
-                c.executemany("DELETE FROM tx_labels WHERE uid=? AND label_id=?", [(u, lid) for u in uids])
-            else:
-                c.executemany("INSERT OR IGNORE INTO tx_labels VALUES (?,?)", [(u, lid) for u in uids])
-        return {"ok": True, "count": len(uids)}
+            # Een label dat intussen (bijv. in een ander venster) is verwijderd,
+            # krijgt geen nieuwe rijen. Weghalen mag altijd.
+            if not remove and not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
+                raise ValueError("Dit label bestaat niet meer; laad de pagina opnieuw")
+            # per 500, onder de limiet van SQLite voor het aantal parameters
+            for i in range(0, len(uids), 500):
+                part = uids[i:i + 500]
+                marks = ",".join("?" * len(part))
+                if remove:
+                    cur = c.execute("DELETE FROM tx_labels WHERE label_id=? AND uid IN (%s)" % marks,
+                                    [lid] + part)
+                else:
+                    cur = c.execute("INSERT OR IGNORE INTO tx_labels (uid, label_id) "
+                                    "SELECT uid, ? FROM transactions WHERE uid IN (%s)" % marks,
+                                    [lid] + part)
+                count += cur.rowcount
+        return {"ok": True, "count": count}
 
     # ------------------------------------------------------------ vermogen
     def asset(self, body):
