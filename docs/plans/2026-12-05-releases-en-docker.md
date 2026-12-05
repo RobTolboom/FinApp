@@ -74,6 +74,16 @@ werkwijze met het ontwerpcanvas) blijft daar.
   in gebruik en de database heeft al versiebeheer; met `1.0.0` betekent de
   tag `1` voor automatisch bijwerken wat je verwacht. Binnen 0.x mag volgens
   SemVer elke minor brekend zijn.
+- **Changelog = de releases op GitHub.** Bij elke release hoort een
+  releasetekst; die ís de changelog. `tools/release.py` maakt een concept
+  uit de commits, maar de tekst wordt herschreven in gewone taal voor
+  gebruikers, met de kopjes *Nieuw* en *Opgelost* en een vast kopje
+  **Let op** zodra je als gebruiker iets moet weten of doen (een omzetting
+  van de database, een major-versie). Wie het image gebruikt, ziet de
+  repository nooit; daarom verwijzen de README en de app naar de pagina
+  *Releases*. In de app is dat een gewone link waarop je zelf klikt; de app
+  haalt niets op. Geen apart `CHANGELOG.md`: dezelfde tekst op twee plekken
+  bijhouden levert alleen verschillen op.
 
 ## Omvang
 
@@ -94,10 +104,16 @@ werkwijze met het ontwerpcanvas) blijft daar.
   - `--versie X.Y.Z` zet de versie in `app/version.py` (voor de release-PR);
   - zonder argument: toont versie en codehash, en stelt een concept voor de
     releasetekst op uit de commits sinds de vorige tag (`git log`), met een
-    aparte regel als er een omzetting van de database in zit.
+    kopje **Let op** als er een omzetting van de database in zit.
 - **`docs/release.md`**: wat een versie is, het verschil met de
   schemaversie (`PRAGMA user_version`), hoe een release gemaakt wordt en
-  hoe je controleert wat er draait.
+  hoe je controleert wat er draait. De releasetekst is de changelog (zie
+  *Besluiten*): in gewone taal, met *Nieuw*, *Opgelost* en waar nodig
+  **Let op**.
+- **Link in de app**: onder *Instellingen → Opslag*, bij versie en
+  codehash, een link *Wat is er veranderd?* naar
+  `https://github.com/RobTolboom/FinApp/releases`. Een gewone link in een
+  nieuw tabblad; de app haalt zelf niets op.
 - **Tests**: `tests/test_version.py` (vorm van de versie, de hash is
   stabiel en verandert als een bestand verandert, `release.py --versie`).
 
@@ -171,7 +187,10 @@ werkwijze met het ontwerpcanvas) blijft daar.
     database omgezet, dan eerst de back-up van voor het omzetten
     terugzetten (`finapp.backup-v<n>-….db`);
   - **controleren**: versie en codehash in de app vergelijken met de
-    release op GitHub.
+    release op GitHub;
+  - **wat er veranderd is**: de pagina *Releases* op GitHub; elke release
+    heeft daar een tekst in gewone taal, met **Let op** als je zelf iets
+    moet doen.
 
 ## Takenlijst
 
@@ -218,7 +237,11 @@ werkwijze met het ontwerpcanvas) blijft daar.
 - Het image bevat geen bestanden buiten `app/` en `LICENSE`
   (`docker run --rm --entrypoint find … /app`).
 - De README beschrijft installeren, overstappen, bijwerken (met de hand en
-  gepland), teruggaan en controleren.
+  gepland), teruggaan en controleren, en verwijst naar de pagina
+  *Releases*.
+- Elke release op GitHub heeft een tekst in gewone taal met *Nieuw* en/of
+  *Opgelost*, en **Let op** bij een omzetting van de database of een
+  major-versie. De link *Wat is er veranderd?* in de app opent die pagina.
 
 ## Buiten de omvang
 
@@ -227,4 +250,6 @@ werkwijze met het ontwerpcanvas) blijft daar.
 - Herkomstbewijs (`attest`) en ondertekende images; kan later met een
   aparte goedkeuring voor een action van buiten.
 - Images voor andere platforms dan amd64 en arm64.
-- Een changelog-bestand: de releases op GitHub zijn de changelog.
+- Een apart `CHANGELOG.md`: de releases op GitHub zijn de changelog (zie
+  *Besluiten*). Is er later behoefte aan de geschiedenis zonder GitHub, dan
+  kan `tools/release.py` zo'n bestand in de release-PR bijwerken.
