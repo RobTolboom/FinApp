@@ -32,7 +32,8 @@ onduidelijk, vraag dan in plaats van te gokken.
   gegevens migreren.
 - Repository-instellingen of GitHub-workflows aanpassen.
 - Alles buiten deze repository, inclusief de productie-installatie op de
-  NAS.
+  NAS. Uitzondering: werken op het ontwerpcanvas *FinApp – Schermen*
+  volgens `docs/ui/ontwerpcanvas.md` valt onder een goedgekeurd plan.
 
 Goedkeuring voor de ene actie geldt niet automatisch voor de volgende.
 
@@ -50,6 +51,19 @@ Goedkeuring voor de ene actie geldt niet automatisch voor de volgende.
 
 Begin van een sessie
 1. `git switch main && git pull origin main`
+
+UI-ontwerp
+- Grotere UI-wijzigingen en nieuwe schermen eerst op het ontwerpcanvas
+  *FinApp – Schermen*, volgens [`docs/ui/ontwerpcanvas.md`](docs/ui/ontwerpcanvas.md).
+  Alleen verzonnen gegevens; de link naar het canvas komt niet in de
+  repository. In een PR die de UI raakt, houdt Claude het voorstel op het
+  canvas gelijk aan de code; direct na de merge werkt wie de PR schreef
+  het scherm op *Productie* bij.
+- Kleine schermpunten gaan als issue via het formulier *Schermpunt*
+  (label `ui`), zonder voorstel op het canvas; Productie wordt na de merge
+  wel bijgewerkt.
+- Alleen de eigenaar maakt het canvas aan. Vind je het niet, of meer dan
+  één, stop dan en vraag het na; maak nooit zelf een nieuw canvas.
 
 Na een codewijziging
 1. `python3 -m py_compile app/*.py`
