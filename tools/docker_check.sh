@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 
 ID="finapp-check-$$-$RANDOM"
 IMAGE="$ID:test"
+LEGACY="$ID:legacy"
 WORK="$(mktemp -d)"
 
 cleanup() {
@@ -31,9 +32,11 @@ cleanup() {
         [ -s "$cid" ] || continue
         docker rm -f -v "$(cat "$cid")" >/dev/null 2>&1 || left+=("container $(cat "$cid")")
     done
-    if docker image inspect "$IMAGE" >/dev/null 2>&1; then
-        docker image rm -f "$IMAGE" >/dev/null 2>&1 || left+=("image $IMAGE")
-    fi
+    for img in "$IMAGE" "$LEGACY"; do
+        if docker image inspect "$img" >/dev/null 2>&1; then
+            docker image rm -f "$img" >/dev/null 2>&1 || left+=("image $img")
+        fi
+    done
     chmod -R u+rwx "$WORK" 2>/dev/null || true
     rm -rf "$WORK" || left+=("map $WORK")
     if [ "${#left[@]}" -gt 0 ]; then
@@ -69,25 +72,51 @@ wait_healthy() {
     fail "$name werd niet gezond binnen 90 seconden ($status)"
 }
 
+# Precies de codebestanden uit app/ (dezelfde regels als de codehash), de
+# licentie apart, geen gegevens. Een ontbrekend bestand valt zo ook op een
+# systeem zonder python3 op.
+expected="$(find app \( -name '.*' -o -name '@*' -o -name '#*' -o -name __pycache__ \) -prune -o \
+    -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' \) -print \
+    | sed 's|^app/|/app/|' | sort)"
+check_files() {
+    local image="$1" files
+    files="$(docker run --rm --network none --entrypoint find "$image" /app -type f | sort)"
+    if [ "$files" != "$expected" ]; then
+        echo "verwacht:" >&2; echo "$expected" >&2
+        echo "in het image ($image):" >&2; echo "$files" >&2
+        fail "de bestanden in /app wijken af van de codebestanden in app/"
+    fi
+    docker run --rm --network none --entrypoint test "$image" -f /usr/share/doc/finapp/LICENSE \
+        || fail "LICENSE ontbreekt"
+    # leesbaar voor iedereen, schrijfbaar voor niemand behalve root
+    local wrong
+    wrong="$(docker run --rm --network none --entrypoint find "$image" /app /usr/share/doc/finapp \
+        \( -perm -g+w -o -perm -o+w -o ! -perm -o+r \) -print)"
+    [ -z "$wrong" ] || fail "verkeerde rechten in het image:"$'\n'"$wrong"
+    echo "$(wc -l <<<"$files" | tr -d ' ')"
+}
+
 echo "Image bouwen ..."
 docker build --quiet --force-rm --tag "$IMAGE" . >/dev/null
 ok "image gebouwd"
 
-# 1. Inhoud: precies de codebestanden uit app/ (dezelfde regels als de
-#    codehash), de licentie apart, geen gegevens. Een ontbrekend bestand valt
-#    zo ook op een systeem zonder python3 op.
-files="$(docker run --rm --network none --entrypoint find "$IMAGE" /app -type f | sort)"
-expected="$(find app \( -name '.*' -o -name '@*' -o -name '#*' -o -name __pycache__ \) -prune -o \
-    -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' \) -print \
-    | sed 's|^app/|/app/|' | sort)"
-if [ "$files" != "$expected" ]; then
-    echo "verwacht:" >&2; echo "$expected" >&2
-    echo "in het image:" >&2; echo "$files" >&2
-    fail "de bestanden in /app wijken af van de codebestanden in app/"
+# 1. Inhoud.
+n="$(check_files "$IMAGE")"
+ok "/app bevat precies de codebestanden ($n), leesbaar, niet schrijfbaar; LICENSE staat apart"
+
+# 1b. Ook met de oudere builder van Docker (zoals op een Synology): die
+#     verwerkt .dockerignore en COPY soms anders dan BuildKit.
+if DOCKER_BUILDKIT=0 docker build --quiet --force-rm --tag "$LEGACY" . >/dev/null 2>"$WORK/legacy.err"; then
+    n="$(check_files "$LEGACY")"
+    ok "ook met de oudere builder: precies de codebestanden ($n)"
+else
+    if grep -qi 'legacy builder' "$WORK/legacy.err" && grep -qi 'removed\|not supported\|no longer' "$WORK/legacy.err"; then
+        echo "over: de oudere builder is hier niet beschikbaar; controle 1b overgeslagen"
+    else
+        cat "$WORK/legacy.err" >&2
+        fail "bouwen met de oudere builder mislukte"
+    fi
 fi
-docker run --rm --network none --entrypoint test "$IMAGE" -f /usr/share/doc/finapp/LICENSE \
-    || fail "LICENSE ontbreekt"
-ok "/app bevat precies de codebestanden ($(wc -l <<<"$files" | tr -d ' ')), LICENSE staat apart"
 
 # 2. Niet als root.
 uid="$(docker run --rm --network none --entrypoint id "$IMAGE" -u)"

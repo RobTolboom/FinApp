@@ -60,9 +60,21 @@ class WritableTest(unittest.TestCase):
         # Met mock: werkt ook als root, zoals in CI.
         msg = self.store_error(self.dir / "finapp.db", denied())
         self.assertIn("niet schrijfbaar voor gebruiker %d:%d" % (os.getuid(), os.getgid()), msg)
-        q_dir, q_db = shlex.quote(str(self.dir)), shlex.quote(str(self.dir / "finapp.db"))
-        self.assertIn("sudo chown %d:%d %s %s*" % (os.getuid(), os.getgid(), q_dir, q_db), msg)
+        # nog geen database: alleen de map, zonder * (zsh breekt anders af)
+        self.assertTrue(msg.endswith("sudo chown %d:%d %s" % (os.getuid(), os.getgid(), shlex.quote(str(self.dir)))), msg)
         self.assertNotIn("-R", msg)
+        self.assertNotIn("*", msg)
+
+    @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
+    def test_chown_advice_names_existing_database_files(self):
+        db = self.dir / "finapp.db"
+        app.Store(db)
+        (self.dir / "finapp.db-wal").write_bytes(b"")
+        msg = self.store_error(db, denied())
+        expected = "sudo chown %d:%d %s %s %s" % (os.getuid(), os.getgid(), shlex.quote(str(self.dir)),
+                                                  shlex.quote(str(db)), shlex.quote(str(db) + "-wal"))
+        self.assertTrue(msg.endswith(expected), msg)
+        self.assertNotIn("-shm", msg)
 
     @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
     def test_path_with_a_space_is_quoted(self):
@@ -93,6 +105,7 @@ class WritableTest(unittest.TestCase):
         self.assertNotIn("sudo", msg)
         self.assertIn("gekoppeld", msg)
         self.assertIn("de database daarin", msg)
+        self.assertIn("koppel er dan een", msg)
         self.assertIn("%d:%d" % (os.getuid(), os.getgid()), msg)
 
     @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")

@@ -42,20 +42,26 @@ RUN groupadd --gid 1000 finapp \
 COPY LICENSE /usr/share/doc/finapp/LICENSE
 COPY app/*.py /app/
 COPY app/static/*.html app/static/*.js app/static/*.css /app/static/
+# COPY neemt de rechten van de bestanden in de checkout over; die hangen af
+# van de umask en ACL's daar. Vast zetten: iedereen mag lezen, niemand
+# behalve root mag schrijven, ook niet finapp of een gekozen gebruiker.
+# (COPY --chmod kent de oudere builder van Docker niet.)
+RUN chmod -R u=rwX,go=rX /app /usr/share/doc/finapp
 WORKDIR /app
 
 VOLUME /data
 EXPOSE 8765
 USER finapp
 
-# Gezond zodra de app antwoordt, ook met 401 als er een wachtwoord is; geen
-# verbinding is ongezond. Met Python zelf (er zit geen curl in het image) en
+# Gezond zodra de app de startpagina geeft (200), of 401 als er een
+# wachtwoord is; een ander antwoord (bijvoorbeeld 404 als de schermen
+# ontbreken) of geen verbinding is ongezond. Met Python zelf (er zit geen curl in het image) en
 # met http.client rechtstreeks, zodat een HTTP_PROXY in de omgeving niet
 # meedoet: een foutmelding van een proxy zou anders als gezond tellen.
 # 127.0.0.1 komt langs de controle op host en privé-adres. Kies een andere
 # poort met FINAPP_PORT, niet met --port in een eigen command: de healthcheck
 # leest alleen FINAPP_PORT.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import http.client, os\nc = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('FINAPP_PORT') or 8765), timeout=4)\nc.request('GET', '/')\nc.getresponse()"]
+    CMD ["python", "-c", "import http.client, os, sys\nc = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('FINAPP_PORT') or 8765), timeout=4)\nc.request('GET', '/')\nsys.exit(0 if c.getresponse().status in (200, 401) else 1)"]
 
 CMD ["python", "app.py", "--no-browser"]

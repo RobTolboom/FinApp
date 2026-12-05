@@ -316,11 +316,16 @@ class Store:
         if in_container:
             hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map op de "
                     "NAS of computer die aan %s is gekoppeld, en op de database daarin (en de -wal- en "
-                    "-shm-bestanden). Niet op %s zelf: dat pad bestaat alleen in de container."
-                    % (uid, gid, folder, folder))
+                    "-shm-bestanden). Niet op %s zelf: dat pad bestaat alleen in de container. Is er nog "
+                    "geen map aan %s gekoppeld, koppel er dan een (in docker-compose.yml onder volumes)."
+                    % (uid, gid, folder, folder, folder))
         else:
+            # Alleen bestanden die bestaan, elk tussen aanhalingstekens en zonder
+            # *: in zsh breekt een * die niets vindt het hele commando af.
+            files = [folder] + [f for f in [db] + [Path(str(db) + x) for x in ("-wal", "-shm", "-journal")]
+                                if os.path.exists(str(f))]
             hint = ("Geef die gebruiker schrijfrechten op die map en de databasebestanden, bijvoorbeeld met: "
-                    "sudo chown %d:%d %s %s*" % (uid, gid, shlex.quote(str(folder)), shlex.quote(str(db))))
+                    "sudo chown %d:%d %s" % (uid, gid, " ".join(shlex.quote(str(f)) for f in files)))
         return "%s %s" % (what, hint)
 
     def _backup(self, c, version):
