@@ -13,6 +13,9 @@ Overgenomen uit een ander project; zie het
 ## Het canvas
 
 - Naam: **FinApp – Schermen**. Er is één canvas voor het hele project.
+- **Alleen de eigenaar maakt het canvas aan.** Vindt een sessie het canvas
+  niet, of meer dan één met deze naam, dan stopt ze en vraagt het na bij de
+  eigenaar; ze maakt nooit zelf een nieuw canvas.
 - Het staat buiten de repository, op het account van de eigenaar van de
   repository, en is **privé**. De eigenaar deelt het met **bewerkrechten**
   met wie aan de UI werkt. De link staat bewust niet in deze (openbare)
@@ -46,7 +49,7 @@ Overgenomen uit een ander project; zie het
 
 - **Alleen verzonnen gegevens**, net als in code, tests en issues
   (`CLAUDE.md` §1 *Nooit*): de demogegevens uit `tools/demo_data.py`
-  (IBAN's `NL00…`, *Demo Gebruiker*, *Voorbeeld BV*). Geen eigen
+  (IBAN's `NL00DEMO…`, *Demo Gebruiker*). Geen eigen
   transacties, bedragen, IBAN's, namen van personen, werkgevers of
   plaatsen, ook niet als voorbeeld. Ook schermafbeeldingen van het canvas in
   issues volgen die regel.
@@ -56,7 +59,8 @@ Overgenomen uit een ander project; zie het
   als een ontwerp daar om lijkt te vragen; het ontwerp past zich aan de app
   aan.
 - Kleine punten (een tekst, een knop, een uitlijning) gaan als issue via het
-  formulier *Schermpunt* (label `ui`); daarvoor is geen canvas nodig.
+  formulier *Schermpunt* (label `ui`); daarvoor is geen voorstel op het
+  canvas nodig. Productie wordt na de merge wel bijgewerkt (stap 5).
 
 ## De ronde
 
@@ -76,10 +80,13 @@ Overgenomen uit een ander project; zie het
    aan de code: wijkt de bouw af van het ontwerp (een tekst, een melding),
    dan past Claude het voorstel aan. De PR-beschrijving noemt de geraakte
    schermen op het canvas.
-5. **Na de merge**: het voorstel vervangt het scherm op Productie (zelfde
-   plek, nieuwe versie in de titel); het oude scherm wordt weggehaald.
-   Alleen de geraakte schermen veranderen. De opmerkingsdraden van het
-   voorstel gaan met een korte notitie naar Archief.
+5. **Na de merge**: wie de PR schreef, werkt Productie direct bij. Het
+   voorstel vervangt het scherm op Productie (zelfde plek, nieuwe versie in
+   de titel); het oude scherm wordt weggehaald. Alleen de geraakte schermen
+   veranderen. De opmerkingsdraden van het voorstel gaan met een korte
+   notitie naar Archief. Ook bij een klein schermpunt zonder voorstel wordt
+   het geraakte scherm op Productie bijgewerkt, zodat Productie altijd
+   gelijk is aan `main`.
 
 **Uitzondering**: raakt een PR iets wat op alle schermen staat (kop,
 tabbladen, kleuren), dan werkt Claude alle schermen op Productie in één keer

@@ -1,13 +1,16 @@
 # Ontwerpcanvas voor schermen en een versienummer voor de app
 
 Datum: 2026-11-26
-Branch: nog te bepalen (`docs/ontwerpcanvas` en `feat/versienummer`)
-Status: besluiten genomen op 2026-11-28, uitvoering nog niet gestart
+Branch: `ccr-48fe9574-w6o29d` (deel 1, PR #74)
+Status: deel 1 in uitvoering (PR #74); canvas aangemaakt en Productie gevuld
+op 2026-12-03 (taak 4). Deel 2 is overgenomen door
+`docs/plans/2026-12-05-releases-en-docker.md`; zie de opmerking bij *Deel 2*.
 Issue: #73
 
 ## In het kort
 
-In het project Dahis werken we op twee manieren die in FinApp ontbreken:
+In een ander project van een van de bijdragers wordt op twee manieren
+gewerkt die in FinApp ontbreken:
 
 1. **Schermen eerst ontwerpen op een canvas.** Een grotere wijziging aan een
    scherm wordt eerst getekend op een gedeeld ontwerpcanvas op claude.ai.
@@ -50,15 +53,15 @@ aan te maken issue voor deze werkwijze.
 - Na elke merge die `app/` wijzigt, geeft Claude de releasetekst; de
   eigenaar maakt de release.
 
-## Wat we uit Dahis overnemen, en wat niet
+## Wat we uit dat project overnemen, en wat niet
 
-| Dahis | FinApp |
+| Ander project | FinApp |
 |---|---|
-| Canvas *Dahis – Schermen* met pagina's Productie, Voorstellen, Archief | Overnemen: *FinApp – Schermen*, dezelfde drie pagina's |
+| Eén canvas met pagina's Productie, Voorstellen, Archief | Overnemen: *FinApp – Schermen*, dezelfde drie pagina's |
 | Telefoonmaat 390 × 844 | Laptopmaat 1280 × 800 als hoofdmaat (de app is breed, `max-width: 1240px`); 390 × 844 alleen voor #23 |
 | Schermen per lint-tabblad | Per tabblad uit `index.html` (Overzicht, Trends, Projecten, Vermogen, Vaste lasten, Transacties, Importeren, Instellingen) en per subtabblad van Instellingen |
 | Alleen verzonnen gegevens | Overnemen; de gegevens komen uit `tools/demo_data.py` (IBAN's `NL00…`, *Demo Gebruiker*) |
-| Canvas privé, link niet in de repository | Overnemen. Let op: het plan *woongebied* bevat nog een artifact-link; die laten we staan (geschiedenis), nieuwe plannen noemen alleen de naam van het canvas |
+| Canvas privé, link niet in de repository | Overnemen. De artifact-link in het plan *woongebied* is op 2026-12-05 weggehaald; plannen noemen alleen de naam van het canvas |
 | `VERSION` en `CODE_HASH` in `app/sw.js`, bijgewerkt door `tools/release.py` | Overnemen zonder service worker: `VERSION` en `CODE_HASH` in een nieuw bestand `app/version.py` |
 | Pre-commit-hook die `sw.js` bijwerkt | Overnemen als optie: `.githooks/pre-commit` die `release.py --check` draait |
 | Release via tag `vX.Y.Z`, `pages.yml` publiceert | Alleen de release met tag; er is niets te publiceren. Geen nieuwe workflow, wel een stap in `controle.yml` |
@@ -68,7 +71,7 @@ aan te maken issue voor deze werkwijze.
 
 ### Deel 1: werkwijze met het canvas (alleen documentatie)
 
-- Nieuw: `docs/ui/ontwerpcanvas.md`, naar het voorbeeld van Dahis: het
+- Nieuw: `docs/ui/ontwerpcanvas.md`, naar het voorbeeld van dat project: het
   canvas, de pagina's, de maten, de stijlbronnen (`app/static/style.css`,
   teksten in `app/static/app.js`), de regels en de ronde (voorstel,
   opmerkingen, vastleggen, bouwen en bijhouden, na de merge).
@@ -82,9 +85,16 @@ aan te maken issue voor deze werkwijze.
 - Eenmalig, buiten de repository: het canvas aanmaken en de pagina Productie
   vullen met alle schermen van `main`, gemaakt uit de echte app met een
   wegwerpdatabase en de demogegevens. Het hulpscript daarvoor (Playwright)
-  blijft buiten de repository, net als bij Dahis.
+  blijft buiten de repository, net als in dat project.
 
 ### Deel 2: versienummer en codehash (code)
+
+> **Overgenomen** door `docs/plans/2026-12-05-releases-en-docker.md`, dat
+> ook een Docker-image en een release-workflow omvat. Daar gelden de
+> besluiten van 2026-12-05: een release komt er wanneer de eigenaar daartoe
+> besluit (niet na elke merge), een omzetting van de database is een
+> minor-versie, en er komt een image voor amd64 en arm64. De tekst hieronder
+> blijft staan als achtergrond.
 
 - Nieuw: `app/version.py` met alleen `VERSION` en `CODE_HASH`, geschreven
   door het script en niet met de hand.
