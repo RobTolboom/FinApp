@@ -125,20 +125,22 @@ def _months(a, b):
 
 
 _THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
-_CENTS_MAX = 10 ** 15    # tien biljoen euro: ruim boven elk echt bedrag, ruim binnen SQLite
 
 
 def _cents(v):
     """Bedrag uit een invoerveld naar centen, zonder float. De komma is het
-    decimaalteken; punten in groepen van drie scheiden duizendtallen
-    (450.000, 1.234,56), een andere punt is een decimaalteken (12.5).
-    Wat daar niet in past, zoals 1,200.00, wordt geweigerd in plaats van
-    gegokt, en meer dan twee decimalen ook (0,285 en 0.285); nullen daarna
-    mogen (0,280)."""
+    decimaalteken; punten of spaties in groepen van drie scheiden
+    duizendtallen (450.000, 1 234,56), een andere punt is een decimaalteken
+    (12.5). Hoogstens twee cijfers achter de komma, ook geen nullen: 0,280
+    of 250,000 kan een typfout zijn of Engelse notatie, en wordt dus
+    geweigerd in plaats van gegokt. Een kommagetal (float) als invoer wordt
+    geweigerd; de app stuurt bedragen als tekst."""
+    if isinstance(v, (bool, float)):
+        raise ValueError("Bedrag %r moet als tekst worden doorgegeven" % (v,))
     raw = str(v).strip()
-    s = re.sub(r"\s", "", raw.replace("\u20ac", ""))
+    s = raw.replace("\u20ac", "").strip()
     sign = s[:1] if s[:1] in ("+", "-") else ""
-    s = s[len(sign):]
+    s = re.sub(r"\s+", ".", s[len(sign):].strip())   # spatie als scheiding telt als punt
     if "," in s:
         whole, _, dec = s.partition(",")
         if "." in whole:
@@ -152,10 +154,10 @@ def _cents(v):
     if not m or not (m.group(1) or m.group(2)):
         raise ValueError("Bedrag '%s' is geen getal" % raw)
     whole, dec = m.group(1) or "0", m.group(2) or ""
-    if dec[2:].strip("0"):
+    if len(dec) > 2:
         raise ValueError("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
     cents = int(whole) * 100 + int((dec + "00")[:2])
-    if cents >= _CENTS_MAX:
+    if cents >= parsers.CENTS_MAX:
         raise ValueError("Bedrag '%s' is te groot" % raw)
     return -cents if sign == "-" else cents
 

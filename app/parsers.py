@@ -46,32 +46,39 @@ def _hash(*parts):
     return h.hexdigest()[:20]
 
 
+# Bovengrens voor een bedrag in centen: tien biljoen euro. Ruim boven elk
+# echt bedrag en ruim binnen een INTEGER van SQLite, dat anders overloopt.
+CENTS_MAX = 10 ** 15
+
+
 def _xml_amount(text):
     """Bedrag uit CAMT.053 (xs:decimal, zoals '1234.56') naar centen, zonder
     float. Nullen na de tweede decimaal mogen ('12.340'); een ander cijfer
     daar is een fractie van een cent en wordt geweigerd in plaats van stil
     afgerond. Het schema kent alleen bedragen zonder teken, maar een min
-    wordt gelezen zoals vóór #64. Een onleesbaar bedrag geeft ValueError."""
+    wordt gelezen zoals vóór #64. Wat niet te lezen is, geeft ValueError
+    met de reden; de aanroeper zet er de rekening bij (_entry_amount)."""
     s = (text or "").strip()
     m = re.fullmatch(r"([+-]?)(\d*)(?:\.(\d*))?", s)
     if not m or not (m.group(2) or m.group(3)):
-        raise ValueError("Bedrag '%s' is geen getal" % s)
+        raise ValueError("bedrag '%s' is geen getal" % s)
     sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
     if dec[2:].strip("0"):
-        raise ImportFout("Bedrag '%s' heeft meer dan twee decimalen; "
-                         "het bestand is niet geïmporteerd." % s)
+        raise ValueError("bedrag '%s' heeft meer dan twee decimalen" % s)
     cents = int(whole) * 100 + int((dec + "00")[:2])
+    if cents >= CENTS_MAX:
+        raise ValueError("bedrag '%s' is te groot" % s)
     return -cents if sign == "-" else cents
 
 
 def _entry_amount(text, iban):
-    """Bedrag van een boeking of saldo; onleesbaar is een importfout met de
+    """Bedrag van een boeking; wat niet te lezen is, is een importfout met de
     rekening erbij, zoals bij de andere importfouten."""
     try:
         return _xml_amount(text)
-    except ValueError:
-        raise ImportFout("Rekening %s bevat een bedrag dat niet te lezen is ('%s'); "
-                         "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN", (text or "").strip()))
+    except ValueError as e:
+        raise ImportFout("Rekening %s: %s; dit afschrift is niet geïmporteerd."
+                         % (iban or "zonder IBAN", e))
 
 
 # ---------------------------------------------------------------- normalisatie
@@ -174,7 +181,7 @@ def parse_camt053(data):
             return None
         try:
             c = _xml_amount(el.text)
-        except (ValueError, ImportFout):
+        except ValueError:
             # geen bruikbaar eigen bedrag: de boeking blijft één geheel,
             # met het totaal van de boeking zelf
             return None
@@ -408,12 +415,19 @@ def camt_balances(data):
             amt = bal.find("c:Amt", ns)
             sign = bal.find("c:CdtDbtInd", ns)
             dt = bal.find("c:Dt/c:Dt", ns)
-            if code is None or amt is None or dt is None:
+            kind = (code.text or "").strip() if code is not None else ""
+            day = (dt.text or "").strip() if dt is not None else ""
+            if not kind or not day or amt is None:
                 continue
-            cents = _entry_amount(amt.text, iban)
+            # Een saldo is alleen een ijkpunt: is het niet te lezen, dan
+            # slaan we het over en gaan de boekingen gewoon door.
+            try:
+                cents = _xml_amount(amt.text)
+            except ValueError:
+                continue
             if sign is not None and sign.text == "DBIT":
                 cents = -cents
-            out.append({"account": iban, "date": dt.text.strip(), "kind": code.text.strip(), "amount": cents})
+            out.append({"account": iban, "date": day, "kind": kind, "amount": cents})
     return out
 
 

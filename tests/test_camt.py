@@ -268,8 +268,13 @@ class Amounts(unittest.TestCase):
     def test_xml_amount_without_rounding(self):
         # float(0.285) * 100 = 28.499...; zo ging het mis vóór #64
         for text in ("0.285", "1.005", "12.341", "0.0001", "-0.285"):
-            with self.assertRaises(parsers.ImportFout, msg=text):
+            with self.assertRaises(ValueError, msg=text) as ctx:
                 parsers._xml_amount(text)
+            self.assertIn("twee decimalen", str(ctx.exception))
+
+    def test_xml_amount_too_large(self):
+        with self.assertRaises(ValueError):
+            parsers._xml_amount("99999999999999999999.00")
 
     def test_xml_amount_unreadable(self):
         for text in ("", None, ".", "1,00", "1.2.3", "abc", "--5.00", "1e3"):
@@ -277,8 +282,14 @@ class Amounts(unittest.TestCase):
                 parsers._xml_amount(text)
 
     def test_entry_with_three_decimals_refused(self):
-        with self.assertRaises(parsers.ImportFout):
+        with self.assertRaises(parsers.ImportFout) as ctx:
             parse(doc([ntry(amount="10.005")]))
+        self.assertIn(IBAN, str(ctx.exception))
+        self.assertIn("twee decimalen", str(ctx.exception))
+
+    def test_entry_too_large_refused(self):
+        with self.assertRaises(parsers.ImportFout):
+            parse(doc([ntry(amount="99999999999999999999.00")]))
 
     def test_entry_with_zero_as_third_decimal(self):
         (t,) = parse(doc([ntry(amount="10.250")]))
@@ -308,9 +319,17 @@ class Amounts(unittest.TestCase):
         (s,) = parsers.camt_balances(doc([self.BAL % ("-250.00", "CRDT")]))
         self.assertEqual(s["amount"], -25000)
 
-    def test_balance_with_three_decimals_refused(self):
-        with self.assertRaises(parsers.ImportFout):
-            parsers.camt_balances(doc([self.BAL % ("100.005", "CRDT")]))
+    def test_unreadable_balance_is_skipped(self):
+        # Een saldo is een ijkpunt; de boekingen moeten gewoon door.
+        good = self.BAL % ("10.00", "CRDT")
+        for amount in ("100.005", "", "abc"):
+            (s,) = parsers.camt_balances(doc([self.BAL % (amount, "CRDT"), good]))
+            self.assertEqual(s["amount"], 1000, amount)
+
+    def test_balance_with_empty_date_or_code_is_skipped(self):
+        empty_date = self.BAL.replace("<Dt><Dt>2026-03-31</Dt></Dt>", "<Dt><Dt/></Dt>") % ("5.00", "CRDT")
+        empty_code = self.BAL.replace("<Cd>CLBD</Cd>", "<Cd/>") % ("5.00", "CRDT")
+        self.assertEqual(parsers.camt_balances(doc([empty_date, empty_code])), [])
 
 if __name__ == "__main__":
     unittest.main()

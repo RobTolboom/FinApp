@@ -35,10 +35,13 @@ class Cents(unittest.TestCase):
         self.assertEqual(app._cents("-450.000"), -45000000)
         self.assertEqual(app._cents("-1.234,56"), -123456)
 
-    def test_zeros_after_the_second_decimal(self):
-        self.assertEqual(app._cents("0,280"), 28)
-        self.assertEqual(app._cents("12,3400"), 1234)
-        self.assertEqual(app._cents("0.280"), 28)
+    def test_no_zeros_after_the_second_decimal(self):
+        # 250,000 en 1,200 kunnen Engelse notatie zijn (tweehonderdvijftig-
+        # duizend, twaalfhonderd); werden stil 250 en 1,20 euro.
+        for text in ("0,280", "12,3400", "0.280", "250,000", "1,200", "12,500"):
+            with self.assertRaises(ValueError, msg=text) as ctx:
+                app._cents(text)
+            self.assertIn("twee cijfers achter de komma", str(ctx.exception))
 
     def test_more_than_two_decimals_refused(self):
         # Vóór #64: 0,285 werd 28 cent en 1,005 werd 100 cent, zonder melding.
@@ -50,7 +53,7 @@ class Cents(unittest.TestCase):
 
     def test_ambiguous_notation_refused(self):
         # Engelse notatie: '1,200.00' werd stil 1,20 euro.
-        for text in ("1,200.00", "1,234.5", "12.5,00", "1.23,45"):
+        for text in ("1,200.00", "1,234.5", "12.5,00", "1.23,45", "1 23,45", "12 ,5"):
             with self.assertRaises(ValueError, msg=text):
                 app._cents(text)
 
@@ -58,6 +61,12 @@ class Cents(unittest.TestCase):
         for text in ("", "abc", ",", "-", "+", "--5", "1,2,3", "12a", "1e3", "inf", "nan"):
             with self.assertRaises(ValueError, msg=repr(text)):
                 app._cents(text)
+
+    def test_float_input_refused(self):
+        # str(12.345) is '12.345', wat als duizendtal zou worden gelezen.
+        for v in (12.345, 0.5, 250000.0, True):
+            with self.assertRaises(ValueError, msg=repr(v)):
+                app._cents(v)
 
     def test_too_large(self):
         # 20 cijfers liep vroeger over in SQLite en gaf een interne fout.
