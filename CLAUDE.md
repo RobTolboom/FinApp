@@ -74,11 +74,14 @@ Voor een push
 1. Controleren dat de branch op `main` gebaseerd is en geen conflicten heeft.
 
 Een release (alleen als de eigenaar erom vraagt; zie `docs/release.md`)
-1. `python3 tools/release.py` op een bijgewerkte `main`: concept voor de
-   releasetekst met versie, codehash en of de database wordt omgezet.
-2. Release-PR op `chore/release-X.Y.Z` met
-   `python3 tools/release.py --versie X.Y.Z`.
-3. Na de merge maakt de eigenaar de tag `vX.Y.Z` en de release op GitHub.
+1. Release-PR op `chore/release-X.Y.Z` met
+   `python3 tools/release.py --versie X.Y.Z`; dat toont ook het concept
+   voor de releasetekst met de nieuwe versie en codehash.
+2. De releasetekst is de changelog: herschrijf het concept in gewone taal,
+   met *Nieuw*, *Opgelost* en waar nodig **Let op**.
+3. Na de merge: `python3 tools/release.py` op `main` ter controle van
+   versie en codehash. Daarna maakt de eigenaar de tag `vX.Y.Z` en de
+   release op GitHub.
 
 ## 3. Branches en commits
 

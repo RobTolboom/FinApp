@@ -8,6 +8,10 @@ staan in de app onder *Instellingen → Opslag* en in de terminal (of in
 FinApp 1.2.0, codehash 3f9a…
 ```
 
+Wat er in een versie veranderd is, staat op de pagina
+[Releases](https://github.com/RobTolboom/FinApp/releases); de app linkt
+ernaar onder *Instellingen → Opslag*.
+
 ## Versienummer
 
 De versie staat in `app/version.py` en volgt
@@ -34,53 +38,81 @@ Dat zijn twee verschillende nummers:
 
 Een database die een nieuwere versie heeft omgezet, werkt niet meer met een
 oudere versie van de app. Teruggaan kan alleen met de back-up van vóór het
-omzetten. De releasetekst zegt het als een versie de database omzet.
+omzetten. De releasetekst zegt het onder **Let op** als een versie de
+database omzet.
 
 ## Codehash
 
-De codehash is een SHA-256 over alle bestanden in `app/`, die de app bij het
-starten zelf berekent. Is de hash in de app gelijk aan die bij de release op
-GitHub, dan draait er precies de code van die release. Een andere hash
-betekent dat er iets anders draait: een ontwikkelversie van `main`, een
-aangepast bestand, of een kopie met andere regeleinden (bijvoorbeeld een
-git-kloon op Windows).
+De codehash is een SHA-256 over de codebestanden in `app/` (`.py`, `.html`,
+`.js`, `.css`), die de app bij het starten zelf berekent. Is de hash in de
+app gelijk aan die bij de release op GitHub, dan draait er precies de code
+van die release. Een andere hash betekent dat er iets anders draait: een
+ontwikkelversie van `main`, een aangepast bestand, of een kopie met andere
+regeleinden (bijvoorbeeld een git-kloon op Windows).
 
-Uitgesloten: `__pycache__`, gecompileerde Python (`.pyc`) en verborgen
-bestanden zoals `.DS_Store`.
+Niet meegeteld: andere bestanden (een `.orig`, een kopie van de database) en
+mappen die met `.`, `@` of `#` beginnen, zoals `__pycache__`, `.git` en wat
+een Synology aanmaakt (`@eaDir`, `#recycle`). Is een bestand niet te lezen,
+dan toont de app *onbekend* en start ze gewoon.
+
+## Releasetekst = changelog
+
+Er is geen apart `CHANGELOG.md`: de tekst bij elke release op GitHub ís de
+changelog. Wie FinApp via het Docker-image gebruikt, ziet de repository
+nooit; de pagina *Releases* is voor hen de plek om te zien wat er veranderd
+is. Daarom heeft elke release een tekst, voor gebruikers geschreven:
+
+- **in gewone taal**: niet `fix: Amex-bedragen met komma parsen (#55)`, maar
+  "Bedragen in een Amex-export met een komma worden nu goed gelezen.";
+- met de kopjes **Nieuw** en **Opgelost**; wat alleen ontwikkelaars raakt
+  (*Overig*) mag kort of weg;
+- met **Let op** bovenaan zodra je als gebruiker iets moet weten of doen:
+  een omzetting van de database, een major-versie, een nieuwe instelling;
+- met onderaan de schemaversie en de codehash.
+
+`tools/release.py` maakt een concept met die opbouw uit de commits; daarin
+staat **Let op** al bij een omzetting van de database of een major-versie.
 
 ## Een release maken
 
 Alleen de eigenaar van de repository besluit over een release en maakt de
 tag en de release. Claude stelt de releasetekst op, maar maakt zelf geen
-tags of releases.
+tags of releases. `tools/release.py` weigert als er in `app/` iets niet
+gecommit is, zodat de codehash die van de getagde code is.
 
-1. **Releasetekst opstellen.** Op een bijgewerkte `main`:
-
-   ```bash
-   python3 tools/release.py
-   ```
-
-   Dat geeft een concept met de versie, de codehash, of de database wordt
-   omgezet, en de commits sinds de vorige tag, ingedeeld in *Nieuw*,
-   *Opgelost* en *Overig*. Bepaal daarmee de nieuwe versie.
-
-2. **Release-PR.** Op een branch `chore/release-X.Y.Z`:
+1. **Release-PR.** Op een branch `chore/release-X.Y.Z`, vanaf een
+   bijgewerkte `main`:
 
    ```bash
    python3 tools/release.py --versie X.Y.Z
    ```
 
-   Commit dit als `chore: release X.Y.Z` en open een pull request. Het
-   script weigert een versie die niet hoger is dan de huidige.
+   Dat zet de versie in `app/version.py` (een lagere of gelijke versie
+   wordt geweigerd) en toont direct een concept voor de releasetekst met de
+   nieuwe versie: wat er sinds de vorige tag is veranderd, of de database
+   wordt omgezet, en de codehash die de release krijgt. Kies de versie met
+   de tabel hierboven. Commit als `chore: release X.Y.Z`, open een pull
+   request en herschrijf het concept in gewone taal (zie hierboven).
 
-3. **Na de merge** op GitHub: *Releases → Draft a new release*, tag
-   `vX.Y.Z` op `main`, titel `FinApp X.Y.Z`, en als tekst het concept uit
-   stap 1. Draai `python3 tools/release.py` nog een keer op de bijgewerkte
-   `main`: de codehash moet nu die van de release zijn.
+2. **Na de merge**, op de bijgewerkte `main`:
+
+   ```bash
+   python3 tools/release.py
+   ```
+
+   Controleer dat versie en codehash gelijk zijn aan die in de tekst uit
+   stap 1. Stond er intussen nog iets anders op `main`, gebruik dan de hash
+   uit deze run.
+
+3. **Release op GitHub**: *Releases → Draft a new release*, tag `vX.Y.Z` op
+   `main`, titel `FinApp X.Y.Z`, en de herschreven releasetekst.
 
 4. **Controleren** op de computer of NAS waar FinApp draait: na bijwerken en
    herstarten moeten versie en codehash in de app gelijk zijn aan die in de
    release.
+
+**De eerste release (`1.0.0`)** slaat de versie ophogen in stap 1 over:
+`app/version.py` staat al op `1.0.0`. Begin daar bij stap 2.
 
 Het publiceren van een Docker-image bij een release volgt in een volgende
 stap; zie `docs/plans/2026-12-05-releases-en-docker.md`.
