@@ -81,6 +81,18 @@ class CodeHashTest(unittest.TestCase):
         with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("geen toegang")):
             self.assertEqual(version.code_hash(self.dir), version.UNKNOWN)
 
+    def test_name_that_is_not_utf8(self):
+        # Kan op een Linux-NAS met een andere tekenset; macOS staat zo'n naam
+        # niet toe, dan wordt de test overgeslagen.
+        name = os.fsdecode(b"oud\xe9.py")
+        try:
+            (self.dir / name).write_text("x = 1\n")
+        except (OSError, UnicodeError):
+            self.skipTest("bestandssysteem staat geen naam toe die geen UTF-8 is")
+        first = version.code_hash(self.dir)
+        self.assertRegex(first, r"^[0-9a-f]{64}$")
+        self.assertEqual(version.code_hash(self.dir), first)
+
     def test_release_tool_uses_the_same_hash(self):
         self.assertIs(release.version, version)
 
@@ -181,42 +193,97 @@ class GitTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
+        self.app = self.dir / "app"
+        self.app.mkdir()
+        (self.app / "version.py").write_text('VERSION = "1.0.0"\n')
+        (self.app / "app.py").write_text("MIGRATIONS = [_m1]\n")
         self.run_git("init", "-q")
-        (self.dir / "app").mkdir()
-        (self.dir / "app" / "a.py").write_text("x = 1\n")
-        self.run_git("add", ".")
-        self.run_git("commit", "-q", "-m", "eerste")
-        patcher = mock.patch.object(release, "ROOT", self.dir)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.commit("feat: basis")
+        for name, value in (("ROOT", self.dir), ("APP", self.app)):
+            patcher = mock.patch.object(release, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def run_git(self, *args):
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                         "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"] + list(args),
                        cwd=self.dir, check=True, capture_output=True)
 
-    def test_no_tag_yet(self):
-        self.assertIsNone(release.previous_tag())
+    def commit(self, message):
+        self.run_git("add", "-A")
+        self.run_git("commit", "-q", "--allow-empty", "-m", message)
 
-    def test_highest_version_tag(self):
-        for tag in ("v1.0.0", "v1.2.0", "v1.10.0", "niet-een-versie"):
+    def test_no_tag_yet(self):
+        self.assertIsNone(release.previous_tag("1.0.0"))
+        self.assertIn("Eerste release.", release.concept())
+
+    def test_highest_version_tag_below_own_version(self):
+        for tag in ("v0.9.0", "v0.10.0", "v0.2.0", "niet-een-versie"):
             self.run_git("tag", tag)
-        self.assertEqual(release.previous_tag(), "v1.10.0")
+        self.assertEqual(release.previous_tag("1.0.0"), "v0.10.0")
+
+    def test_tagged_head_is_not_its_own_previous_release(self):
+        self.run_git("tag", "v1.0.0")
+        (self.app / "app.py").write_text("MIGRATIONS = [_m1, _m2]\n")
+        (self.app / "version.py").write_text('VERSION = "1.1.0"\n')
+        self.commit("feat: omzetting")
+        self.run_git("tag", "v1.1.0")
+        self.assertEqual(release.previous_tag("1.1.0"), "v1.0.0")
+        text = release.concept()
+        self.assertIn("### Let op", text)
+        self.assertIn("feat: omzetting", text)
 
     def test_clean_and_dirty(self):
         release.check_clean()
-        (self.dir / "app" / "a.py").write_text("x = 2\n")
-        with self.assertRaises(release.ReleaseFout):
+        (self.app / "app.py").write_text("MIGRATIONS = [_m1]  # gewijzigd\n")
+        with self.assertRaises(release.ReleaseError):
             release.check_clean()
-        (self.dir / "app" / "a.py").write_text("x = 1\n")
-        (self.dir / "app" / "nieuw.orig").write_text("")
-        with self.assertRaises(release.ReleaseFout):
+
+    def test_untracked_file_refused(self):
+        (self.app / "nieuw.orig").write_text("")
+        with self.assertRaises(release.ReleaseError):
             release.check_clean()
+
+    def test_ignored_code_file_refused(self):
+        # git status toont genegeerde bestanden niet, maar de hash telt ze wel
+        (self.dir / ".gitignore").write_text("venv/\n")
+        self.commit("chore: gitignore")
+        (self.app / "venv").mkdir()
+        (self.app / "venv" / "lib.py").write_text("")
+        with self.assertRaises(release.ReleaseError) as ctx:
+            release.check_clean()
+        self.assertIn("venv/lib.py", str(ctx.exception))
+
+    def test_ignored_cache_is_fine(self):
+        (self.dir / ".gitignore").write_text("__pycache__/\n")
+        self.commit("chore: gitignore")
+        (self.app / "__pycache__").mkdir()
+        (self.app / "__pycache__" / "app.cpython-312.pyc").write_bytes(b"\x00")
+        release.check_clean()
+
+    def test_bump(self):
+        old, text = release.bump(" 1.1.0 ")
+        self.assertEqual(old, "1.0.0")
+        self.assertEqual(release.read_version(self.app / "version.py"), "1.1.0")
+        self.assertIn("## FinApp 1.1.0", text)
+
+    def test_bump_not_above_existing_tag(self):
+        self.run_git("tag", "v1.2.0")
+        with self.assertRaises(release.ReleaseError):
+            release.bump("1.1.0")
+        self.assertEqual(release.read_version(self.app / "version.py"), "1.0.0")
+
+    def test_bump_restores_version_when_concept_fails(self):
+        (self.app / "app.py").write_text("X = 1\n")   # geen MIGRATIONS: concept faalt
+        self.commit("refactor: weg")
+        with self.assertRaises(ValueError):
+            release.bump("1.1.0")
+        self.assertEqual(release.read_version(self.app / "version.py"), "1.0.0")
+        release.check_clean()
 
     def test_git_failure_is_an_error(self):
-        with self.assertRaises(release.ReleaseFout):
+        with self.assertRaises(release.ReleaseError):
             release._git("show", "v9.9.9:app/app.py")
-
 
 if __name__ == "__main__":
     unittest.main()

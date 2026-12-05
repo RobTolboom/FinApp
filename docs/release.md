@@ -50,10 +50,13 @@ van die release. Een andere hash betekent dat er iets anders draait: een
 ontwikkelversie van `main`, een aangepast bestand, of een kopie met andere
 regeleinden (bijvoorbeeld een git-kloon op Windows).
 
-Niet meegeteld: andere bestanden (een `.orig`, een kopie van de database) en
-mappen die met `.`, `@` of `#` beginnen, zoals `__pycache__`, `.git` en wat
-een Synology aanmaakt (`@eaDir`, `#recycle`). Is een bestand niet te lezen,
-dan toont de app *onbekend* en start ze gewoon.
+Niet meegeteld: andere bestanden (een `.orig`, een kopie van de database,
+de `.pyc`-bestanden in `__pycache__`) en mappen en bestanden die met `.`,
+`@` of `#` beginnen, zoals `.git`, `.DS_Store` en wat een Synology aanmaakt
+(`@eaDir`, `#recycle`). Is een bestand niet te lezen, dan toont de app
+*onbekend* en start ze gewoon. `tools/release.py` weigert als er
+codebestanden in `app/` staan die niet in git staan, bijvoorbeeld in een
+genegeerde map als `app/venv/`.
 
 ## Releasetekst = changelog
 

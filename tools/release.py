@@ -7,9 +7,10 @@
                                               (voor de release-PR), daarna
                                               het concept met die versie
 
-Weigert als er in app/ iets niet gecommit is: de codehash in de releasetekst
-moet die van de getagde code zijn. Alleen standaardbibliotheek. Maakt zelf
-geen tags of releases: dat doet de eigenaar op GitHub.
+Weigert als er in app/ iets niet gecommit is, of als er codebestanden in
+app/ staan die niet in git staan: de codehash in de releasetekst moet die
+van de getagde code zijn. Alleen standaardbibliotheek. Maakt zelf geen tags
+of releases: dat doet de eigenaar op GitHub.
 """
 import argparse
 import ast
@@ -34,7 +35,7 @@ CONCEPT_NOTE = ("<!-- Concept uit tools/release.py. Herschrijf de punten in gewo
                 "voor gebruikers en haal deze regel weg. -->")
 
 
-class ReleaseFout(Exception):
+class ReleaseError(Exception):
     pass
 
 
@@ -46,18 +47,24 @@ def parse_version(text):
     return tuple(int(x) for x in m.groups())
 
 
+def read_version(path):
+    """De VERSION uit version.py; ValueError als die er niet precies één
+    keer in staat."""
+    found = VERSION_LINE_RE.findall(Path(path).read_text(encoding="utf-8"))
+    if len(found) != 1:
+        raise ValueError("%s bevat niet precies één regel VERSION = \"...\"" % path)
+    return found[0]
+
+
 def set_version(path, new):
     """Zet VERSION in version.py op new. Weigert een versie die niet hoger
     is dan de huidige: een versie gaat nooit terug of blijft gelijk."""
     new = (new or "").strip()
     path = Path(path)
-    src = path.read_text(encoding="utf-8")
-    found = VERSION_LINE_RE.findall(src)
-    if len(found) != 1:
-        raise ValueError("%s bevat niet precies één regel VERSION = \"...\"" % path)
-    old = found[0]
+    old = read_version(path)
     if parse_version(new) <= parse_version(old):
         raise ValueError("Nieuwe versie %s is niet hoger dan %s" % (new, old))
+    src = path.read_text(encoding="utf-8")
     path.write_text(VERSION_LINE_RE.sub('VERSION = "%s"' % new, src), encoding="utf-8")
     return old
 
@@ -84,7 +91,7 @@ def release_notes(ver, digest, subjects, schema_old, schema_new, previous_tag):
         attention.append("Deze versie zet de database om (schemaversie %d naar %d). FinApp maakt "
                          "vooraf vanzelf een back-up naast de database; een oudere versie kan de "
                          "omgezette database niet meer openen." % (schema_old, schema_new))
-    if previous_tag and parse_version(ver)[0] > parse_version(previous_tag.lstrip("v"))[0]:
+    if previous_tag and parse_version(ver)[0] > parse_version(previous_tag[1:])[0]:
         attention.append("Nieuwe major-versie: [beschrijf wat je als gebruiker zelf moet doen].")
     if attention:
         lines += ["### Let op", ""] + ["- %s" % a for a in attention] + [""]
@@ -106,44 +113,83 @@ def release_notes(ver, digest, subjects, schema_old, schema_new, previous_tag):
 
 
 def _git(*args):
-    """Uitvoer van een git-commando; ReleaseFout als het mislukt. Een
+    """Uitvoer van een git-commando; ReleaseError als het mislukt. Een
     mislukte stap mag nooit als 'leeg' worden gelezen."""
     try:
         r = subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True,
                            encoding="utf-8", errors="replace")
     except OSError as e:
-        raise ReleaseFout("git is niet te starten: %s" % e)
+        raise ReleaseError("git is niet te starten: %s" % e)
     if r.returncode != 0:
-        raise ReleaseFout("git %s mislukte: %s" % (" ".join(args), r.stderr.strip()))
+        raise ReleaseError("git %s mislukte: %s" % (" ".join(args), r.stderr.strip()))
     return r.stdout
 
 
-def previous_tag():
-    """De hoogste tag vX.Y.Z die al in HEAD zit; None als er nog geen is."""
-    tags = [t.strip() for t in _git("tag", "--list", "v*", "--merged", "HEAD").splitlines()]
-    tags = [t for t in tags if VERSION_RE.fullmatch(t[1:])]
+def _version_tags(*extra):
+    tags = [t.strip() for t in _git("tag", "--list", "v*", *extra).splitlines()]
+    return [t for t in tags if VERSION_RE.fullmatch(t[1:])]
+
+
+def previous_tag(below):
+    """De hoogste tag vX.Y.Z die al in HEAD zit en lager is dan versie
+    below; None als er geen is. Lager dan de eigen versie, zodat een commit
+    die zelf al getagd is niet zichzelf als vorige release ziet."""
+    limit = parse_version(below)
+    tags = [t for t in _version_tags("--merged", "HEAD") if parse_version(t[1:]) < limit]
+    return max(tags, key=lambda t: parse_version(t[1:])) if tags else None
+
+
+def highest_tag():
+    """De hoogste tag vX.Y.Z in de hele repository, of None."""
+    tags = _version_tags()
     return max(tags, key=lambda t: parse_version(t[1:])) if tags else None
 
 
 def check_clean():
-    """Weigert als er in app/ iets niet gecommit is (gewijzigd of ongevolgd)."""
+    """Weigert als er in app/ iets niet gecommit is, of als er codebestanden
+    meetellen voor de codehash die niet in git staan (bijvoorbeeld in een
+    genegeerde map als app/venv/)."""
     if _git("status", "--porcelain", "--", "app/").strip():
-        raise ReleaseFout("Er zijn wijzigingen in app/ die niet gecommit zijn. Commit of verwijder "
-                          "ze eerst: de codehash moet die van de getagde code zijn.")
+        raise ReleaseError("Er zijn wijzigingen in app/ die niet gecommit zijn. Commit of verwijder "
+                           "ze eerst: de codehash moet die van de getagde code zijn.")
+    tracked = set(_git("ls-files", "-z", "--", "app/").split("\0"))
+    extra = [r.as_posix() for r in version.code_files(APP) if "app/" + r.as_posix() not in tracked]
+    if extra:
+        raise ReleaseError("Deze bestanden tellen mee voor de codehash maar staan niet in git: %s. "
+                           "Verwijder ze of verplaats ze buiten app/." % ", ".join(extra[:5]))
 
 
 def concept():
-    digest = version.code_hash()
+    ver = read_version(APP / "version.py")
+    digest = version.code_hash(APP)
     if digest == version.UNKNOWN:
-        raise ReleaseFout("De codehash is niet te berekenen: een bestand in app/ is niet te lezen.")
-    tag = previous_tag()
+        raise ReleaseError("De codehash is niet te berekenen: een bestand in app/ is niet te lezen.")
+    tag = previous_tag(ver)
     subjects, schema_old = [], None
     if tag:
         subjects = [s for s in _git("log", "--no-merges", "--format=%s", "%s..HEAD" % tag).splitlines()
                     if s.strip()]
         schema_old = schema_version(_git("show", "%s:app/app.py" % tag))
     schema_new = schema_version((APP / "app.py").read_text(encoding="utf-8"))
-    return release_notes(version.VERSION, digest, subjects, schema_old, schema_new, tag)
+    return release_notes(ver, digest, subjects, schema_old, schema_new, tag)
+
+
+def bump(new):
+    """Nieuwe versie zetten en het concept met die versie maken. Mislukt het
+    concept, dan gaat version.py terug zoals het was, zodat een nieuwe
+    poging niet op een gewijzigde werkmap stuit."""
+    new = (new or "").strip()
+    highest = highest_tag()
+    if highest and parse_version(new) <= parse_version(highest[1:]):
+        raise ReleaseError("Nieuwe versie %s is niet hoger dan de bestaande tag %s" % (new, highest))
+    path = APP / "version.py"
+    original = path.read_text(encoding="utf-8")
+    old = set_version(path, new)
+    try:
+        return old, concept()
+    except Exception:
+        path.write_text(original, encoding="utf-8")
+        raise
 
 
 def main():
@@ -153,15 +199,16 @@ def main():
     try:
         check_clean()
         if a.versie:
+            old, text = bump(a.versie)
             new = a.versie.strip()
-            old = set_version(APP / "version.py", new)
-            version.VERSION = new
             print("Versie %s -> %s in app/version.py. Commit dit als 'chore: release %s'.\n"
                   % (old, new, new))
-            print("Concept voor de releasetekst met de nieuwe versie (de codehash geldt zodra "
-                  "deze wijziging zonder andere wijzigingen op main staat):\n")
-        print(concept())
-    except (ReleaseFout, ValueError) as e:
+            print("Concept voor de releasetekst met de nieuwe versie (de codehash geldt voor de "
+                  "commit van deze release-PR):\n")
+            print(text)
+        else:
+            print(concept())
+    except (ReleaseError, ValueError) as e:
         sys.exit(str(e))
 
 

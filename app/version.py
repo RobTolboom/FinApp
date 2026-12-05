@@ -52,7 +52,10 @@ def code_hash(root=APP_DIR):
     try:
         for rel in code_files(root):
             digest = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-            h.update(("%s  %s\n" % (digest, rel.as_posix())).encode("utf-8"))
+            # surrogateescape: ook een naam die geen geldige UTF-8 is (een
+            # bestand van een NAS met een andere tekenset) geeft een vaste hash
+            line = "%s  %s\n" % (digest, rel.as_posix())
+            h.update(line.encode("utf-8", "surrogateescape"))
     except OSError:
         return UNKNOWN
     return h.hexdigest()
