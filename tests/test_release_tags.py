@@ -96,6 +96,32 @@ class MayMoveTest(unittest.TestCase):
             release_tags.may_move("v1.1.0", "1.0.0")
 
 
+def config(**labels):
+    return {"architecture": "amd64", "config": {"Labels": labels}}
+
+
+class ImageLabelTest(unittest.TestCase):
+    KEY = "org.opencontainers.image.version"
+
+    def test_single_image(self):
+        self.assertEqual(release_tags.image_label(config(**{self.KEY: "1.0.0"}), self.KEY), "1.0.0")
+
+    def test_index_uses_amd64(self):
+        info = {"linux/arm64/v8": config(**{self.KEY: "9.9.9"}),
+                "linux/amd64": config(**{self.KEY: "1.2.0"})}
+        self.assertEqual(release_tags.image_label(info, self.KEY), "1.2.0")
+
+    def test_index_without_amd64_uses_another_platform(self):
+        info = {"linux/arm64": config(**{self.KEY: "1.2.0"})}
+        self.assertEqual(release_tags.image_label(info, self.KEY), "1.2.0")
+
+    def test_missing_label_is_an_error(self):
+        for info in (config(), {"config": {"Labels": None}}, {"config": None},
+                     config(**{self.KEY: ""}), {}, [], "tekst"):
+            with self.assertRaises(ValueError):
+                release_tags.image_label(info, self.KEY)
+
+
 class CommandLineTest(unittest.TestCase):
     def run_script(self, *args, stdin=""):
         return subprocess.run([sys.executable, str(SCRIPT)] + list(args), input=stdin,
@@ -113,6 +139,18 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(self.run_script("hoger", "1.0.0").returncode, 0)
         self.assertEqual(self.run_script("hoger", "1.0.0", "1.1.0").returncode, 1)
         self.assertEqual(self.run_script("hoger", "1.0.0", "dev").returncode, 2)
+
+    def test_label(self):
+        key = "org.opencontainers.image.revision"
+        p = self.run_script("label", key, stdin=json.dumps(config(**{key: "abc123"})))
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "abc123"))
+        p = self.run_script("label", key, stdin=json.dumps(config()))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("ontbreekt", p.stderr)
+        # een waarschuwing op stderr van imagetools mag hier nooit tussen staan
+        p = self.run_script("label", key, stdin="WARNING: iets\n{}")
+        self.assertEqual(p.returncode, 2)
+        self.assertNotIn("Traceback", p.stderr)
 
     def test_unknown_command(self):
         self.assertEqual(self.run_script("iets").returncode, 2)

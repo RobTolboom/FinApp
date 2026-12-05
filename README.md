@@ -64,7 +64,8 @@ Bij elke release verschijnt een kant-en-klaar image op
 (ARM-NAS'en, een Raspberry Pi). Je hebt alleen `docker-compose.yml` en
 `.env.example` uit deze repository nodig; git is niet nodig. De container
 draait niet als root, schrijft alleen in de map `data/` en heeft een
-healthcheck.
+healthcheck. Het image is er vanaf release 1.0.0; zie de pagina
+[Releases](https://github.com/RobTolboom/FinApp/releases).
 
 ### Installeren
 

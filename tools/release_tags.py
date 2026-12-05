@@ -8,6 +8,11 @@ docs/plans/2026-12-05-releases-en-docker.md.
         geeft en toont per verplaatsbare tag de versie waar die naartoe
         hoort, een regel per tag: "1 1.2.0", "1.2 1.2.0", "latest 1.2.0".
 
+    python3 tools/release_tags.py label NAAM < image.json
+        Toont het label NAAM uit de uitvoer van
+        `docker buildx imagetools inspect IMAGE --format '{{json .Image}}'`;
+        code 2 met een melding als het label of de JSON niet klopt.
+
     python3 tools/release_tags.py hoger NIEUW [HUIDIG]
         Slaagt (code 0) als de tag van HUIDIG naar NIEUW mag: HUIDIG is leeg
         of NIEUW is hoger. Code 1 als NIEUW niet hoger is, code 2 als een
@@ -90,6 +95,25 @@ def may_move(new, current):
     return n > c
 
 
+def image_label(info, name):
+    """Het label name uit de uitvoer van imagetools inspect --format
+    '{{json .Image}}'. Die geeft voor één image één config, en voor een
+    index met meerdere platforms een config per platform; dan telt die van
+    linux/amd64 (de labels zijn op elk platform gelijk). ValueError als het
+    label ontbreekt of leeg is."""
+    if not isinstance(info, dict):
+        raise ValueError("Geen image-config in de uitvoer van imagetools")
+    if "config" not in info:
+        info = info.get("linux/amd64") or next(
+            (v for v in info.values() if isinstance(v, dict) and "config" in v), None)
+        if info is None:
+            raise ValueError("Geen image-config in de uitvoer van imagetools")
+    value = ((info.get("config") or {}).get("Labels") or {}).get(name)
+    if not value:
+        raise ValueError("Label %s ontbreekt in het image" % name)
+    return value
+
+
 def _sort_key(tag):
     # eerst de majors, dan de minors, latest als laatste
     return (tag == "latest", [int(p) for p in tag.split(".") if p.isdigit()])
@@ -101,6 +125,13 @@ def main(argv):
         for tag in sorted(doel, key=_sort_key):
             print("%s %s" % (tag, fmt(doel[tag])))
         return 0
+    if len(argv) == 2 and argv[0] == "label":
+        try:
+            print(image_label(json.loads(sys.stdin.read()), argv[1]))
+            return 0
+        except ValueError as e:  # ook ongeldige JSON (JSONDecodeError)
+            print(e, file=sys.stderr)
+            return 2
     if argv and argv[0] == "hoger" and len(argv) in (2, 3):
         try:
             return 0 if may_move(argv[1], argv[2] if len(argv) == 3 else "") else 1

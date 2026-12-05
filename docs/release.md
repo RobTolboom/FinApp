@@ -147,13 +147,17 @@ gecommit is, zodat de codehash die van de getagde code is.
    ```
 
    en draai `docker compose pull && docker compose up -d`. Versie en
-   codehash in de app moeten gelijk zijn aan die in de release. Haal de
-   regel `FINAPP_IMAGE` daarna weer weg.
+   codehash in de app moeten gelijk zijn aan die in de release. **Laat
+   `FINAPP_IMAGE` staan tot na stap 5**: `1` wijst nog naar de vorige
+   versie, en heeft de nieuwe versie de database omgezet, dan weigert die
+   vorige versie haar. Met de regel erin werkt ook de geplande taak gewoon
+   met `X.Y.Z`.
 
 5. **De release gewoon maken**: *Edit release*, **Set as a pre-release** uit,
    *Update release*. De workflow verplaatst dan de tags `X`, `X.Y` en
    `latest`, en pas dan krijgen gebruikers op `1` de nieuwe versie.
-   Controleer dat ook die run groen is.
+   Controleer dat ook die run groen is. Haal daarna de regel
+   `FINAPP_IMAGE` op je NAS weer weg; `1` wijst nu naar `X.Y.Z`.
 
 **De eerste release (`1.0.0`)** heeft geen release-PR: `app/version.py`
 staat al op `1.0.0`. Draai `python3 tools/release.py` op de commit die de
@@ -182,11 +186,29 @@ versie krijgen die een al omgezette database weigert. Prereleases en
 concepten tellen niet mee. `tools/release_tags.py` rekent dit uit, met tests
 in `tests/test_release_tags.py`.
 
+Een vaste versie verandert nooit meer: bestaat `X.Y.Z` al met een andere
+commit, bijvoorbeeld omdat een release opnieuw is gemaakt met de tag op
+andere code, dan weigert de workflow. Maak in dat geval een nieuwe
+patch-versie.
+
 Wordt een release gewoon gemaakt terwijl de build nog loopt, dan wacht de
 workflow hoogstens 30 minuten op het image `X.Y.Z`. Komt het er niet,
 bijvoorbeeld omdat de build van de prerelease mislukte, dan wordt die run
-rood en zijn de tags niet verplaatst. Los de oorzaak op en draai de
-mislukte runs opnieuw (*Re-run all jobs*).
+rood en zijn de tags niet verplaatst. Wat dan:
+
+- **Een tijdelijke storing** (runner, netwerk, GHCR): draai eerst de
+  mislukte run voor `published` opnieuw (*Re-run failed jobs*), daarna die
+  voor `released`.
+- **Een fout in de code of het `Dockerfile`**: opnieuw draaien helpt niet,
+  want een run gebruikt altijd de commit van de tag. Los de fout op en maak
+  een nieuwe patch-versie. Zolang die er niet is, blijven `X`, `X.Y` en
+  `latest` op de vorige versie met een image staan; ze gaan niet naar een
+  lagere versie die wel een image heeft. De nieuwe patch neemt ze mee.
+- **Direct een gewone release** (zonder prerelease) geeft twee runs
+  tegelijk. Staat de runner voor arm64 lang in de wachtrij, dan kan de run
+  voor `released` na 30 minuten rood worden terwijl die voor `published`
+  de tags daarna toch verplaatst. Is de run voor `published` groen, dan is
+  er niets mis.
 
 **Basisimage bijwerken.** Het `Dockerfile` zet `python:3.12-slim` vast op een
 digest, zodat een release niet ongemerkt een ander basisimage krijgt. Kijk
