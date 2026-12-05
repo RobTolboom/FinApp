@@ -4,9 +4,10 @@ Datum: 2026-11-14, herzien op 2026-11-15
 Branch: `feat/woongebied`
 Status: goedgekeurd op 2026-11-15
 Issue: #51
-Mock: scherm "3. Woongebied-editor" in
-<https://claude.ai/artifact/KtMnNFZqaWZQr9S5hP7jZX> (van vóór de herziening;
-de standaardlijst en de tweede schakelaar daarin vervallen)
+Mock: scherm "3. Woongebied-editor" in het canvas *FinApp instellingen
+mocks* van een bijdrager (van vóór de herziening; de standaardlijst en de
+tweede schakelaar daarin vervallen). Links naar canvassen staan niet in de
+repository.
 
 ## Doel
 
