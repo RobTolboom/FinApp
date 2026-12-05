@@ -44,6 +44,16 @@ jobs:
         # unittest uit de standaardbibliotheek; de tests staan in tests/
         run: python -m unittest discover -s tests
 
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: Image bouwen en controleren
+        # zelfde controle als met de hand op een NAS: zie tools/docker_check.sh
+        run: bash tools/docker_check.sh
+
   frontend:
     name: JavaScript
     runs-on: ubuntu-latest

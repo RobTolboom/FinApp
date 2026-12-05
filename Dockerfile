@@ -1,0 +1,50 @@
+# FinApp als kant-en-klaar image. Zie docs/plans/2026-12-05-releases-en-docker.md.
+#
+# Alleen de standaardbibliotheek van Python: het image is python:3.12-slim
+# plus de map app/. Geen gegevens: de database staat in het volume /data.
+#
+# Het basisimage staat vast op de digest van de index voor alle platforms
+# (amd64, arm64, ...), opgehaald met
+#   docker buildx imagetools inspect python:3.12-slim
+# Bijwerken is een bewuste wijziging in een pull request.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+# Gevuld door de release-workflow; lokaal bouwen kan zonder.
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="FinApp" \
+      org.opencontainers.image.description="Lokaal overzicht van je financiën" \
+      org.opencontainers.image.source="https://github.com/RobTolboom/FinApp" \
+      org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+ENV FINAPP_DB=/data/finapp.db \
+    FINAPP_HOST=0.0.0.0 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Een gewone gebruiker (UID/GID 1000). Met `user:` in docker-compose.yml kies
+# je een andere, bijvoorbeeld je eigen gebruiker op een Synology. /data is
+# van finapp, zodat ook een container zonder gekoppelde map kan schrijven.
+RUN groupadd --gid 1000 finapp \
+    && useradd --uid 1000 --gid finapp --no-create-home --home-dir /nonexistent \
+       --shell /usr/sbin/nologin finapp \
+    && mkdir /data \
+    && chown finapp:finapp /data
+
+COPY LICENSE /usr/share/doc/finapp/LICENSE
+COPY app/ /app/
+WORKDIR /app
+
+VOLUME /data
+EXPOSE 8765
+USER finapp
+
+# Gezond zodra de app antwoordt, ook met 401 als er een wachtwoord is; geen
+# verbinding is ongezond. Met Python zelf: er zit geen curl in het image.
+# 127.0.0.1 komt langs de controle op host en privé-adres.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request, urllib.error\ntry:\n    urllib.request.urlopen('http://127.0.0.1:%s/' % (os.environ.get('FINAPP_PORT') or '8765'), timeout=4)\nexcept urllib.error.HTTPError:\n    pass"]
+
+CMD ["python", "app.py", "--no-browser"]

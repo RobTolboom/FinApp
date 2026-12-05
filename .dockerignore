@@ -1,0 +1,7 @@
+*
+!app
+!LICENSE
+**/__pycache__
+**/.*
+**/@eaDir
+**/#recycle

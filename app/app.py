@@ -19,6 +19,7 @@ import socketserver
 import sqlite3
 import stat
 import sys
+import tempfile
 import threading
 import unicodedata
 import webbrowser
@@ -189,7 +190,7 @@ EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6"
 class Store:
     def __init__(self, path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._check_writable()
         self.lock = threading.Lock()
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
         self.backup_path = None
@@ -246,6 +247,32 @@ class Store:
                         % (v, type(e).__name__, e, v - 1, self.backup_path)) from e
         finally:
             c.close()
+
+    def _check_writable(self):
+        """Een echte schrijfproef in de map van de database en op de database
+        zelf, vóór er iets gebeurt. Zonder deze proef start de app en geeft
+        pas de eerste wijziging een fout ('readonly database'). Een echte
+        proef in plaats van os.access, omdat ACL's (zoals op een Synology)
+        anders kunnen uitvallen dan de bestandsrechten doen vermoeden."""
+        folder = self.path.parent
+        if hasattr(os, "getuid"):
+            uid, gid = os.getuid(), os.getgid()
+            who = "gebruiker %d:%d" % (uid, gid)
+            hint = "Geef die gebruiker schrijfrechten, bijvoorbeeld met: sudo chown -R %d:%d %s" % (uid, gid, folder)
+        else:
+            who, hint = "deze gebruiker", "Geef deze gebruiker schrijfrechten op die map."
+        target = folder
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+            for target in [self.path] + [Path(str(self.path) + x) for x in ("-wal", "-shm", "-journal")]:
+                if target.exists():
+                    with open(target, "r+b"):
+                        pass
+        except OSError as e:
+            raise DatabaseFout("%s is niet schrijfbaar voor %s (%s). %s"
+                               % (target, who, e.strerror or e, hint)) from e
 
     def _backup(self, c, version):
         """Kopie van de database naast het origineel; geeft het pad terug."""
