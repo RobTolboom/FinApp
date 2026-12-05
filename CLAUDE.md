@@ -65,10 +65,12 @@ UI-ontwerp
 
 Na een codewijziging
 1. `python3 -m py_compile app/*.py`
-2. De app starten met een wegwerpdatabase en de wijziging in de browser
+2. De tests draaien: `python3 -m unittest discover -s tests`. Dezelfde
+   tests draaien op GitHub bij elke pull request.
+3. De app starten met een wegwerpdatabase en de wijziging in de browser
    controleren:
    `python3 app/app.py --db /tmp/finapp-test.db --port 8766 --no-browser`
-3. Bij wijzigingen in `rules.py`: controleren dat alle patronen compileren
+4. Bij wijzigingen in `rules.py`: controleren dat alle patronen compileren
    (`re.compile` met `re.I`) en dat elke categorienaam in `CATEGORIES`
    voorkomt.
 
@@ -121,8 +123,8 @@ Voor een push
 ## 5. Wat een pull request moet bevatten
 
 Controleer dit één keer per pull request, niet per bewerking.
-- Een beschrijving van wat er verandert, waarom, en hoe het handmatig is
-  getest (er zijn nog geen geautomatiseerde tests).
+- Een beschrijving van wat er verandert, waarom, en hoe het is getest:
+  welke tests erbij kwamen en wat je met de hand hebt gecontroleerd.
 - Een koppeling met elk issue dat de pull request oplost, zodat het issue
   bij het mergen vanzelf sluit. Zet in de beschrijving per issue een
   Engels sleutelwoord: `Closes #12, closes #13`. GitHub herkent alleen

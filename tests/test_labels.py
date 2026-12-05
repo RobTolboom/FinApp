@@ -52,5 +52,90 @@ class LabelTest(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "Er bestaat al een label met deze naam")
 
 
+class TxLabelTest(unittest.TestCase):
+    """#37: labels alleen op transacties die echt bestaan, en count is het
+    aantal rijen dat echt verandert."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = app.Store(os.path.join(self.dir.name, "finapp.db"))
+        self.lid = self.store.label({"action": "add", "name": "Verbouwing"})["id"]
+        self.add_transactions(["bank:a", "bank:b"])
+
+    def add_transactions(self, uids):
+        with self.store.conn() as c:
+            c.executemany("INSERT INTO transactions (uid, source, date, amount) VALUES (?,?,?,?)",
+                          [(u, "bank", "2026-03-01", -1000) for u in uids])
+
+    def call(self, action, uids):
+        return self.store.tx_labels({"label_id": self.lid, "uids": uids, "action": action})["count"]
+
+    def labelled(self):
+        with self.store.conn() as c:
+            return sorted(r["uid"] for r in c.execute("SELECT uid FROM tx_labels WHERE label_id=?", (self.lid,)))
+
+    def test_existing_transactions_get_the_label(self):
+        self.assertEqual(self.call("add", ["bank:a", "bank:b"]), 2)
+        self.assertEqual(self.labelled(), ["bank:a", "bank:b"])
+
+    def test_computed_row_gets_no_label(self):
+        self.assertEqual(self.call("add", ["bank:a", "bank:a#aflossing", "does-not-exist"]), 1)
+        self.assertEqual(self.labelled(), ["bank:a"])
+
+    def test_count_leaves_out_already_labelled_and_duplicates(self):
+        self.call("add", ["bank:a"])
+        self.assertEqual(self.call("add", ["bank:a", "bank:b", "bank:b"]), 1)
+        self.assertEqual(self.labelled(), ["bank:a", "bank:b"])
+
+    def test_remove(self):
+        self.call("add", ["bank:a", "bank:b"])
+        self.assertEqual(self.call("remove", ["bank:a"]), 1)
+        self.assertEqual(self.labelled(), ["bank:b"])
+
+    def test_remove_counts_only_removed_rows(self):
+        self.call("add", ["bank:a"])
+        self.assertEqual(self.call("remove", ["bank:a", "bank:b", "does-not-exist"]), 1)
+        self.assertEqual(self.labelled(), [])
+
+    def test_more_than_one_batch(self):
+        uids = ["bank:x%04d" % i for i in range(1234)]
+        self.add_transactions(uids)
+        self.assertEqual(self.call("add", uids + ["bank:x#aflossing"]), 1234)
+        self.assertEqual(len(self.labelled()), 1234)
+        self.assertEqual(self.call("remove", uids), 1234)
+        self.assertEqual(self.labelled(), [])
+
+    def test_empty_selection(self):
+        self.assertEqual(self.call("add", []), 0)
+        self.assertEqual(self.call("remove", []), 0)
+
+    def test_deleted_label_gets_no_rows(self):
+        self.store.label({"action": "delete", "id": self.lid})
+        with self.assertRaises(ValueError) as ctx:
+            self.call("add", ["bank:a"])
+        self.assertIn("bestaat niet meer", str(ctx.exception))
+        self.assertEqual(self.labelled(), [])
+
+    def test_unknown_action_refused(self):
+        for action in ("Remove", "delete", None, ""):
+            with self.assertRaises(ValueError, msg=repr(action)) as ctx:
+                self.call(action, ["bank:a"])
+            self.assertEqual(str(ctx.exception), "Onbekende actie")
+        self.assertEqual(self.labelled(), [])
+
+    def test_invalid_label_id_refused(self):
+        for lid in (None, [1], "abc", {}):
+            with self.assertRaises(ValueError, msg=repr(lid)) as ctx:
+                self.store.tx_labels({"label_id": lid, "uids": ["bank:a"], "action": "add"})
+            self.assertEqual(str(ctx.exception), "Ongeldig label")
+
+    def test_invalid_uids_refused(self):
+        for uids in ([["bank:a"]], [1], [{"uid": "bank:a"}], "bank:a"):
+            with self.assertRaises(ValueError, msg=repr(uids)):
+                self.call("add", uids)
+        self.assertEqual(self.labelled(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

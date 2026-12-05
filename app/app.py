@@ -124,13 +124,51 @@ def _months(a, b):
     return out
 
 
+_THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
+_SPACED_RE = re.compile(r"[1-9]\d{0,2}(?:\s\d{3})+")
+
+
 def _cents(v):
-    s = str(v).strip().replace("\u20ac", "").replace(" ", "")
+    """Bedrag uit een invoerveld naar centen, zonder float. De komma is het
+    decimaalteken; punten in groepen van drie scheiden duizendtallen
+    (450.000), een andere punt is een decimaalteken (12.5). Spaties mogen
+    alleen tussen groepen van drie vóór de komma (1 234,56, 100 200); een
+    andere spatie (12 5) wordt geweigerd. Hoogstens twee cijfers achter de
+    komma, ook geen nullen: 0,280 of 250,000 kan een typfout zijn of
+    Engelse notatie, en wordt dus geweigerd in plaats van gegokt. Een punt
+    met drie cijfers erachter is de Nederlandse notatie voor duizendtallen:
+    2.500 is tweeduizend vijfhonderd. Een kommagetal (float) als invoer
+    wordt geweigerd; de app stuurt bedragen als tekst."""
+    if isinstance(v, (bool, float)):
+        raise ValueError("Bedrag %r moet als tekst worden doorgegeven" % (v,))
+    raw = str(v).strip()
+    s = raw.replace("\u20ac", "").strip()
+    sign = s[:1] if s[:1] in ("+", "-") else ""
+    s = s[len(sign):].strip()
+    if re.search(r"\s", s):
+        head, comma, tail = s.partition(",")
+        if not _SPACED_RE.fullmatch(head) or re.search(r"\s", tail):
+            raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+        s = re.sub(r"\s", "", head) + comma + tail
     if "," in s:
-        s = s.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", s):
+        whole, _, dec = s.partition(",")
+        if "." in whole:
+            if not _THOUSANDS_RE.fullmatch(whole):
+                raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+            whole = whole.replace(".", "")
+        s = whole + "." + dec
+    elif _THOUSANDS_RE.fullmatch(s):
         s = s.replace(".", "")          # 450.000 = vierhonderdvijftigduizend
-    return int(round(float(s) * 100))
+    m = re.fullmatch(r"(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(1) or m.group(2)):
+        raise ValueError("Bedrag '%s' is geen getal" % raw)
+    whole, dec = m.group(1) or "0", m.group(2) or ""
+    if len(dec) > 2:
+        raise ValueError("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
+    cents = int(whole) * 100 + int((dec + "00")[:2])
+    if cents >= parsers.CENTS_MAX:
+        raise ValueError("Bedrag '%s' is te groot" % raw)
+    return -cents if sign == "-" else cents
 
 
 EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6", "#c98a4b"]
@@ -526,13 +564,41 @@ class Store:
         return {"ok": True}
 
     def tx_labels(self, body):
-        lid, uids = int(body["label_id"]), list(body.get("uids") or [])
+        """Een label toekennen aan of weghalen van transacties. Alleen bestaande
+        transacties krijgen een label: berekende regels (zoals de aflossing bij
+        de hypotheeksplitsing) hebben een uid die niet in transactions staat
+        (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
+        dus zonder transacties die het label al hadden of niet hadden."""
+        try:
+            lid = int(body.get("label_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Ongeldig label")
+        raw = body.get("uids") or []
+        if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
+            raise ValueError("Ongeldige lijst met transacties")
+        uids = list(dict.fromkeys(raw))
+        if body.get("action") not in ("add", "remove"):
+            raise ValueError("Onbekende actie")
+        remove = body["action"] == "remove"
+        count = 0
         with self.lock, self.conn() as c:
-            if body.get("action") == "remove":
-                c.executemany("DELETE FROM tx_labels WHERE uid=? AND label_id=?", [(u, lid) for u in uids])
-            else:
-                c.executemany("INSERT OR IGNORE INTO tx_labels VALUES (?,?)", [(u, lid) for u in uids])
-        return {"ok": True, "count": len(uids)}
+            # Een label dat intussen (bijv. in een ander venster) is verwijderd,
+            # krijgt geen nieuwe rijen. Weghalen mag altijd.
+            if not remove and not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
+                raise ValueError("Dit label bestaat niet meer; laad de pagina opnieuw")
+            # per 500, onder de limiet van SQLite voor het aantal parameters
+            for i in range(0, len(uids), 500):
+                part = uids[i:i + 500]
+                marks = ",".join("?" * len(part))
+                if remove:
+                    cur = c.execute("DELETE FROM tx_labels WHERE label_id=? AND uid IN (%s)" % marks,
+                                    [lid] + part)
+                else:
+                    cur = c.execute("INSERT OR IGNORE INTO tx_labels (uid, label_id) "
+                                    "SELECT uid, ? FROM transactions WHERE uid IN (%s)" % marks,
+                                    [lid] + part)
+                count += cur.rowcount
+        return {"ok": True, "count": count}
 
     # ------------------------------------------------------------ vermogen
     def asset(self, body):
