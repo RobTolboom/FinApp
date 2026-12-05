@@ -44,7 +44,11 @@ database omzet.
 ## Codehash
 
 De codehash is een SHA-256 over de codebestanden in `app/` (`.py`, `.html`,
-`.js`, `.css`), die de app bij het starten zelf berekent. Is de hash in de
+`.js`, `.css`), die de app bij het starten zelf berekent. Hij hoort dus bij
+de code waarmee FinApp is gestart: werk je de bestanden bij zonder te
+herstarten, dan krijgt de browser al de nieuwe schermen terwijl de hash nog
+de oude is. Herstart FinApp na bijwerken (in Docker zit de code in het
+image en gebeurt dat vanzelf). Is de hash in de
 app gelijk aan die bij de release op GitHub, dan draait er precies de code
 van die release. Een andere hash betekent dat er iets anders draait: een
 ontwikkelversie van `main`, een aangepast bestand, of een kopie met andere

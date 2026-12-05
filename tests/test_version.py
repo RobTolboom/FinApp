@@ -113,6 +113,12 @@ class SetVersionTest(unittest.TestCase):
         release.set_version(self.path, " 1.3.0 ")
         self.assertIn('VERSION = "1.3.0"\n', self.path.read_text())
 
+    def test_keeps_windows_line_endings(self):
+        self.path.write_bytes(b'"""doc"""\r\nVERSION = "1.2.3"\r\n\r\nX = 1\r\n')
+        self.assertEqual(release.read_version(self.path), "1.2.3")
+        release.set_version(self.path, "1.3.0")
+        self.assertEqual(self.path.read_bytes(), b'"""doc"""\r\nVERSION = "1.3.0"\r\n\r\nX = 1\r\n')
+
     def test_compares_as_numbers(self):
         release.set_version(self.path, "1.10.0")
         self.assertIn('VERSION = "1.10.0"', self.path.read_text())
@@ -219,21 +225,21 @@ class GitTest(unittest.TestCase):
         self.run_git("commit", "-q", "--allow-empty", "-m", message)
 
     def test_no_tag_yet(self):
-        self.assertIsNone(release.previous_tag())
+        self.assertIsNone(release.previous_tag("1.0.0"))
         self.assertIn("Eerste release.", release.concept())
 
     def test_highest_version_tag(self):
         for tag in ("v0.9.0", "v0.10.0", "v0.2.0", "niet-een-versie"):
             self.run_git("tag", tag)
         self.commit("fix: daarna")
-        self.assertEqual(release.previous_tag(), "v0.10.0")
+        self.assertEqual(release.previous_tag("1.0.0"), "v0.10.0")
 
     def test_between_releases_the_last_tag_is_the_previous_release(self):
         # Na v1.0.0 en een paar commits, met VERSION nog op 1.0.0: de vorige
         # release is v1.0.0, niet 'eerste release'.
         self.run_git("tag", "v1.0.0")
         self.commit("fix: iets na de release")
-        self.assertEqual(release.previous_tag(), "v1.0.0")
+        self.assertEqual(release.previous_tag("1.0.0"), "v1.0.0")
         text = release.concept()
         self.assertIn("fix: iets na de release", text)
         self.assertNotIn("Eerste release.", text)
@@ -244,10 +250,36 @@ class GitTest(unittest.TestCase):
         (self.app / "version.py").write_text('VERSION = "1.1.0"\n')
         self.commit("feat: omzetting")
         self.run_git("tag", "v1.1.0")
-        self.assertEqual(release.previous_tag(), "v1.0.0")
+        self.assertEqual(release.previous_tag("1.1.0"), "v1.0.0")
         text = release.concept()
         self.assertIn("### Let op", text)
         self.assertIn("feat: omzetting", text)
+
+    def test_new_version_on_a_tagged_commit(self):
+        # Op een commit met tag v1.0.0 een nieuwe versie zetten: v1.0.0 is
+        # dan de vorige release, niet 'eerste release'.
+        self.run_git("tag", "v1.0.0")
+        old, text = release.bump("2.0.0")
+        self.assertEqual(old, "1.0.0")
+        self.assertNotIn("Eerste release.", text)
+        self.assertIn("Geen wijzigingen sinds v1.0.0", text)
+        self.assertIn("major-versie", text)
+
+    def test_release_commit_is_not_listed(self):
+        self.run_git("tag", "v1.0.0")
+        self.commit("fix: echte wijziging (#90)")
+        (self.app / "version.py").write_text('VERSION = "1.0.1"\n')
+        self.commit("chore: release 1.0.1 (#91)")
+        text = release.concept()
+        self.assertIn("fix: echte wijziging", text)
+        self.assertNotIn("chore: release 1.0.1", text)
+
+    def test_empty_version_argument_is_refused(self):
+        with mock.patch.object(sys, "argv", ["release.py", "--versie", ""]):
+            with self.assertRaises(SystemExit) as ctx:
+                release.main()
+        self.assertIn("X.Y.Z", str(ctx.exception.code))
+        self.assertEqual(release.read_version(self.app / "version.py"), "1.0.0")
 
     def test_clean_and_dirty(self):
         release.check_clean()

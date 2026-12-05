@@ -27,7 +27,8 @@ sys.path.insert(0, str(APP))
 import version  # noqa: E402
 
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-VERSION_LINE_RE = re.compile(r'^VERSION = "([^"]*)"$', re.M)
+VERSION_LINE_RE = re.compile(r'^VERSION = "([^"]*)"(\r?)$', re.M)
+RELEASE_COMMIT_RE = re.compile(r"chore: release \d+\.\d+\.\d+\b")
 
 # Conventional Commits naar een kopje in de releasetekst
 SECTIONS = [("feat", "Nieuw"), ("fix", "Opgelost")]
@@ -48,13 +49,20 @@ def parse_version(text):
     return tuple(int(x) for x in m.groups())
 
 
+def _read(path):
+    """Tekst zonder omzetting van regeleinden (ook CRLF van een
+    Windows-kloon blijft staan)."""
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
 def read_version(path):
     """De VERSION uit version.py; ValueError als die er niet precies één
     keer in staat."""
-    found = VERSION_LINE_RE.findall(Path(path).read_text(encoding="utf-8"))
+    found = VERSION_LINE_RE.findall(_read(path))
     if len(found) != 1:
         raise ValueError("%s bevat niet precies één regel VERSION = \"...\"" % path)
-    return found[0]
+    return found[0][0]
 
 
 def set_version(path, new):
@@ -65,8 +73,9 @@ def set_version(path, new):
     old = read_version(path)
     if parse_version(new) <= parse_version(old):
         raise ValueError("Nieuwe versie %s is niet hoger dan %s" % (new, old))
-    src = path.read_text(encoding="utf-8")
-    path.write_text(VERSION_LINE_RE.sub('VERSION = "%s"' % new, src), encoding="utf-8")
+    src = _read(path)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(VERSION_LINE_RE.sub(lambda m: 'VERSION = "%s"%s' % (new, m.group(2)), src))
     return old
 
 
@@ -144,13 +153,16 @@ def _version_tags(*extra):
     return [t for t in tags if VERSION_RE.fullmatch(t[1:])]
 
 
-def previous_tag():
-    """De hoogste tag vX.Y.Z die al in HEAD zit, behalve een tag die op HEAD
-    zelf staat: een commit die al getagd is, ziet zichzelf zo niet als
-    vorige release. Tussen twee releases op main is de vorige release dus
-    de laatste tag. None als er geen is."""
-    own = set(_version_tags("--points-at", "HEAD"))
-    tags = [t for t in _version_tags("--merged", "HEAD") if t not in own]
+def previous_tag(current):
+    """De hoogste tag vX.Y.Z die al in HEAD zit, behalve de tag van de eigen
+    versie current als die op HEAD zelf staat: de release-commit ziet
+    zichzelf zo niet als vorige release. Tussen twee releases op main is de
+    vorige release de laatste tag; en wie op een al getagde commit een
+    nieuwe versie zet, krijgt die tag als vorige release. None als er geen
+    is."""
+    own = "v" + current
+    on_head = set(_version_tags("--points-at", "HEAD"))
+    tags = [t for t in _version_tags("--merged", "HEAD") if not (t == own and t in on_head)]
     return max(tags, key=lambda t: parse_version(t[1:])) if tags else None
 
 
@@ -179,11 +191,12 @@ def concept():
     digest = version.code_hash(APP)
     if digest == version.UNKNOWN:
         raise ReleaseError("De codehash is niet te berekenen: een bestand in app/ is niet te lezen.")
-    tag = previous_tag()
+    tag = previous_tag(ver)
     subjects, schema_old = [], None
     if tag:
+        # de commit van de release-PR zelf hoort niet bij de wijzigingen
         subjects = [s for s in _git("log", "--no-merges", "--format=%s", "%s..HEAD" % tag).splitlines()
-                    if s.strip()]
+                    if s.strip() and not RELEASE_COMMIT_RE.match(s)]
         schema_old = schema_version(_git("show", "%s:app/app.py" % tag))
     schema_new = schema_version((APP / "app.py").read_text(encoding="utf-8"))
     return release_notes(ver, digest, subjects, schema_old, schema_new, tag)
@@ -214,7 +227,7 @@ def main():
     a = ap.parse_args()
     try:
         check_clean()
-        if a.versie:
+        if a.versie is not None:
             old, text = bump(a.versie)
             new = a.versie.strip()
             print("Versie %s -> %s in app/version.py. Commit dit als 'chore: release %s'.\n"
