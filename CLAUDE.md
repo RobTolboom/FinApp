@@ -43,6 +43,8 @@ Goedkeuring voor de ene actie geldt niet automatisch voor de volgende.
   Dit geldt ook voor voorbeelden in code, tests en documentatie.
 - Persoonsgebonden herkenningsregels in `app/rules.py` zetten. Zie
   "Projectcontext".
+- Tags of releases maken. Dat doet alleen de eigenaar; zie
+  `docs/release.md`.
 
 ## 2. Workflows
 
@@ -70,6 +72,13 @@ Voor een commit
 
 Voor een push
 1. Controleren dat de branch op `main` gebaseerd is en geen conflicten heeft.
+
+Een release (alleen als de eigenaar erom vraagt; zie `docs/release.md`)
+1. `python3 tools/release.py` op een bijgewerkte `main`: concept voor de
+   releasetekst met versie, codehash en of de database wordt omgezet.
+2. Release-PR op `chore/release-X.Y.Z` met
+   `python3 tools/release.py --versie X.Y.Z`.
+3. Na de merge maakt de eigenaar de tag `vX.Y.Z` en de release op GitHub.
 
 ## 3. Branches en commits
 
