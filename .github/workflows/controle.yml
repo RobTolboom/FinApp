@@ -40,6 +40,9 @@ jobs:
       - name: Modules importeren
         # vangt syntaxis die pas bij het laden faalt, zoals X | Y in annotaties
         run: python -c "import sys; sys.path.insert(0, 'app'); import app, engine, mortgage, parsers, rules"
+      - name: Tests draaien
+        # unittest uit de standaardbibliotheek; de tests staan in tests/
+        run: python -m unittest discover -s tests
 
   frontend:
     name: JavaScript
