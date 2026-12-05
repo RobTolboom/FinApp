@@ -531,6 +531,11 @@ class Store:
             if body.get("action") == "remove":
                 c.executemany("DELETE FROM tx_labels WHERE uid=? AND label_id=?", [(u, lid) for u in uids])
             else:
+                # Alleen bestaande transacties: berekende regels (zoals de
+                # aflossing bij de hypotheeksplitsing) hebben een uid die niet
+                # in transactions staat en krijgen geen label (#37).
+                uids = [u for u in uids
+                        if c.execute("SELECT 1 FROM transactions WHERE uid=?", (u,)).fetchone()]
                 c.executemany("INSERT OR IGNORE INTO tx_labels VALUES (?,?)", [(u, lid) for u in uids])
         return {"ok": True, "count": len(uids)}
 

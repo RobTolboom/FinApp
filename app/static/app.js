@@ -968,7 +968,10 @@ function renderTx() {
   if (q) list = list.filter((t) => (t.counterparty + " " + t.description + " " + (t.cardholder || "")).toLowerCase().includes(q));
   const sum = list.reduce((a, t) => a + t.amount, 0);
   const shown = list.slice(0, f.limit);
-  S.txList = list;
+  // Berekende regels (aflossing bij de hypotheeksplitsing) bestaan niet als
+  // transactie en krijgen geen label; "alles selecteren" slaat ze over.
+  const selectable = list.filter((t) => !t.synthetic);
+  S.txList = selectable;
   const main = mainCardholder();
   const catOpts = (sel) => cats.map((c) => `<option ${c.name === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
 
@@ -995,7 +998,7 @@ function renderTx() {
         ${S.sel.size ? '<button class="link small" data-clearsel="1">selectie wissen</button>' : ""}
       </div>` : `<p class="muted" style="font-size:12.5px">Tip: maak bij <em>Projecten</em> een label aan om transacties te groeperen per reis of project.</p>`}
       <table>
-        <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${list.length} gefilterde transacties selecteren" ${list.length && list.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
+        <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} gefilterde transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
         ${shown.map((t) => `<tr>
           ${labels.length ? `<td>${t.synthetic ? "" : `<input type="checkbox" class="selbox" data-sel="${esc(t.uid)}" ${S.sel.has(t.uid) ? "checked" : ""}>`}</td>` : ""}
           <td class="num" style="text-align:left">${fmtDate(t.date)}</td>
