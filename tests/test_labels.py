@@ -110,5 +110,19 @@ class TxLabelTest(unittest.TestCase):
         self.assertEqual(self.call("add", []), 0)
         self.assertEqual(self.call("remove", []), 0)
 
+    def test_deleted_label_gets_no_rows(self):
+        self.store.label({"action": "delete", "id": self.lid})
+        with self.assertRaises(ValueError) as ctx:
+            self.call("add", ["bank:a"])
+        self.assertIn("bestaat niet meer", str(ctx.exception))
+        self.assertEqual(self.labelled(), [])
+
+    def test_invalid_uids_refused(self):
+        for uids in ([["bank:a"]], [1], [{"uid": "bank:a"}], "bank:a"):
+            with self.assertRaises(ValueError, msg=repr(uids)):
+                self.call("add", uids)
+        self.assertEqual(self.labelled(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

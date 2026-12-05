@@ -532,10 +532,17 @@ class Store:
         (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
         dus zonder transacties die het label al hadden of niet hadden."""
         lid = int(body["label_id"])
-        uids = list(dict.fromkeys(body.get("uids") or []))
+        raw = body.get("uids") or []
+        if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
+            raise ValueError("Ongeldige lijst met transacties")
+        uids = list(dict.fromkeys(raw))
         remove = body.get("action") == "remove"
         count = 0
         with self.lock, self.conn() as c:
+            # Een label dat intussen (bijv. in een ander venster) is verwijderd,
+            # krijgt geen nieuwe rijen. Weghalen mag altijd.
+            if not remove and not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
+                raise ValueError("Dit label bestaat niet meer; laad de pagina opnieuw")
             # per 500, onder de limiet van SQLite voor het aantal parameters
             for i in range(0, len(uids), 500):
                 part = uids[i:i + 500]
