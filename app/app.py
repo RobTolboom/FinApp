@@ -125,22 +125,31 @@ def _months(a, b):
 
 
 _THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
+_SPACED_RE = re.compile(r"[1-9]\d{0,2}(?:\s\d{3})+")
 
 
 def _cents(v):
     """Bedrag uit een invoerveld naar centen, zonder float. De komma is het
-    decimaalteken; punten of spaties in groepen van drie scheiden
-    duizendtallen (450.000, 1 234,56), een andere punt is een decimaalteken
-    (12.5). Hoogstens twee cijfers achter de komma, ook geen nullen: 0,280
-    of 250,000 kan een typfout zijn of Engelse notatie, en wordt dus
-    geweigerd in plaats van gegokt. Een kommagetal (float) als invoer wordt
-    geweigerd; de app stuurt bedragen als tekst."""
+    decimaalteken; punten in groepen van drie scheiden duizendtallen
+    (450.000), een andere punt is een decimaalteken (12.5). Spaties mogen
+    alleen tussen groepen van drie vóór de komma (1 234,56, 100 200); een
+    andere spatie (12 5) wordt geweigerd. Hoogstens twee cijfers achter de
+    komma, ook geen nullen: 0,280 of 250,000 kan een typfout zijn of
+    Engelse notatie, en wordt dus geweigerd in plaats van gegokt. Een punt
+    met drie cijfers erachter is de Nederlandse notatie voor duizendtallen:
+    2.500 is tweeduizend vijfhonderd. Een kommagetal (float) als invoer
+    wordt geweigerd; de app stuurt bedragen als tekst."""
     if isinstance(v, (bool, float)):
         raise ValueError("Bedrag %r moet als tekst worden doorgegeven" % (v,))
     raw = str(v).strip()
     s = raw.replace("\u20ac", "").strip()
     sign = s[:1] if s[:1] in ("+", "-") else ""
-    s = re.sub(r"\s+", ".", s[len(sign):].strip())   # spatie als scheiding telt als punt
+    s = s[len(sign):].strip()
+    if re.search(r"\s", s):
+        head, comma, tail = s.partition(",")
+        if not _SPACED_RE.fullmatch(head) or re.search(r"\s", tail):
+            raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+        s = re.sub(r"\s", "", head) + comma + tail
     if "," in s:
         whole, _, dec = s.partition(",")
         if "." in whole:

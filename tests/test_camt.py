@@ -326,6 +326,25 @@ class Amounts(unittest.TestCase):
             (s,) = parsers.camt_balances(doc([self.BAL % (amount, "CRDT"), good]))
             self.assertEqual(s["amount"], 1000, amount)
 
+    def test_balance_debit_with_whitespace(self):
+        (s,) = parsers.camt_balances(doc([self.BAL % ("10.00", "\n  DBIT\n")]))
+        self.assertEqual(s["amount"], -1000)
+
+    def test_balance_date_without_timezone(self):
+        with_tz = self.BAL.replace("2026-03-31</Dt>", "2026-03-31+01:00</Dt>") % ("10.00", "CRDT")
+        (s,) = parsers.camt_balances(doc([with_tz]))
+        self.assertEqual(s["date"], "2026-03-31")
+
+    def test_balance_date_from_dttm(self):
+        dttm = self.BAL.replace("<Dt><Dt>2026-03-31</Dt></Dt>",
+                                "<Dt><DtTm>2026-03-31T23:59:59+01:00</DtTm></Dt>") % ("10.00", "CRDT")
+        (s,) = parsers.camt_balances(doc([dttm]))
+        self.assertEqual(s["date"], "2026-03-31")
+
+    def test_balance_in_other_currency_is_skipped(self):
+        usd = self.BAL.replace('Ccy="EUR"', 'Ccy="USD"') % ("10.00", "CRDT")
+        self.assertEqual(parsers.camt_balances(doc([usd])), [])
+
     def test_balance_with_empty_date_or_code_is_skipped(self):
         empty_date = self.BAL.replace("<Dt><Dt>2026-03-31</Dt></Dt>", "<Dt><Dt/></Dt>") % ("5.00", "CRDT")
         empty_code = self.BAL.replace("<Cd>CLBD</Cd>", "<Cd/>") % ("5.00", "CRDT")

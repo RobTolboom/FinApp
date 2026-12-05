@@ -414,18 +414,24 @@ def camt_balances(data):
             code = bal.find("c:Tp/c:CdOrPrtry/c:Cd", ns)
             amt = bal.find("c:Amt", ns)
             sign = bal.find("c:CdtDbtInd", ns)
-            dt = bal.find("c:Dt/c:Dt", ns)
             kind = (code.text or "").strip() if code is not None else ""
-            day = (dt.text or "").strip() if dt is not None else ""
-            if not kind or not day or amt is None:
+            # datum zoals bij boekingen: Dt, of het datumdeel van DtTm, en
+            # alleen de eerste tien tekens (zonder tijdzone)
+            day = ""
+            for path in ("c:Dt/c:Dt", "c:Dt/c:DtTm"):
+                el = bal.find(path, ns)
+                if el is not None and _ISO_DATE_RE.match((el.text or "").strip()):
+                    day = el.text.strip()[:10]
+                    break
+            # Een saldo is alleen een ijkpunt: is het niet te lezen of niet in
+            # euro, dan slaan we het over en gaan de boekingen gewoon door.
+            if not kind or not day or amt is None or (amt.get("Ccy") or "EUR").upper() != "EUR":
                 continue
-            # Een saldo is alleen een ijkpunt: is het niet te lezen, dan
-            # slaan we het over en gaan de boekingen gewoon door.
             try:
                 cents = _xml_amount(amt.text)
             except ValueError:
                 continue
-            if sign is not None and sign.text == "DBIT":
+            if sign is not None and (sign.text or "").strip() == "DBIT":
                 cents = -cents
             out.append({"account": iban, "date": day, "kind": kind, "amount": cents})
     return out

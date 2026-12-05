@@ -62,6 +62,18 @@ class Cents(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(text)):
                 app._cents(text)
 
+    def test_space_only_between_groups_of_three(self):
+        # Na de tweede review werd '12 5' stil 12,50 euro (spatie als punt).
+        for text in ("12 5", "10 00", "1.234 567", "1 234.56", "1 234,5 6", "0 285"):
+            with self.assertRaises(ValueError, msg=text) as ctx:
+                app._cents(text)
+            self.assertIn("niet eenduidig", str(ctx.exception))
+
+    def test_dot_with_three_digits_is_dutch_thousands(self):
+        # Bewuste keuze: de Nederlandse lezing, zoals op main.
+        self.assertEqual(app._cents("2.500"), 250000)
+        self.assertEqual(app._cents("1.285"), 128500)
+
     def test_float_input_refused(self):
         # str(12.345) is '12.345', wat als duizendtal zou worden gelezen.
         for v in (12.345, 0.5, 250000.0, True):
