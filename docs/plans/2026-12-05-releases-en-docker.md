@@ -91,11 +91,16 @@ werkwijze met het ontwerpcanvas) blijft daar.
 
 - **`app/version.py`**: alleen `VERSION = "1.0.0"`.
 - **Codehash** (zie *Besluiten*): een functie `code_hash()` in
-  `app/version.py` die bij het starten de SHA-256 berekent over per bestand
-  onder `app/` (zonder `__pycache__` en `.pyc`) een regel
-  `<sha256>  <pad>`, gesorteerd op pad. Omdat `version.py` meetelt, zit de
-  versie in de hash. `tools/release.py` gebruikt dezelfde functie, zodat de
-  uitkomst gelijk is.
+  `app/version.py` die bij het starten de SHA-256 berekent over per
+  bestand een regel `<sha256>  <pad>` (pad relatief en met `/`), gesorteerd
+  op pad. Alleen **codebestanden** tellen mee (`.py`, `.html`, `.js`,
+  `.css`), en mappen die met `.`, `@` of `#` beginnen worden overgeslagen
+  (`__pycache__`, `@eaDir` van Synology, `#recycle`). Zo hangt de hash niet
+  af van losse bestanden in een werkmap of op een NAS. Een bestand dat niet
+  te lezen is, laat de app niet vastlopen: de hash wordt dan *onbekend*.
+  Omdat `version.py` meetelt, zit de versie in de hash. `tools/release.py`
+  gebruikt dezelfde functie en weigert als er in `app/` iets niet gecommit
+  is, zodat de hash in de releasetekst die van de getagde code is.
 - **Zichtbaar**: in de startregel in de terminal
   (`FinApp 1.0.0, codehash 1a2b3c4d…`), in `/api/data` en in de app onder
   *Instellingen → Opslag* (verkorte hash, de volledige bij aanwijzen).
@@ -128,37 +133,61 @@ werkwijze met het ontwerpcanvas) blijft daar.
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1`;
   - `VOLUME /data`, `EXPOSE 8765`, `USER finapp`;
   - `HEALTHCHECK` met Python zelf (er zit geen `curl` in het slim-image):
-    een verzoek naar `http://127.0.0.1:8765/`; elk HTTP-antwoord, ook 401
-    bij een wachtwoord, telt als gezond, geen verbinding niet. `127.0.0.1`
-    komt langs de controle op host en privé-adres;
+    een verzoek naar `http://127.0.0.1:<poort>/`, met de poort uit
+    `FINAPP_PORT` (standaard 8765), net als de app zelf; elk HTTP-antwoord,
+    ook 401 bij een wachtwoord, telt als gezond, geen verbinding niet.
+    `127.0.0.1` komt langs de controle op host en privé-adres;
   - `CMD ["python", "app.py", "--no-browser"]`;
   - OCI-labels voor versie, commit, bron en licentie, gevuld via
     `--build-arg` in de workflow.
 - **`.dockerignore`**: alles weigeren, alleen `app/` en `LICENSE` toelaten,
-  `__pycache__` weer weigeren.
+  en daarbinnen weer weigeren wat niet bij de code hoort: `__pycache__`,
+  verborgen bestanden (`.DS_Store`), `@eaDir` en `#recycle`. Zo bevat een
+  lokaal gebouwd image hetzelfde als dat uit de workflow.
 - **`docker-compose.yml`**: `image: ghcr.io/robtolboom/finapp:1` in plaats
   van een gekoppelde map; `user:` uit `.env` (zie *Besluiten*);
   `read_only: true` met een `tmpfs` voor `/tmp`, omdat de app alleen in
-  `/data` schrijft. Een opmerking legt uit hoe je lokaal bouwt
-  (`docker build -t finapp .`) en hoe je een vaste versie kiest.
-- **`.env.example`**: `FINAPP_UID` en `FINAPP_GID`.
+  `/data` schrijft. **Blijft staan:** het doorgeven van `FINAPP_PASSWORD`,
+  `FINAPP_USER`, `FINAPP_NO_PASSWORD` en `FINAPP_ALLOWED_HOSTS` uit `.env`
+  (zonder wachtwoord start de app niet in thuisnetwerkmodus, en het image
+  luistert op `0.0.0.0`), de koppeling van `/etc/localtime` (anders staan
+  datums en namen van back-ups in UTC), en `restart: unless-stopped`. Een
+  opmerking legt uit hoe je lokaal bouwt (`docker build -t finapp .`) en
+  hoe je een vaste versie kiest.
+- **`.env.example`**: `FINAPP_UID` en `FINAPP_GID` erbij; het wachtwoord en
+  de andere instellingen blijven zoals nu.
 
 ### Deel C: release-workflow en uitleg (#25)
 
 - **`.github/workflows/release.yml`**, `on: release: types: [published,
-  released]`, `permissions: contents: read, packages: write`:
-  1. *controle*: de tag heeft de vorm `vX.Y.Z` en is gelijk aan `VERSION`
-     in `app/version.py`; `tools/privacy_check.py` slaagt;
-  2. *bouwen*, per platform op een eigen runner (`ubuntu-24.04` en
-     `ubuntu-24.04-arm`): code ophalen zoals in `controle.yml`, inloggen op
-     `ghcr.io` met `GITHUB_TOKEN`, `docker build` en `docker push` als
-     `X.Y.Z-amd64` en `X.Y.Z-arm64`;
-  3. *samenvoegen*: `docker buildx imagetools create` maakt `X.Y.Z` voor
-     beide platforms;
-  4. *tags verplaatsen*: alleen bij een gewone release (geen prerelease)
-     ook `X.Y`, `X` en `latest`. Wordt een prerelease later een gewone
-     release (`released`), dan verplaatst de workflow alleen deze tags.
-  5. de workflow toont de codehash van de getagde code in zijn log.
+  released]`, `permissions: contents: read, packages: write`, met een
+  `concurrency`-groep per tag zodat twee runs voor dezelfde release nooit
+  tegelijk lopen. De imagenaam staat vast als `ghcr.io/robtolboom/finapp`,
+  in kleine letters (`GITHUB_REPOSITORY` is `RobTolboom/FinApp`, en een
+  imagenaam met hoofdletters wordt geweigerd).
+  - Bij **`published`** (een prerelease of een gewone release):
+    1. *controle*: de tag heeft de vorm `vX.Y.Z` en is gelijk aan `VERSION`
+       in `app/version.py`; `tools/privacy_check.py` slaagt;
+    2. *bouwen*, per platform op een eigen runner (`ubuntu-24.04` en
+       `ubuntu-24.04-arm`): code ophalen zoals in `controle.yml`, inloggen
+       op `ghcr.io` met `GITHUB_TOKEN`, `docker build` en `docker push` als
+       `X.Y.Z-amd64` en `X.Y.Z-arm64`;
+    3. *samenvoegen*: `docker buildx imagetools create` maakt `X.Y.Z` voor
+       beide platforms;
+    4. is het geen prerelease: *tags verplaatsen* (zie hieronder);
+    5. de workflow toont de codehash van de getagde code in zijn log.
+  - Bij **`released`** zonder bijbehorende `published` (een prerelease die
+    gewoon wordt): eerst controleren dat `X.Y.Z` op GHCR bestaat, dan alleen
+    *tags verplaatsen*. Een gewone release stuurt beide gebeurtenissen; de
+    run voor `released` ziet dan dat de release niet eerst een prerelease
+    was en doet niets.
+  - **Tags verplaatsen** gebeurt alleen naar een **hogere** versie: `X.Y`
+    alleen als `X.Y.Z` de hoogste `vX.Y.*`-tag is, `X` alleen als het de
+    hoogste `vX.*`-tag is, `latest` alleen als het de hoogste tag van alle
+    is. Een patch op een oudere lijn (bijvoorbeeld `1.0.1` na `1.1.0`) krijgt
+    zo alleen zijn eigen tags en trekt `1` en `latest` niet terug; anders
+    zou een NAS die automatisch bijwerkt een versie krijgen die een al
+    omgezette database weigert.
 - **Proefrelease**: zo kan de eigenaar een versie eerst als *prerelease*
   publiceren, op de eigen NAS de vaste tag `X.Y.Z` testen, en pas daarna de
   release *gewoon* maken. Pas dan krijgen gebruikers op `1` de nieuwe
@@ -169,7 +198,8 @@ werkwijze met het ontwerpcanvas) blijft daar.
   - het package `finapp` na de eerste publicatie **openbaar** maken (GHCR
     maakt het eerst privé).
 - **`README.md`**, hoofdstuk Docker herschreven:
-  - installeren met het image (map `data/`, `.env`, `docker compose up -d`);
+  - installeren met het image (map `data/`, `.env` met het wachtwoord en
+    `FINAPP_UID`/`FINAPP_GID`, `docker compose up -d`);
   - **overstappen** vanaf een installatie met een gekoppelde map: container
     stoppen, de eigenaar van `data/` wijzigen
     (`sudo chown -R <uid>:<gid> data`), de nieuwe `docker-compose.yml`
@@ -206,13 +236,16 @@ werkwijze met het ontwerpcanvas) blijft daar.
 6. Eigenaar publiceert `v1.0.0` als prerelease, test `1.0.0` op de NAS en
    maakt de release daarna gewoon; package openbaar maken.
 7. Eigenaar stapt op de NAS over naar het image en zet de geplande taak aan.
-8. Jeroen informeren over de overstap op zijn installatie.
+8. Andere gebruikers van een bestaande installatie informeren over de
+   overstap.
 
 ## Risico's
 
 | Risico | Maatregel |
 |---|---|
 | Een kapotte release wordt automatisch uitgerold | Eerst een prerelease met alleen een vaste tag, testen op de eigen NAS, dan pas de verplaatsbare tags; omzettingen maken een back-up en de app start niet als het mislukt |
+| Een patch op een oudere lijn trekt `1` of `latest` terug naar een versie die een al omgezette database weigert | Tags alleen naar een hogere versie verplaatsen; zie *Deel C* |
+| Twee runs voor dezelfde release lopen door elkaar (`published` en `released`) | `concurrency`-groep per tag; `released` doet alleen iets voor een prerelease die gewoon wordt, en controleert eerst dat het image bestaat |
 | Wie releases kan maken, draait code op andermans NAS | Alleen de eigenaar publiceert; ruleset op `v*`-tags; de workflow start alleen bij een gepubliceerde release; codehash in app en releasetekst |
 | Persoonlijke gegevens in het image | `.dockerignore` die alleen `app/` en `LICENSE` toelaat; `privacy_check.py` in de workflow vóór het bouwen |
 | Bestaande installaties starten niet na de overstap naar een gebruiker die niet root is | Overstapstappen in de README; de app meldt al duidelijk als `data/` niet schrijfbaar is |
@@ -231,7 +264,11 @@ werkwijze met het ontwerpcanvas) blijft daar.
   `read_only: true`).
 - Een prerelease `v1.0.0` levert op GHCR `1.0.0` voor amd64 en arm64,
   zonder `1`, `1.0` of `latest`; de release gewoon maken verplaatst die drie
-  tags.
+  tags. Een gewone release publiceren levert één build op, geen twee.
+- Een release van een lagere versie dan de hoogste (een patch op een
+  oudere lijn) verplaatst `X`, `X.Y` en `latest` niet naar beneden.
+- De codehash is gelijk in een schone kloon, in een werkmap met losse
+  bestanden (`.DS_Store`, `@eaDir`) en in het image.
 - Op de DS920+ draait FinApp vanaf `ghcr.io/robtolboom/finapp:1` met de
   bestaande database; de geplande taak werkt het bij zonder handwerk.
 - Het image bevat geen bestanden buiten `app/` en `LICENSE`
