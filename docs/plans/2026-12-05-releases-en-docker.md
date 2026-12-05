@@ -2,7 +2,7 @@
 
 Datum: 2026-12-05
 Branch: `docs/plan-releases-docker` (dit plan); uitvoering in drie PR's, zie *Takenlijst*
-Status: besluiten van 2026-12-05 verwerkt; deel A kan beginnen, deel B wacht op *Te beslissen* 1
+Status: alle besluiten van 2026-12-05 verwerkt; deel A in PR #83
 Issues: #73 (deel 2: versienummer), #25 (kant-en-klaar image), #43 (niet als root, healthcheck)
 
 Dit plan neemt het deel over versies uit
@@ -60,19 +60,20 @@ werkwijze met het ontwerpcanvas) blijft daar.
   `app/version.py` verandert alleen in een release-PR; geen hook en geen
   extra controle per PR. De releasetekst noemt de hash van de getagde code;
   de gebruiker vergelijkt die met de hash in de app.
+- **Gebruiker in de container instelbaar via `.env`**: het image maakt een
+  gebruiker `finapp` (UID/GID 1000), en `docker-compose.yml` zet
+  `user: "${FINAPP_UID:-1000}:${FINAPP_GID:-1000}"`. Op een Synology vul je
+  je eigen DSM-gebruiker in (`id` in een SSH-sessie; meestal UID 1026 en
+  GID 100). Dan schrijft de container als jij: de database en de back-ups
+  in `data/` zijn gewoon van jou en blijven bereikbaar via File Station of
+  een netwerkschijf, en de rechten van de gedeelde map in DSM gelden. Niet
+  gekozen: een vaste UID 1000 (hoort op een Synology bij geen gebruiker),
+  starten als root en dan wisselen (extra software in het image, en toch
+  root bij het starten).
 - **Eerste versie `1.0.0`** (op 2026-11-28 was `0.1.0` gekozen). De app is
   in gebruik en de database heeft al versiebeheer; met `1.0.0` betekent de
   tag `1` voor automatisch bijwerken wat je verwacht. Binnen 0.x mag volgens
   SemVer elke minor brekend zijn.
-
-## Te beslissen
-
-1. **Gebruiker in de container.** Het image maakt een gebruiker `finapp`
-   met UID en GID 1000. Op een Synology hebben gewone gebruikers meestal een
-   UID vanaf 1026. **Voorstel:** `docker-compose.yml` zet
-   `user: "${FINAPP_UID:-1000}:${FINAPP_GID:-1000}"`, en `.env.example` legt
-   uit hoe je je eigen UID vindt (`id` in een SSH-sessie). Beslissen vóór
-   deel B.
 
 ## Omvang
 
@@ -120,7 +121,7 @@ werkwijze met het ontwerpcanvas) blijft daar.
 - **`.dockerignore`**: alles weigeren, alleen `app/` en `LICENSE` toelaten,
   `__pycache__` weer weigeren.
 - **`docker-compose.yml`**: `image: ghcr.io/robtolboom/finapp:1` in plaats
-  van een gekoppelde map; `user:` uit `.env` (zie *Te beslissen* 1);
+  van een gekoppelde map; `user:` uit `.env` (zie *Besluiten*);
   `read_only: true` met een `tmpfs` voor `/tmp`, omdat de app alleen in
   `/data` schrijft. Een opmerking legt uit hoe je lokaal bouwt
   (`docker build -t finapp .`) en hoe je een vaste versie kiest.
@@ -174,7 +175,7 @@ werkwijze met het ontwerpcanvas) blijft daar.
 
 ## Takenlijst
 
-1. Dit plan goedkeuren; *Te beslissen* 1 vóór deel B.
+1. Dit plan goedkeuren.
 2. **PR A** `feat/versienummer` (deel A). Branch met een gewone
    `git switch -c`, niet met `gh issue develop`: #73 bevat ook het
    canvasdeel en mag bij deze merge niet dicht.
