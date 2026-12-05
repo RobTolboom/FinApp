@@ -13,7 +13,7 @@ Closes #
 
 ## Hoe getest
 
-<!-- Er zijn nog geen geautomatiseerde tests: beschrijf wat je handmatig hebt gecontroleerd. -->
+<!-- Welke tests kwamen erbij, en wat heb je met de hand gecontroleerd? -->
 
 
 ## Controle
