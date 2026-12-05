@@ -253,50 +253,64 @@ class Verzamelboeking(unittest.TestCase):
         self.assertEqual(los["uid"], een["uid"])
 
 
-class Bedragen(unittest.TestCase):
+class Amounts(unittest.TestCase):
     """#64: bedragen zonder float; meer dan twee decimalen wordt geweigerd."""
 
+    BAL = ('<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">%s</Amt>'
+           "<CdtDbtInd>%s</CdtDbtInd><Dt><Dt>2026-03-31</Dt></Dt></Bal>")
+
     def test_xml_amount(self):
-        for tekst, centen in [("10.00", 1000), ("10", 1000), ("10.5", 1050), ("0.01", 1),
-                              ("1234.56", 123456), ("12.340", 1234), ("+5.00", 500), (".5", 50),
-                              (" 7.25 ", 725), ("99999999.99", 9999999999)]:
-            self.assertEqual(parsers._xml_amount(tekst), centen, tekst)
+        for text, cents in [("10.00", 1000), ("10", 1000), ("10.5", 1050), ("0.01", 1),
+                            ("1234.56", 123456), ("12.340", 1234), ("+5.00", 500), (".5", 50),
+                            (" 7.25 ", 725), ("99999999.99", 9999999999), ("-250.00", -25000)]:
+            self.assertEqual(parsers._xml_amount(text), cents, text)
 
-    def test_xml_amount_zonder_afronding(self):
+    def test_xml_amount_without_rounding(self):
         # float(0.285) * 100 = 28.499...; zo ging het mis vóór #64
-        for tekst in ("0.285", "1.005", "12.341", "0.0001"):
-            with self.assertRaises(parsers.ImportFout, msg=tekst):
-                parsers._xml_amount(tekst)
+        for text in ("0.285", "1.005", "12.341", "0.0001", "-0.285"):
+            with self.assertRaises(parsers.ImportFout, msg=text):
+                parsers._xml_amount(text)
 
-    def test_xml_amount_onleesbaar(self):
-        for tekst in ("", None, ".", "1,00", "1.2.3", "abc", "-5.00", "1e3"):
-            with self.assertRaises(ValueError, msg=repr(tekst)):
-                parsers._xml_amount(tekst)
+    def test_xml_amount_unreadable(self):
+        for text in ("", None, ".", "1,00", "1.2.3", "abc", "--5.00", "1e3"):
+            with self.assertRaises(ValueError, msg=repr(text)):
+                parsers._xml_amount(text)
 
-    def test_boeking_met_drie_decimalen_geweigerd(self):
+    def test_entry_with_three_decimals_refused(self):
         with self.assertRaises(parsers.ImportFout):
             parse(doc([ntry(amount="10.005")]))
 
-    def test_boeking_met_nul_als_derde_decimaal(self):
+    def test_entry_with_zero_as_third_decimal(self):
         (t,) = parse(doc([ntry(amount="10.250")]))
         self.assertEqual(t["amount"], -1025)
 
-    def test_onderdeel_met_drie_decimalen_geweigerd(self):
-        with self.assertRaises(parsers.ImportFout):
-            parse(batch("30.00", [part("Winkel A", "10.005", "E1"), part("Winkel B", "19.995", "E2")]))
+    def test_negative_entry_amount_reads_as_before(self):
+        # Het schema kent geen minteken, maar main las het via float wel.
+        (t,) = parse(doc([ntry(amount="-10.00", ind="CRDT")]))
+        self.assertEqual(t["amount"], -1000)
 
-    def test_saldo_met_drie_decimalen_geweigerd(self):
-        bal = ('<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">100.005</Amt>'
-               "<CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-31</Dt></Dt></Bal>")
-        with self.assertRaises(parsers.ImportFout):
-            parsers.camt_balances(doc([bal]))
+    def test_unreadable_entry_amount_names_the_account(self):
+        with self.assertRaises(parsers.ImportFout) as ctx:
+            parse(doc([ntry(amount="")]))
+        self.assertIn(IBAN, str(ctx.exception))
 
-    def test_saldo(self):
-        bal = ('<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">1234.50</Amt>'
-               "<CdtDbtInd>DBIT</CdtDbtInd><Dt><Dt>2026-03-31</Dt></Dt></Bal>")
-        (s,) = parsers.camt_balances(doc([bal]))
+    def test_part_with_three_decimals_keeps_the_entry_whole(self):
+        # Het totaal van de boeking klopt; alleen splitsen kan niet.
+        (t,) = parse(batch("30.00", [part("Winkel A", "10.005", "E1"), part("Winkel B", "19.995", "E2")]))
+        self.assertEqual(t["amount"], -3000)
+        self.assertEqual(t["counterparty"], "Winkel A")
+
+    def test_balance(self):
+        (s,) = parsers.camt_balances(doc([self.BAL % ("1234.50", "DBIT")]))
         self.assertEqual(s["amount"], -123450)
 
+    def test_negative_balance_reads_as_before(self):
+        (s,) = parsers.camt_balances(doc([self.BAL % ("-250.00", "CRDT")]))
+        self.assertEqual(s["amount"], -25000)
+
+    def test_balance_with_three_decimals_refused(self):
+        with self.assertRaises(parsers.ImportFout):
+            parsers.camt_balances(doc([self.BAL % ("100.005", "CRDT")]))
 
 if __name__ == "__main__":
     unittest.main()

@@ -124,25 +124,39 @@ def _months(a, b):
     return out
 
 
+_THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
+_CENTS_MAX = 10 ** 15    # tien biljoen euro: ruim boven elk echt bedrag, ruim binnen SQLite
+
+
 def _cents(v):
     """Bedrag uit een invoerveld naar centen, zonder float. De komma is het
     decimaalteken; punten in groepen van drie scheiden duizendtallen
-    (450.000), een losse punt is een decimaalteken (12.5). Meer dan twee
-    decimalen wordt geweigerd in plaats van stil afgerond; nullen daarna
+    (450.000, 1.234,56), een andere punt is een decimaalteken (12.5).
+    Wat daar niet in past, zoals 1,200.00, wordt geweigerd in plaats van
+    gegokt, en meer dan twee decimalen ook (0,285 en 0.285); nullen daarna
     mogen (0,280)."""
     raw = str(v).strip()
-    s = raw.replace("\u20ac", "").replace(" ", "").replace("\u00a0", "")
+    s = re.sub(r"\s", "", raw.replace("\u20ac", ""))
+    sign = s[:1] if s[:1] in ("+", "-") else ""
+    s = s[len(sign):]
     if "," in s:
-        s = s.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", s):
+        whole, _, dec = s.partition(",")
+        if "." in whole:
+            if not _THOUSANDS_RE.fullmatch(whole):
+                raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+            whole = whole.replace(".", "")
+        s = whole + "." + dec
+    elif _THOUSANDS_RE.fullmatch(s):
         s = s.replace(".", "")          # 450.000 = vierhonderdvijftigduizend
-    m = re.fullmatch(r"([+-]?)(\d*)(?:\.(\d*))?", s)
-    if not m or not (m.group(2) or m.group(3)):
+    m = re.fullmatch(r"(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(1) or m.group(2)):
         raise ValueError("Bedrag '%s' is geen getal" % raw)
-    sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
+    whole, dec = m.group(1) or "0", m.group(2) or ""
     if dec[2:].strip("0"):
         raise ValueError("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
     cents = int(whole) * 100 + int((dec + "00")[:2])
+    if cents >= _CENTS_MAX:
+        raise ValueError("Bedrag '%s' is te groot" % raw)
     return -cents if sign == "-" else cents
 
 

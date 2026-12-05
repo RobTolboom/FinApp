@@ -50,16 +50,28 @@ def _xml_amount(text):
     """Bedrag uit CAMT.053 (xs:decimal, zoals '1234.56') naar centen, zonder
     float. Nullen na de tweede decimaal mogen ('12.340'); een ander cijfer
     daar is een fractie van een cent en wordt geweigerd in plaats van stil
-    afgerond. Een onleesbaar bedrag geeft ValueError."""
+    afgerond. Het schema kent alleen bedragen zonder teken, maar een min
+    wordt gelezen zoals vóór #64. Een onleesbaar bedrag geeft ValueError."""
     s = (text or "").strip()
-    m = re.fullmatch(r"\+?(\d*)(?:\.(\d*))?", s)
-    if not m or not (m.group(1) or m.group(2)):
+    m = re.fullmatch(r"([+-]?)(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(2) or m.group(3)):
         raise ValueError("Bedrag '%s' is geen getal" % s)
-    whole, dec = m.group(1) or "0", m.group(2) or ""
+    sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
     if dec[2:].strip("0"):
         raise ImportFout("Bedrag '%s' heeft meer dan twee decimalen; "
                          "het bestand is niet geïmporteerd." % s)
-    return int(whole) * 100 + int((dec + "00")[:2])
+    cents = int(whole) * 100 + int((dec + "00")[:2])
+    return -cents if sign == "-" else cents
+
+
+def _entry_amount(text, iban):
+    """Bedrag van een boeking of saldo; onleesbaar is een importfout met de
+    rekening erbij, zoals bij de andere importfouten."""
+    try:
+        return _xml_amount(text)
+    except ValueError:
+        raise ImportFout("Rekening %s bevat een bedrag dat niet te lezen is ('%s'); "
+                         "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN", (text or "").strip()))
 
 
 # ---------------------------------------------------------------- normalisatie
@@ -162,7 +174,9 @@ def parse_camt053(data):
             return None
         try:
             c = _xml_amount(el.text)
-        except (TypeError, ValueError):
+        except (ValueError, ImportFout):
+            # geen bruikbaar eigen bedrag: de boeking blijft één geheel,
+            # met het totaal van de boeking zelf
             return None
         own_sign = t(det, "c:CdtDbtInd")
         if own_sign and own_sign != entry_sign:
@@ -183,7 +197,7 @@ def parse_camt053(data):
                 raise ImportFout("Rekening %s bevat boekingen in %s. FinApp rekent alleen in euro; "
                                  "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN", ccy))
             amt = t(ntry, "c:Amt")
-            cents = _xml_amount(amt)
+            cents = _entry_amount(amt, iban)
             sign = t(ntry, "c:CdtDbtInd")
             if sign == "DBIT":
                 cents = -cents
@@ -396,7 +410,7 @@ def camt_balances(data):
             dt = bal.find("c:Dt/c:Dt", ns)
             if code is None or amt is None or dt is None:
                 continue
-            cents = _xml_amount(amt.text)
+            cents = _entry_amount(amt.text, iban)
             if sign is not None and sign.text == "DBIT":
                 cents = -cents
             out.append({"account": iban, "date": dt.text.strip(), "kind": code.text.strip(), "amount": cents})
