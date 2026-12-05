@@ -1,0 +1,15 @@
+# Wat er in het image komt, staat in de Dockerfile (COPY-regels). Dit bestand
+# houdt de rest buiten de bouw, ook een databasekopie of bankexport die per
+# ongeluk naast de code staat.
+*
+!app
+!LICENSE
+**/__pycache__
+**/.*
+**/@eaDir
+**/#recycle
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.xml
+**/*.csv

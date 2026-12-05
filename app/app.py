@@ -10,15 +10,18 @@ op macOS) is nodig; er zijn geen extra pakketten.
 """
 import argparse
 import base64
+import errno
 import hmac
 import ipaddress
 import json
 import re
 import os
+import shlex
 import socketserver
 import sqlite3
 import stat
 import sys
+import tempfile
 import threading
 import unicodedata
 import webbrowser
@@ -186,10 +189,16 @@ def _cents(v):
 EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6", "#c98a4b"]
 
 
+def _in_container():
+    """True als FinApp in een container draait: Docker maakt /.dockerenv aan,
+    Podman /run/.containerenv."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._check_writable()
         self.lock = threading.Lock()
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
         self.backup_path = None
@@ -246,6 +255,78 @@ class Store:
                         % (v, type(e).__name__, e, v - 1, self.backup_path)) from e
         finally:
             c.close()
+
+    def _check_writable(self):
+        """Een schrijfproef vóór er iets gebeurt. Zonder deze proef start de
+        app en geeft pas de eerste wijziging een fout ('readonly database').
+        Voor de map een echte proef met een tijdelijk bestand, omdat ACL's
+        (zoals op een Synology) anders kunnen uitvallen dan de bestandsrechten
+        doen vermoeden. Voor de database en haar -wal/-shm/-journal os.access:
+        een bestand van SQLite openen en sluiten kan de locks van een andere
+        verbinding in hetzelfde proces laten vallen."""
+        folder = self.path.parent
+        target = folder
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+            for target in [self.path] + [Path(str(self.path) + x) for x in ("-wal", "-shm", "-journal")]:
+                if target.exists() and not os.access(target, os.W_OK):
+                    raise PermissionError(13, "Permission denied", str(target))
+        except OSError as e:
+            raise DatabaseFout(self._not_writable(folder, self.path, target, e)) from e
+
+    @staticmethod
+    def _not_writable(folder, db, target, error):
+        """Melding voor de gebruiker: wat niet lukt, voor wie, en wat eraan te
+        doen is. Alleen bij ontbrekende rechten een advies over rechten; dan
+        nooit een recursieve chown (de map kan breed zijn, zoals de root van
+        een share) en in een container nooit een commando met een pad: dat
+        pad bestaat alleen in de container, en op de host kan dezelfde naam
+        (bijvoorbeeld /data) een heel andere map zijn. os.path.exists, omdat
+        Path.exists zelf een PermissionError kan geven."""
+        reason = error.strerror or str(error)
+        code = getattr(error, "errno", None)
+        if code == errno.EROFS:
+            return ("%s staat op een bestandssysteem dat alleen-lezen is gekoppeld (%s). Koppel de map "
+                    "met schrijfrechten, in Docker bijvoorbeeld zonder ':ro'." % (target, reason))
+        if code not in (errno.EACCES, errno.EPERM):
+            return "%s is niet te gebruiken voor de database (%s)." % (target, reason)
+        if not hasattr(os, "getuid"):
+            return "%s is niet schrijfbaar (%s). Geef deze gebruiker schrijfrechten op die map." % (target, reason)
+        uid, gid = os.getuid(), os.getgid()
+        who = "gebruiker %d:%d" % (uid, gid)
+        in_container = _in_container()
+        if not os.path.exists(str(folder)):
+            base = folder
+            while not os.path.exists(str(base)) and base != base.parent:
+                base = base.parent
+            what = "De map %s kan niet worden aangemaakt: %s is niet toegankelijk voor %s (%s)." % (
+                folder, base, who, reason)
+            if in_container:
+                hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map op de "
+                        "NAS of computer die in de container %s is. Niet op %s zelf: dat pad bestaat alleen "
+                        "in de container." % (uid, gid, base, base))
+            else:
+                q = shlex.quote(str(folder))
+                hint = ("Maak de map aan voor die gebruiker, bijvoorbeeld met: "
+                        "sudo mkdir -p %s && sudo chown %d:%d %s" % (q, uid, gid, q))
+            return "%s %s" % (what, hint)
+        what = "%s is niet schrijfbaar voor %s (%s)." % (target, who, reason)
+        if in_container:
+            hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map op de "
+                    "NAS of computer die aan %s is gekoppeld, en op de database daarin (en de -wal- en "
+                    "-shm-bestanden). Niet op %s zelf: dat pad bestaat alleen in de container. Is er nog "
+                    "geen map aan %s gekoppeld, koppel er dan een (in docker-compose.yml onder volumes)."
+                    % (uid, gid, folder, folder, folder))
+        else:
+            # Alleen bestanden die bestaan, elk tussen aanhalingstekens en zonder
+            # *: in zsh breekt een * die niets vindt het hele commando af.
+            files = [folder] + [f for f in [db] + [Path(str(db) + x) for x in ("-wal", "-shm", "-journal")]
+                                if os.path.exists(str(f))]
+            hint = ("Geef die gebruiker schrijfrechten op die map en de databasebestanden, bijvoorbeeld met: "
+                    "sudo chown %d:%d %s" % (uid, gid, " ".join(shlex.quote(str(f)) for f in files)))
+        return "%s %s" % (what, hint)
 
     def _backup(self, c, version):
         """Kopie van de database naast het origineel; geeft het pad terug."""

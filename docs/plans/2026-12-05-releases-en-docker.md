@@ -152,20 +152,32 @@ werkwijze met het ontwerpcanvas) blijft daar.
   - `CMD ["python", "app.py", "--no-browser"]`;
   - OCI-labels voor versie, commit, bron en licentie, gevuld via
     `--build-arg` in de workflow.
+- **Wat erin gaat staat in de `Dockerfile`**: `COPY app/*.py` en
+  `COPY app/static/*.html *.js *.css`, precies de codebestanden, net als de
+  codehash. Niet met uitzonderingen in `.dockerignore` (`!app/**/*.js`): de
+  oudere builder van Docker, zoals op de DS920+, slaat dan `app/static/`
+  over (bij de test op de NAS gevonden). Komt er een map in `app/` bij, dan
+  hoort die bij de COPY-regels; `tools/docker_check.sh` vergelijkt de lijst.
 - **`.dockerignore`**: alles weigeren, alleen `app/` en `LICENSE` toelaten,
   en daarbinnen weer weigeren wat niet bij de code hoort: `**/__pycache__`,
-  `**/.*` (zoals `.DS_Store`), `**/@eaDir` en `**/#recycle`. **Let op:** in
-  een `.dockerignore` is een regel die met `#` begint commentaar; `#recycle`
-  alleen zou dus niets uitsluiten, en een prullenbak met bijvoorbeeld een
-  verwijderde database kon in het image komen. Daarom het voorvoegsel
-  `**/`. Zo bevat een lokaal gebouwd image hetzelfde als dat uit de
-  workflow; de acceptatiecriteria controleren de inhoud.
+  `**/.*` (zoals `.DS_Store`), `**/@eaDir`, `**/#recycle` en bestanden met
+  gegevens (`**/*.db`, `**/*.xml`, `**/*.csv`). **Let op:** in een
+  `.dockerignore` is een regel die met `#` begint commentaar; daarom het
+  voorvoegsel `**/`.
 - **Controle bij het starten** (`app/app.py`): is de map van de database,
   of de database zelf, niet schrijfbaar, dan stopt de app direct met een
   melding die zegt welke gebruiker (UID/GID) schrijfrechten nodig heeft en
-  hoe je dat regelt (`chown`). Nu merk je dat pas bij de eerste wijziging,
-  als een 500 *readonly database*; alleen een omzetting met back-up meldt
-  het al. Ook buiten Docker nuttig.
+  hoe je dat regelt. Nu merk je dat pas bij de eerste wijziging, als een 500
+  *readonly database*; alleen een omzetting met back-up meldt het al. Ook
+  buiten Docker nuttig. Geen recursieve `chown` in het advies (de map kan
+  breed zijn), en in een container geen commando met een pad: dat pad
+  bestaat alleen in de container.
+- **`tools/docker_check.sh`** (besloten tijdens de uitvoering): bouwt het
+  image en controleert de acceptatiecriteria van deel B (inhoud, niet als
+  root, gezond met en zonder gekoppelde map, andere gebruiker en poort,
+  melding bij een map zonder schrijfrechten). Draait als job *Docker* in
+  `controle.yml` bij elke pull request, en met de hand op de NAS
+  (`sudo bash tools/docker_check.sh`); raakt geen bestaande installatie.
 - **Nog niet in deel B**: `docker-compose.yml`, `.env.example` en de README
   blijven zoals ze zijn, met de gekoppelde map. Zouden ze nu al naar het
   image wijzen, dan wees `main` naar een image dat nog niet bestaat (of nog
@@ -281,12 +293,13 @@ werkwijze met het ontwerpcanvas) blijft daar.
 2. **PR A** `feat/versienummer` (deel A). Branch met een gewone
    `git switch -c`, niet met `gh issue develop`: #73 bevat ook het
    canvasdeel en mag bij deze merge niet dicht.
-3. **PR B** `feat/docker-image` (deel B): `Dockerfile`, `.dockerignore` en
-   de controle op schrijfrechten; sluit #43. Testen met een lokaal gebouwd
-   image op de Mac en op de DS920+ (eigenaar); de compose blijft nog zoals
-   hij is.
+3. **PR B** `feat/docker-image` (deel B): `Dockerfile`, `.dockerignore`,
+   de controle op schrijfrechten, `tools/docker_check.sh` en de job
+   *Docker* in `controle.yml`; noemt #25 en #43 met `Zie`. Getest in CI en
+   op de DS920+ (eigenaar); de compose blijft nog zoals hij is.
 4. **PR C** `feat/release-workflow` (deel C): workflow, compose,
-   `.env.example`, README en projectcontext in `CLAUDE.md`; sluit #25.
+   `.env.example`, README en projectcontext in `CLAUDE.md`; sluit #25 en
+   #43 (pas dan draait de container in de praktijk niet meer als root).
    Aparte goedkeuring voor de workflow en voor de ruleset op `v*`-tags.
 5. Eerste release: geen release-PR nodig, `app/version.py` staat al op
    `1.0.0`. Concept voor de releasetekst met `tools/release.py`.
