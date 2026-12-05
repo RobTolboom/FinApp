@@ -188,9 +188,14 @@ class ReleaseNotesTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("git"), "git niet beschikbaar")
 class GitTest(unittest.TestCase):
-    """Tegen een tijdelijke repository, zonder signeren of eigen git-instellingen."""
+    """Tegen een tijdelijke repository, zonder signeren en zonder de eigen
+    git-instellingen van wie de tests draait (zoals hooks of
+    status.showUntrackedFiles)."""
 
     def setUp(self):
+        env = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        env.start()
+        self.addCleanup(env.stop)
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         self.app = self.dir / "app"
@@ -214,13 +219,24 @@ class GitTest(unittest.TestCase):
         self.run_git("commit", "-q", "--allow-empty", "-m", message)
 
     def test_no_tag_yet(self):
-        self.assertIsNone(release.previous_tag("1.0.0"))
+        self.assertIsNone(release.previous_tag())
         self.assertIn("Eerste release.", release.concept())
 
-    def test_highest_version_tag_below_own_version(self):
+    def test_highest_version_tag(self):
         for tag in ("v0.9.0", "v0.10.0", "v0.2.0", "niet-een-versie"):
             self.run_git("tag", tag)
-        self.assertEqual(release.previous_tag("1.0.0"), "v0.10.0")
+        self.commit("fix: daarna")
+        self.assertEqual(release.previous_tag(), "v0.10.0")
+
+    def test_between_releases_the_last_tag_is_the_previous_release(self):
+        # Na v1.0.0 en een paar commits, met VERSION nog op 1.0.0: de vorige
+        # release is v1.0.0, niet 'eerste release'.
+        self.run_git("tag", "v1.0.0")
+        self.commit("fix: iets na de release")
+        self.assertEqual(release.previous_tag(), "v1.0.0")
+        text = release.concept()
+        self.assertIn("fix: iets na de release", text)
+        self.assertNotIn("Eerste release.", text)
 
     def test_tagged_head_is_not_its_own_previous_release(self):
         self.run_git("tag", "v1.0.0")
@@ -228,7 +244,7 @@ class GitTest(unittest.TestCase):
         (self.app / "version.py").write_text('VERSION = "1.1.0"\n')
         self.commit("feat: omzetting")
         self.run_git("tag", "v1.1.0")
-        self.assertEqual(release.previous_tag("1.1.0"), "v1.0.0")
+        self.assertEqual(release.previous_tag(), "v1.0.0")
         text = release.concept()
         self.assertIn("### Let op", text)
         self.assertIn("feat: omzetting", text)
@@ -261,6 +277,15 @@ class GitTest(unittest.TestCase):
         (self.app / "__pycache__" / "app.cpython-312.pyc").write_bytes(b"\x00")
         release.check_clean()
 
+    def test_tracked_name_that_is_not_utf8_is_clean(self):
+        name = os.fsdecode(b"oud\xe9.py")
+        try:
+            (self.app / name).write_text("x = 1\n")
+        except (OSError, UnicodeError):
+            self.skipTest("bestandssysteem staat geen naam toe die geen UTF-8 is")
+        self.commit("feat: bestand met vreemde naam")
+        release.check_clean()
+
     def test_bump(self):
         old, text = release.bump(" 1.1.0 ")
         self.assertEqual(old, "1.0.0")
@@ -280,6 +305,12 @@ class GitTest(unittest.TestCase):
             release.bump("1.1.0")
         self.assertEqual(release.read_version(self.app / "version.py"), "1.0.0")
         release.check_clean()
+
+    def test_bump_restores_version_on_interrupt(self):
+        with mock.patch.object(release, "concept", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                release.bump("1.1.0")
+        self.assertEqual(release.read_version(self.app / "version.py"), "1.0.0")
 
     def test_git_failure_is_an_error(self):
         with self.assertRaises(release.ReleaseError):

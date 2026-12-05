@@ -84,9 +84,11 @@ tags of releases. `tools/release.py` weigert als er in `app/` iets niet
 gecommit is, zodat de codehash die van de getagde code is.
 
 1. **Release-PR.** Op een branch `chore/release-X.Y.Z`, vanaf een
-   bijgewerkte `main`:
+   bijgewerkte `main`, met de tags van GitHub opgehaald (een tag die op
+   GitHub is gemaakt, staat anders nog niet lokaal):
 
    ```bash
+   git fetch --tags origin
    python3 tools/release.py --versie X.Y.Z
    ```
 

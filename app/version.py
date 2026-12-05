@@ -9,6 +9,7 @@ gaan of er precies de code van die release draait. Omdat dit bestand
 meetelt, zit de versie in de hash.
 """
 import hashlib
+import os
 from pathlib import Path
 
 VERSION = "1.0.0"
@@ -44,18 +45,18 @@ def code_files(root=APP_DIR):
 
 def code_hash(root=APP_DIR):
     """SHA-256 over een regel '<sha256 van het bestand>  <pad>' per
-    codebestand, in de volgorde van code_files. Hetzelfde op elk systeem
-    zolang de bestanden byte voor byte gelijk zijn. Is een bestand niet te
-    lezen, dan UNKNOWN: de app moet daardoor nooit vastlopen."""
+    codebestand, in de volgorde van code_files. Het pad telt mee als de
+    ruwe bytes van de naam op schijf (os.fsencode), zodat de hash niet
+    afhangt van de taalinstelling van het systeem en ook een naam die geen
+    geldige UTF-8 is een vaste hash geeft. Hetzelfde op elk systeem zolang
+    de bestanden byte voor byte gelijk zijn. Is een bestand niet te lezen,
+    dan UNKNOWN: de app moet daardoor nooit vastlopen."""
     root = Path(root)
     h = hashlib.sha256()
     try:
         for rel in code_files(root):
             digest = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-            # surrogateescape: ook een naam die geen geldige UTF-8 is (een
-            # bestand van een NAS met een andere tekenset) geeft een vaste hash
-            line = "%s  %s\n" % (digest, rel.as_posix())
-            h.update(line.encode("utf-8", "surrogateescape"))
+            h.update(digest.encode("ascii") + b"  " + os.fsencode(rel.as_posix()) + b"\n")
     except OSError:
         return UNKNOWN
     return h.hexdigest()

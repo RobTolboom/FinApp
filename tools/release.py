@@ -14,6 +14,7 @@ of releases: dat doet de eigenaar op GitHub.
 """
 import argparse
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -125,17 +126,31 @@ def _git(*args):
     return r.stdout
 
 
+def _git_paths(*args):
+    """Paden uit een git-commando met -z, als bytes gelezen en met
+    os.fsdecode omgezet: zo zijn ze gelijk aan wat Path oplevert, ook voor
+    een naam die geen geldige UTF-8 is."""
+    try:
+        r = subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True)
+    except OSError as e:
+        raise ReleaseError("git is niet te starten: %s" % e)
+    if r.returncode != 0:
+        raise ReleaseError("git %s mislukte: %s" % (" ".join(args), os.fsdecode(r.stderr).strip()))
+    return {os.fsdecode(p) for p in r.stdout.split(b"\0") if p}
+
+
 def _version_tags(*extra):
     tags = [t.strip() for t in _git("tag", "--list", "v*", *extra).splitlines()]
     return [t for t in tags if VERSION_RE.fullmatch(t[1:])]
 
 
-def previous_tag(below):
-    """De hoogste tag vX.Y.Z die al in HEAD zit en lager is dan versie
-    below; None als er geen is. Lager dan de eigen versie, zodat een commit
-    die zelf al getagd is niet zichzelf als vorige release ziet."""
-    limit = parse_version(below)
-    tags = [t for t in _version_tags("--merged", "HEAD") if parse_version(t[1:]) < limit]
+def previous_tag():
+    """De hoogste tag vX.Y.Z die al in HEAD zit, behalve een tag die op HEAD
+    zelf staat: een commit die al getagd is, ziet zichzelf zo niet als
+    vorige release. Tussen twee releases op main is de vorige release dus
+    de laatste tag. None als er geen is."""
+    own = set(_version_tags("--points-at", "HEAD"))
+    tags = [t for t in _version_tags("--merged", "HEAD") if t not in own]
     return max(tags, key=lambda t: parse_version(t[1:])) if tags else None
 
 
@@ -152,7 +167,7 @@ def check_clean():
     if _git("status", "--porcelain", "--", "app/").strip():
         raise ReleaseError("Er zijn wijzigingen in app/ die niet gecommit zijn. Commit of verwijder "
                            "ze eerst: de codehash moet die van de getagde code zijn.")
-    tracked = set(_git("ls-files", "-z", "--", "app/").split("\0"))
+    tracked = _git_paths("ls-files", "-z", "--", "app/")
     extra = [r.as_posix() for r in version.code_files(APP) if "app/" + r.as_posix() not in tracked]
     if extra:
         raise ReleaseError("Deze bestanden tellen mee voor de codehash maar staan niet in git: %s. "
@@ -164,7 +179,7 @@ def concept():
     digest = version.code_hash(APP)
     if digest == version.UNKNOWN:
         raise ReleaseError("De codehash is niet te berekenen: een bestand in app/ is niet te lezen.")
-    tag = previous_tag(ver)
+    tag = previous_tag()
     subjects, schema_old = [], None
     if tag:
         subjects = [s for s in _git("log", "--no-merges", "--format=%s", "%s..HEAD" % tag).splitlines()
@@ -176,8 +191,9 @@ def concept():
 
 def bump(new):
     """Nieuwe versie zetten en het concept met die versie maken. Mislukt het
-    concept, dan gaat version.py terug zoals het was, zodat een nieuwe
-    poging niet op een gewijzigde werkmap stuit."""
+    concept of wordt het afgebroken (ook met Ctrl+C), dan gaat version.py
+    terug zoals het was, zodat een nieuwe poging niet op een gewijzigde
+    werkmap stuit."""
     new = (new or "").strip()
     highest = highest_tag()
     if highest and parse_version(new) <= parse_version(highest[1:]):
@@ -187,7 +203,7 @@ def bump(new):
     old = set_version(path, new)
     try:
         return old, concept()
-    except Exception:
+    except BaseException:
         path.write_text(original, encoding="utf-8")
         raise
 
