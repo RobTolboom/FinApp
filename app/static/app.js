@@ -1320,9 +1320,15 @@ document.addEventListener("click", async (e) => {
       const r = await api("/api/labels", { action: "add", name: $("#l-name").value });
       const vac = $("#l-vac") && $("#l-vac").value;
       if (vac) {
-        const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
-        const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
-        toast(`Label aangemaakt met ${done.count} transacties`);
+        // Het label bestaat al; mislukt het koppelen, dan toch herladen zodat
+        // het label zichtbaar is en de gebruiker het niet opnieuw aanmaakt.
+        try {
+          const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
+          const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
+          toast(`Label aangemaakt met ${done.count} transacties`);
+        } catch (err) {
+          toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`);
+        }
       } else toast("Label aangemaakt");
       await reload();
     }

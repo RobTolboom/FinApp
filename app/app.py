@@ -531,12 +531,17 @@ class Store:
         de hypotheeksplitsing) hebben een uid die niet in transactions staat
         (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
         dus zonder transacties die het label al hadden of niet hadden."""
-        lid = int(body["label_id"])
+        try:
+            lid = int(body.get("label_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Ongeldig label")
         raw = body.get("uids") or []
         if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
             raise ValueError("Ongeldige lijst met transacties")
         uids = list(dict.fromkeys(raw))
-        remove = body.get("action") == "remove"
+        if body.get("action") not in ("add", "remove"):
+            raise ValueError("Onbekende actie")
+        remove = body["action"] == "remove"
         count = 0
         with self.lock, self.conn() as c:
             # Een label dat intussen (bijv. in een ander venster) is verwijderd,

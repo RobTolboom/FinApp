@@ -117,6 +117,19 @@ class TxLabelTest(unittest.TestCase):
         self.assertIn("bestaat niet meer", str(ctx.exception))
         self.assertEqual(self.labelled(), [])
 
+    def test_unknown_action_refused(self):
+        for action in ("Remove", "delete", None, ""):
+            with self.assertRaises(ValueError, msg=repr(action)) as ctx:
+                self.call(action, ["bank:a"])
+            self.assertEqual(str(ctx.exception), "Onbekende actie")
+        self.assertEqual(self.labelled(), [])
+
+    def test_invalid_label_id_refused(self):
+        for lid in (None, [1], "abc", {}):
+            with self.assertRaises(ValueError, msg=repr(lid)) as ctx:
+                self.store.tx_labels({"label_id": lid, "uids": ["bank:a"], "action": "add"})
+            self.assertEqual(str(ctx.exception), "Ongeldig label")
+
     def test_invalid_uids_refused(self):
         for uids in ([["bank:a"]], [1], [{"uid": "bank:a"}], "bank:a"):
             with self.assertRaises(ValueError, msg=repr(uids)):
