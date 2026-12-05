@@ -10,6 +10,7 @@ op macOS) is nodig; er zijn geen extra pakketten.
 """
 import argparse
 import base64
+import errno
 import hmac
 import ipaddress
 import json
@@ -273,39 +274,53 @@ class Store:
                 if target.exists() and not os.access(target, os.W_OK):
                     raise PermissionError(13, "Permission denied", str(target))
         except OSError as e:
-            raise DatabaseFout(self._not_writable(folder, target, e)) from e
+            raise DatabaseFout(self._not_writable(folder, self.path, target, e)) from e
 
     @staticmethod
-    def _not_writable(folder, target, error):
-        """Melding voor de gebruiker: wat niet schrijfbaar is, voor wie, en
-        wat eraan te doen is."""
-        reason = error.strerror or error
+    def _not_writable(folder, db, target, error):
+        """Melding voor de gebruiker: wat niet lukt, voor wie, en wat eraan te
+        doen is. Alleen bij ontbrekende rechten een advies over rechten; dan
+        nooit een recursieve chown (de map kan breed zijn, zoals de root van
+        een share) en in een container nooit een commando met een pad: dat
+        pad bestaat alleen in de container, en op de host kan dezelfde naam
+        (bijvoorbeeld /data) een heel andere map zijn. os.path.exists, omdat
+        Path.exists zelf een PermissionError kan geven."""
+        reason = error.strerror or str(error)
+        code = getattr(error, "errno", None)
+        if code == errno.EROFS:
+            return ("%s staat op een bestandssysteem dat alleen-lezen is gekoppeld (%s). Koppel de map "
+                    "met schrijfrechten, in Docker bijvoorbeeld zonder ':ro'." % (target, reason))
+        if code not in (errno.EACCES, errno.EPERM):
+            return "%s is niet te gebruiken voor de database (%s)." % (target, reason)
         if not hasattr(os, "getuid"):
             return "%s is niet schrijfbaar (%s). Geef deze gebruiker schrijfrechten op die map." % (target, reason)
         uid, gid = os.getuid(), os.getgid()
         who = "gebruiker %d:%d" % (uid, gid)
-        if not folder.exists():
+        in_container = _in_container()
+        if not os.path.exists(str(folder)):
             base = folder
-            while not base.exists() and base != base.parent:
+            while not os.path.exists(str(base)) and base != base.parent:
                 base = base.parent
-            what = "De map %s kan niet worden aangemaakt: %s is niet schrijfbaar voor %s (%s)." % (
+            what = "De map %s kan niet worden aangemaakt: %s is niet toegankelijk voor %s (%s)." % (
                 folder, base, who, reason)
-            q = shlex.quote(str(folder))
-            hint = ("Maak de map aan en geef die gebruiker schrijfrechten, bijvoorbeeld met: "
-                    "sudo mkdir -p %s && sudo chown -R %d:%d %s" % (q, uid, gid, q))
+            if in_container:
+                hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map op de "
+                        "NAS of computer die in de container %s is. Niet op %s zelf: dat pad bestaat alleen "
+                        "in de container." % (uid, gid, base, base))
+            else:
+                q = shlex.quote(str(folder))
+                hint = ("Maak de map aan voor die gebruiker, bijvoorbeeld met: "
+                        "sudo mkdir -p %s && sudo chown %d:%d %s" % (q, uid, gid, q))
             return "%s %s" % (what, hint)
         what = "%s is niet schrijfbaar voor %s (%s)." % (target, who, reason)
-        if _in_container():
-            # Het pad bestaat alleen in de container; op de host kan dezelfde
-            # naam (bijvoorbeeld /data) een heel andere map zijn. Dus geen
-            # commando met een letterlijk pad.
-            hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map "
-                    "op de NAS of computer die aan %s is gekoppeld, en op alles erin (de database en "
-                    "de back-ups). Niet op %s zelf: dat pad bestaat alleen in de container."
+        if in_container:
+            hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map op de "
+                    "NAS of computer die aan %s is gekoppeld, en op de database daarin (en de -wal- en "
+                    "-shm-bestanden). Niet op %s zelf: dat pad bestaat alleen in de container."
                     % (uid, gid, folder, folder))
         else:
-            hint = ("Geef die gebruiker schrijfrechten op die map en alles erin, bijvoorbeeld met: "
-                    "sudo chown -R %d:%d %s" % (uid, gid, shlex.quote(str(folder))))
+            hint = ("Geef die gebruiker schrijfrechten op die map en de databasebestanden, bijvoorbeeld met: "
+                    "sudo chown %d:%d %s %s*" % (uid, gid, shlex.quote(str(folder)), shlex.quote(str(db))))
         return "%s %s" % (what, hint)
 
     def _backup(self, c, version):

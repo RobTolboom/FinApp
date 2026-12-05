@@ -5,6 +5,7 @@ plaats van pas bij de eerste wijziging een fout te geven.
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import errno
 import os
 import shlex
 import shutil
@@ -21,7 +22,10 @@ import app  # noqa: E402
 IN_CONTAINER = app._in_container   # de echte functie, vóór de mock in setUp
 IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 HAS_UID = hasattr(os, "getuid")
-DENIED = PermissionError(13, "Permission denied")
+
+
+def denied():
+    return PermissionError(errno.EACCES, "Permission denied")
 
 
 class WritableTest(unittest.TestCase):
@@ -40,9 +44,11 @@ class WritableTest(unittest.TestCase):
                 pass
         shutil.rmtree(self.dir)
 
-    def store_error(self, path):
-        with self.assertRaises(app.DatabaseFout) as ctx:
-            app.Store(path)
+    def store_error(self, path, error=None):
+        """Melding van Store(path); met error mislukt de proef in de map zo."""
+        with mock.patch.object(app.tempfile, "TemporaryFile", side_effect=error) if error else _nothing():
+            with self.assertRaises(app.DatabaseFout) as ctx:
+                app.Store(path)
         return str(ctx.exception)
 
     def test_writable_folder_is_fine(self):
@@ -50,21 +56,19 @@ class WritableTest(unittest.TestCase):
         self.assertTrue(store.path.exists())
 
     @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
-    def test_failed_write_gives_a_clear_message(self):
+    def test_no_rights_gives_a_clear_message_without_recursive_chown(self):
         # Met mock: werkt ook als root, zoals in CI.
-        with mock.patch.object(app.tempfile, "TemporaryFile", side_effect=DENIED):
-            msg = self.store_error(self.dir / "finapp.db")
-        self.assertIn("niet schrijfbaar", msg)
-        self.assertIn("%d:%d" % (os.getuid(), os.getgid()), msg)
-        self.assertIn("sudo chown -R %d:%d %s" % (os.getuid(), os.getgid(), shlex.quote(str(self.dir))), msg)
-        self.assertIn("alles erin", msg)
+        msg = self.store_error(self.dir / "finapp.db", denied())
+        self.assertIn("niet schrijfbaar voor gebruiker %d:%d" % (os.getuid(), os.getgid()), msg)
+        q_dir, q_db = shlex.quote(str(self.dir)), shlex.quote(str(self.dir / "finapp.db"))
+        self.assertIn("sudo chown %d:%d %s %s*" % (os.getuid(), os.getgid(), q_dir, q_db), msg)
+        self.assertNotIn("-R", msg)
 
     @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
     def test_path_with_a_space_is_quoted(self):
         # Zoals ~/Library/Application Support/FinApp op een Mac.
         folder = self.dir / "Application Support"
-        with mock.patch.object(app.tempfile, "TemporaryFile", side_effect=DENIED):
-            msg = self.store_error(folder / "finapp.db")
+        msg = self.store_error(folder / "finapp.db", denied())
         self.assertIn(shlex.quote(str(folder)), msg)
         self.assertIn("'", msg)
 
@@ -80,16 +84,36 @@ class WritableTest(unittest.TestCase):
         self.assertIn("finapp.db is niet schrijfbaar", msg)
 
     @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
-    def test_in_a_container_no_command_with_a_literal_path(self):
+    def test_in_a_container_no_command(self):
         # In een container is /data een pad binnen de container; een chown op
         # /data op de host kan een heel andere map raken.
         self.in_container.return_value = True
-        with mock.patch.object(app.tempfile, "TemporaryFile", side_effect=DENIED):
-            msg = self.store_error(self.dir / "finapp.db")
+        msg = self.store_error(self.dir / "finapp.db", denied())
         self.assertNotIn("chown", msg)
+        self.assertNotIn("sudo", msg)
         self.assertIn("gekoppeld", msg)
-        self.assertIn("alles erin", msg)
+        self.assertIn("de database daarin", msg)
         self.assertIn("%d:%d" % (os.getuid(), os.getgid()), msg)
+
+    @unittest.skipUnless(HAS_UID, "alleen op systemen met UID's")
+    def test_in_a_container_missing_folder_no_command(self):
+        self.in_container.return_value = True
+        with mock.patch.object(Path, "mkdir", side_effect=denied()):
+            msg = self.store_error(self.dir / "nieuw" / "finapp.db")
+        self.assertIn("kan niet worden aangemaakt", msg)
+        self.assertNotIn("sudo", msg)
+        self.assertNotIn("mkdir", msg)
+
+    def test_read_only_mount(self):
+        msg = self.store_error(self.dir / "finapp.db", OSError(errno.EROFS, "Read-only file system"))
+        self.assertIn("alleen-lezen is gekoppeld", msg)
+        self.assertNotIn("chown", msg)
+
+    def test_other_errors_get_no_advice_about_rights(self):
+        msg = self.store_error(self.dir / "finapp.db", OSError(errno.ENOSPC, "No space left on device"))
+        self.assertIn("No space left on device", msg)
+        self.assertNotIn("chown", msg)
+        self.assertNotIn("schrijfrechten", msg)
 
     def test_container_detection(self):
         exists = {"/.dockerenv": False, "/run/.containerenv": True}
@@ -113,14 +137,29 @@ class WritableTest(unittest.TestCase):
 
     @unittest.skipIf(IS_ROOT or not HAS_UID, "root mag overal schrijven")
     def test_folder_that_cannot_be_created(self):
-        # De melding noemt de bestaande map die niet schrijfbaar is, en raadt
-        # aan de nieuwe map aan te maken in plaats van een chown op iets dat
-        # niet bestaat.
         os.chmod(self.dir, 0o500)
         msg = self.store_error(self.dir / "nieuw" / "dieper" / "finapp.db")
         self.assertIn("kan niet worden aangemaakt", msg)
-        self.assertIn("%s is niet schrijfbaar" % self.dir, msg)
+        self.assertIn("%s is niet toegankelijk" % self.dir, msg)
         self.assertIn("sudo mkdir -p", msg)
+        self.assertNotIn("-R", msg)
+
+    @unittest.skipIf(IS_ROOT or not HAS_UID, "root mag overal schrijven")
+    def test_locked_parent_gives_a_message_not_a_crash(self):
+        # Path.exists gaf hier zelf een PermissionError (Python 3.9-3.13).
+        locked = self.dir / "dicht"
+        locked.mkdir()
+        os.chmod(locked, 0o000)
+        msg = self.store_error(locked / "sub" / "finapp.db")
+        self.assertIn("kan niet worden aangemaakt", msg)
+
+
+class _nothing:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return False
 
 
 if __name__ == "__main__":

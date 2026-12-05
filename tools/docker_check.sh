@@ -57,9 +57,10 @@ start() {
 wait_healthy() {
     local name="$1" status=""
     for _ in $(seq 1 45); do
-        status="$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' "$name")"
+        status="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}geen-healthcheck{{end}}' "$name")"
         case "$status" in
             "running healthy") return 0 ;;
+            *geen-healthcheck) fail "het image heeft geen HEALTHCHECK" ;;
             exited*|dead*) docker logs "$name" >&2 || true; fail "$name stopte: $status" ;;
         esac
         sleep 2
@@ -72,14 +73,21 @@ echo "Image bouwen ..."
 docker build --quiet --force-rm --tag "$IMAGE" . >/dev/null
 ok "image gebouwd"
 
-# 1. Inhoud: alleen code in /app, de licentie apart, geen gegevens.
+# 1. Inhoud: precies de codebestanden uit app/ (dezelfde regels als de
+#    codehash), de licentie apart, geen gegevens. Een ontbrekend bestand valt
+#    zo ook op een systeem zonder python3 op.
 files="$(docker run --rm --network none --entrypoint find "$IMAGE" /app -type f | sort)"
-unexpected="$(grep -vE '^/app/.+\.(py|html|js|css)$' <<<"$files" || true)"
-[ -z "$unexpected" ] || fail "onverwachte bestanden in /app:"$'\n'"$unexpected"
-grep -qx '/app/app.py' <<<"$files" || fail "/app/app.py ontbreekt"
+expected="$(find app \( -name '.*' -o -name '@*' -o -name '#*' -o -name __pycache__ \) -prune -o \
+    -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' \) -print \
+    | sed 's|^app/|/app/|' | sort)"
+if [ "$files" != "$expected" ]; then
+    echo "verwacht:" >&2; echo "$expected" >&2
+    echo "in het image:" >&2; echo "$files" >&2
+    fail "de bestanden in /app wijken af van de codebestanden in app/"
+fi
 docker run --rm --network none --entrypoint test "$IMAGE" -f /usr/share/doc/finapp/LICENSE \
     || fail "LICENSE ontbreekt"
-ok "/app bevat alleen code ($(wc -l <<<"$files" | tr -d ' ') bestanden), LICENSE staat apart"
+ok "/app bevat precies de codebestanden ($(wc -l <<<"$files" | tr -d ' ')), LICENSE staat apart"
 
 # 2. Niet als root.
 uid="$(docker run --rm --network none --entrypoint id "$IMAGE" -u)"

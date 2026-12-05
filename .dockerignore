@@ -1,13 +1,15 @@
-# Alleen codebestanden uit app/ en de licentie gaan het image in, net als in
-# de codehash (app/version.py). Een kopie van de database of een bankexport
-# die per ongeluk in app/ staat, komt er zo nooit in.
+# Wat er in het image komt, staat in de Dockerfile (COPY-regels). Dit bestand
+# houdt de rest buiten de bouw, ook een databasekopie of bankexport die per
+# ongeluk naast de code staat.
 *
-!app/**/*.py
-!app/**/*.html
-!app/**/*.js
-!app/**/*.css
+!app
 !LICENSE
 **/__pycache__
 **/.*
 **/@eaDir
 **/#recycle
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.xml
+**/*.csv

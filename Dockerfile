@@ -33,8 +33,15 @@ RUN groupadd --gid 1000 finapp \
     && mkdir /data \
     && chown finapp:finapp /data
 
+# Precies de codebestanden, net als de codehash (app/version.py): een kopie
+# van de database of een bankexport in app/ komt zo nooit in het image. Met
+# gewone COPY-regels in plaats van uitzonderingen in .dockerignore, omdat de
+# oudere builder van Docker (zoals op een Synology) een map met alleen een
+# uitzondering als 'app/**/*.js' overslaat. Komt er een map in app/ bij, dan
+# hoort die hier; tools/docker_check.sh vergelijkt de lijst met bestanden.
 COPY LICENSE /usr/share/doc/finapp/LICENSE
-COPY app/ /app/
+COPY app/*.py /app/
+COPY app/static/*.html app/static/*.js app/static/*.css /app/static/
 WORKDIR /app
 
 VOLUME /data
@@ -45,7 +52,9 @@ USER finapp
 # verbinding is ongezond. Met Python zelf (er zit geen curl in het image) en
 # met http.client rechtstreeks, zodat een HTTP_PROXY in de omgeving niet
 # meedoet: een foutmelding van een proxy zou anders als gezond tellen.
-# 127.0.0.1 komt langs de controle op host en privé-adres.
+# 127.0.0.1 komt langs de controle op host en privé-adres. Kies een andere
+# poort met FINAPP_PORT, niet met --port in een eigen command: de healthcheck
+# leest alleen FINAPP_PORT.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "-c", "import http.client, os\nc = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('FINAPP_PORT') or 8765), timeout=4)\nc.request('GET', '/')\nc.getresponse()"]
 
