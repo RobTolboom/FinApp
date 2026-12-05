@@ -94,13 +94,19 @@ werkwijze met het ontwerpcanvas) blijft daar.
   `app/version.py` die bij het starten de SHA-256 berekent over per
   bestand een regel `<sha256>  <pad>` (pad relatief en met `/`), gesorteerd
   op pad. Alleen **codebestanden** tellen mee (`.py`, `.html`, `.js`,
-  `.css`), en mappen die met `.`, `@` of `#` beginnen worden overgeslagen
-  (`__pycache__`, `@eaDir` van Synology, `#recycle`). Zo hangt de hash niet
+  `.css`), en mappen én bestanden die met `.`, `@` of `#` beginnen worden
+  overgeslagen (`__pycache__`, `.DS_Store`, `._app.py` van een Mac, `@eaDir`
+  van Synology, `#recycle`). Zo hangt de hash niet
   af van losse bestanden in een werkmap of op een NAS. Een bestand dat niet
   te lezen is, laat de app niet vastlopen: de hash wordt dan *onbekend*.
   Omdat `version.py` meetelt, zit de versie in de hash. `tools/release.py`
   gebruikt dezelfde functie en weigert als er in `app/` iets niet gecommit
   is, zodat de hash in de releasetekst die van de getagde code is.
+- **Uitzondering op `gh issue develop` in `CLAUDE.md` §3**: lost een branch
+  een issue maar gedeeltelijk op, maak hem dan niet vanuit het issue aan.
+  GitHub sluit een issue bij de merge van een gekoppelde branch, ook als de
+  PR alleen `Zie #nr` noemt (zo ging #42 onbedoeld dicht). Zo'n branch komt
+  met `git switch -c`, en de PR noemt het issue met `Zie #nr`.
 - **Zichtbaar**: in de startregel in de terminal
   (`FinApp 1.0.0, codehash 1a2b3c4d…`), in `/api/data` en in de app onder
   *Instellingen → Opslag* (verkorte hash, de volledige bij aanwijzen).
@@ -144,6 +150,21 @@ werkwijze met het ontwerpcanvas) blijft daar.
   en daarbinnen weer weigeren wat niet bij de code hoort: `__pycache__`,
   verborgen bestanden (`.DS_Store`), `@eaDir` en `#recycle`. Zo bevat een
   lokaal gebouwd image hetzelfde als dat uit de workflow.
+- **Controle bij het starten** (`app/app.py`): is de map van de database,
+  of de database zelf, niet schrijfbaar, dan stopt de app direct met een
+  melding die zegt welke gebruiker (UID/GID) schrijfrechten nodig heeft en
+  hoe je dat regelt (`chown`). Nu merk je dat pas bij de eerste wijziging,
+  als een 500 *readonly database*; alleen een omzetting met back-up meldt
+  het al. Ook buiten Docker nuttig.
+- **Nog niet in deel B**: `docker-compose.yml`, `.env.example` en de README
+  blijven zoals ze zijn, met de gekoppelde map. Zouden ze nu al naar het
+  image wijzen, dan wees `main` naar een image dat nog niet bestaat (of nog
+  privé is) en beschreef de README een andere opzet. Ze gaan om in deel C,
+  samen met de workflow die het image maakt. Deel B is te testen met
+  `docker build -t finapp .` en `docker run`.
+
+### Deel C: release-workflow, compose en uitleg (#25)
+
 - **`docker-compose.yml`**: `image: ghcr.io/robtolboom/finapp:1` in plaats
   van een gekoppelde map; `user:` uit `.env` (zie *Besluiten*);
   `read_only: true` met een `tmpfs` voor `/tmp`, omdat de app alleen in
@@ -156,8 +177,9 @@ werkwijze met het ontwerpcanvas) blijft daar.
   hoe je een vaste versie kiest.
 - **`.env.example`**: `FINAPP_UID` en `FINAPP_GID` erbij; het wachtwoord en
   de andere instellingen blijven zoals nu.
-
-### Deel C: release-workflow en uitleg (#25)
+- **`CLAUDE.md`**, projectcontext: `docker-compose.yml` gebruikt het image
+  van GHCR; bijwerken gaat met `docker compose pull` en `up -d` in plaats
+  van `docker compose restart`.
 
 - **`.github/workflows/release.yml`**, `on: release: types: [published,
   released]`, `permissions: contents: read, packages: write`, met een
@@ -165,6 +187,11 @@ werkwijze met het ontwerpcanvas) blijft daar.
   tegelijk lopen. De imagenaam staat vast als `ghcr.io/robtolboom/finapp`,
   in kleine letters (`GITHUB_REPOSITORY` is `RobTolboom/FinApp`, en een
   imagenaam met hoofdletters wordt geweigerd).
+  - Code ophalen gaat zoals in `controle.yml` (alleen de commit van de tag).
+    Wat er verder nodig is, komt van GitHub zelf: de lijst met releases via
+    `gh api repos/RobTolboom/FinApp/releases --paginate` met het ingebouwde
+    token (`gh` staat op de runners), zonder concepten. Versies worden als
+    getallen vergeleken (`1.10.0` is hoger dan `1.9.0`).
   - Bij **`published`** (een prerelease of een gewone release):
     1. *controle*: de tag heeft de vorm `vX.Y.Z` en is gelijk aan `VERSION`
        in `app/version.py`; `tools/privacy_check.py` slaagt;
@@ -176,18 +203,27 @@ werkwijze met het ontwerpcanvas) blijft daar.
        beide platforms;
     4. is het geen prerelease: *tags verplaatsen* (zie hieronder);
     5. de workflow toont de codehash van de getagde code in zijn log.
-  - Bij **`released`** zonder bijbehorende `published` (een prerelease die
-    gewoon wordt): eerst controleren dat `X.Y.Z` op GHCR bestaat, dan alleen
-    *tags verplaatsen*. Een gewone release stuurt beide gebeurtenissen; de
-    run voor `released` ziet dan dat de release niet eerst een prerelease
-    was en doet niets.
-  - **Tags verplaatsen** gebeurt alleen naar een **hogere** versie: `X.Y`
-    alleen als `X.Y.Z` de hoogste `vX.Y.*`-tag is, `X` alleen als het de
-    hoogste `vX.*`-tag is, `latest` alleen als het de hoogste tag van alle
-    is. Een patch op een oudere lijn (bijvoorbeeld `1.0.1` na `1.1.0`) krijgt
+  - Bij **`released`** (een gewone release, of een prerelease die gewoon
+    wordt): bestaat `X.Y.Z` al op GHCR, dan *tags verplaatsen*; bestaat het
+    nog niet, dan stopt de run zonder fout, want de run voor `published`
+    bouwt het en verplaatst daarna zelf de tags. Het event zegt niet of een
+    release eerst een prerelease was, en de volgorde van de twee runs ligt
+    niet vast; daarom is *tags verplaatsen* idempotent: twee keer uitvoeren
+    geeft hetzelfde resultaat.
+  - **Tags verplaatsen** gebeurt alleen naar een **hogere** versie, en
+    alleen gewone releases tellen mee (geen prereleases, geen concepten):
+    `X.Y` alleen als `X.Y.Z` de hoogste gewone release in `X.Y.*` is, `X`
+    alleen als het de hoogste in `X.*` is, `latest` alleen als het de
+    hoogste van alle is. Een prerelease die nog getest wordt, houdt zo een
+    fix voor gebruikers op `1` niet tegen. Een patch op een oudere lijn (bijvoorbeeld `1.0.1` na `1.1.0`) krijgt
     zo alleen zijn eigen tags en trekt `1` en `latest` niet terug; anders
     zou een NAS die automatisch bijwerkt een versie krijgen die een al
     omgezette database weigert.
+- **De tag hoort op de commit van de release-PR** (de squash-commit
+  `chore: release X.Y.Z`), niet op een latere `main`: is er na de release-PR
+  nog iets in `app/` gemerged, dan klopt de hash in de releasetekst anders
+  niet. `docs/release.md` (deel A) zegt dat zo; de workflow toont de hash
+  van de getagde code als controle.
 - **Proefrelease**: zo kan de eigenaar een versie eerst als *prerelease*
   publiceren, op de eigen NAS de vaste tag `X.Y.Z` testen, en pas daarna de
   release *gewoon* maken. Pas dan krijgen gebruikers op `1` de nieuwe
@@ -228,11 +264,15 @@ werkwijze met het ontwerpcanvas) blijft daar.
 2. **PR A** `feat/versienummer` (deel A). Branch met een gewone
    `git switch -c`, niet met `gh issue develop`: #73 bevat ook het
    canvasdeel en mag bij deze merge niet dicht.
-3. **PR B** `feat/docker-image` (deel B); sluit #43. Testen met een lokaal
-   gebouwd image op de Mac en op de DS920+ (eigenaar).
-4. **PR C** `feat/release-workflow` (deel C); sluit #25. Aparte goedkeuring
-   voor de workflow en voor de ruleset op `v*`-tags.
-5. Release-PR `chore: release 1.0.0` (`tools/release.py --versie 1.0.0`).
+3. **PR B** `feat/docker-image` (deel B): `Dockerfile`, `.dockerignore` en
+   de controle op schrijfrechten; sluit #43. Testen met een lokaal gebouwd
+   image op de Mac en op de DS920+ (eigenaar); de compose blijft nog zoals
+   hij is.
+4. **PR C** `feat/release-workflow` (deel C): workflow, compose,
+   `.env.example`, README en projectcontext in `CLAUDE.md`; sluit #25.
+   Aparte goedkeuring voor de workflow en voor de ruleset op `v*`-tags.
+5. Eerste release: geen release-PR nodig, `app/version.py` staat al op
+   `1.0.0`. Concept voor de releasetekst met `tools/release.py`.
 6. Eigenaar publiceert `v1.0.0` als prerelease, test `1.0.0` op de NAS en
    maakt de release daarna gewoon; package openbaar maken.
 7. Eigenaar stapt op de NAS over naar het image en zet de geplande taak aan.
@@ -248,7 +288,8 @@ werkwijze met het ontwerpcanvas) blijft daar.
 | Twee runs voor dezelfde release lopen door elkaar (`published` en `released`) | `concurrency`-groep per tag; `released` doet alleen iets voor een prerelease die gewoon wordt, en controleert eerst dat het image bestaat |
 | Wie releases kan maken, draait code op andermans NAS | Alleen de eigenaar publiceert; ruleset op `v*`-tags; de workflow start alleen bij een gepubliceerde release; codehash in app en releasetekst |
 | Persoonlijke gegevens in het image | `.dockerignore` die alleen `app/` en `LICENSE` toelaat; `privacy_check.py` in de workflow vóór het bouwen |
-| Bestaande installaties starten niet na de overstap naar een gebruiker die niet root is | Overstapstappen in de README; de app meldt al duidelijk als `data/` niet schrijfbaar is |
+| Bestaande installaties starten niet na de overstap naar een gebruiker die niet root is | Overstapstappen in de README; een nieuwe controle bij het starten stopt met een duidelijke melding als `data/` of de database niet schrijfbaar is (deel B) |
+| `main` wijst naar een image dat nog niet bestaat | Compose en README gaan pas om in deel C, samen met de workflow die het image maakt |
 | Basisimage veroudert tussen releases (beveiligingsupdates) | Digest bewust bijwerken in een PR en een patch-release uitbrengen; in `docs/release.md` als vaste controle bij elke release |
 | De runner voor arm64 werkt anders dan verwacht | Eerste proef op een prerelease; lukt arm64 niet, dan eerst alleen amd64 en arm64 in een vervolg |
 | Codehash verschilt tussen besturingssystemen door regeleinden | In Docker en op Linux gelijk; voor een git-kloon op Windows noemt `docs/release.md` dit; `.gitattributes` alleen als het nodig blijkt (apart vragen) |
