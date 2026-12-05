@@ -1226,6 +1226,10 @@ function settingsStorage() {
       <h2>Opslag</h2>
       <p class="muted" style="font-size:13px;margin-bottom:0">Database: <span class="mono">${esc(S.data.db_path)}</span><br>
         Maak hier af en toe een back-up van. De app verstuurt niets naar internet en luistert alleen op je eigen computer.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0">Versie <strong>${esc(S.data.version)}</strong>
+        · codehash <span class="mono" title="${esc(S.data.code_hash)}">${esc(S.data.code_hash.length === 64 ? S.data.code_hash.slice(0, 12) + "…" : S.data.code_hash)}</span>
+        · <a href="https://github.com/RobTolboom/FinApp/releases" target="_blank" rel="noopener noreferrer">Wat is er veranderd?</a><br>
+        Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait.</p>
     </div>`;
 }
 

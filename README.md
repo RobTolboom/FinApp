@@ -39,6 +39,11 @@ python3 app/app.py --port 8765 --db /pad/naar/finapp.db --no-browser
 
 ### Bijwerken en back-ups
 
+Welke versie je draait, staat onder *Instellingen → Opslag*. Wat er in een
+nieuwe versie veranderd is, staat op de pagina
+[Releases](https://github.com/RobTolboom/FinApp/releases); zie ook
+`docs/release.md`.
+
 Vraagt een nieuwe versie van FinApp om een aanpassing van je database, dan
 gebeurt dat vanzelf bij de eerstvolgende start. Vlak daarvoor maakt de app
 een kopie naast de database, bijvoorbeeld

@@ -34,8 +34,20 @@ import engine  # noqa: E402
 import mortgage  # noqa: E402
 import parsers  # noqa: E402
 import rules as default_rules  # noqa: E402
+import version as app_version  # noqa: E402
 
 STATIC = HERE / "static"
+
+
+def _code_hash():
+    """Codehash van deze installatie, één keer per proces berekend."""
+    global _CODE_HASH
+    if _CODE_HASH is None:
+        _CODE_HASH = app_version.code_hash()
+    return _CODE_HASH
+
+
+_CODE_HASH = None
 
 
 def default_db_path():
@@ -369,6 +381,7 @@ class Store:
             "imports": imports, "sources": sources, "end_date": end_date,
             "accounts": [accounts[k] for k in sorted(accounts)],
             "db_path": str(self.path), "vacations": vacations, "home": home,
+            "version": app_version.VERSION, "code_hash": _code_hash(),
             "labels": labels, "networth": self._networth(txs, balances, assets, vals),
             "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"]},
         }
@@ -1010,6 +1023,7 @@ def main():
         print("Thuisnetwerkmodus: alleen verzoeken van privé-IP-adressen worden geaccepteerd.")
         print("Inlog: %s" % ("aan" if auth else
                              "uit (FINAPP_NO_PASSWORD=1): iedereen op het thuisnetwerk kan bij je gegevens"))
+    print("FinApp %s, codehash %s" % (app_version.VERSION, _code_hash()))
     print("FinApp draait op %s" % url)
     print("Database: %s" % a.db)
     print("Sluit dit venster of druk op Ctrl+C om te stoppen.")
