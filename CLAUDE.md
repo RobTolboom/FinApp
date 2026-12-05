@@ -44,6 +44,8 @@ Goedkeuring voor de ene actie geldt niet automatisch voor de volgende.
   Dit geldt ook voor voorbeelden in code, tests en documentatie.
 - Persoonsgebonden herkenningsregels in `app/rules.py` zetten. Zie
   "Projectcontext".
+- Tags of releases maken. Dat doet alleen de eigenaar; zie
+  `docs/release.md`.
 
 ## 2. Workflows
 
@@ -85,6 +87,16 @@ Voor een commit
 Voor een push
 1. Controleren dat de branch op `main` gebaseerd is en geen conflicten heeft.
 
+Een release (alleen als de eigenaar erom vraagt; zie `docs/release.md`)
+1. Release-PR op `chore/release-X.Y.Z` met
+   `python3 tools/release.py --versie X.Y.Z`; dat toont ook het concept
+   voor de releasetekst met de nieuwe versie en codehash.
+2. De releasetekst is de changelog: herschrijf het concept in gewone taal,
+   met *Nieuw*, *Opgelost* en waar nodig **Let op**.
+3. Na de merge: `python3 tools/release.py` op `main` ter controle van
+   versie en codehash. Daarna maakt de eigenaar de tag `vX.Y.Z` en de
+   release op GitHub.
+
 ## 3. Branches en commits
 
 - `main` is de uitgangsbasis en is op GitHub beschermd: wijzigingen komen
@@ -100,6 +112,11 @@ Voor een push
   Dit maakt de branch ook op GitHub aan. Lost één branch meerdere issues
   op, koppel hem dan aan het eerste issue; de andere worden via de pull
   request gekoppeld.
+- Uitzondering: lost de branch een issue maar **gedeeltelijk** op, maak hem
+  dan niet vanuit het issue aan, maar met `git switch -c`, en noem het
+  issue in de pull request met `Zie #nr`. GitHub sluit een issue bij de
+  merge van een gekoppelde branch, ook als de pull request alleen
+  `Zie #nr` zegt.
 - Wijs alles waar je aan werkt toe aan wie eraan werkt, zodat niemand er
   dubbel aan begint en zichtbaar is wie waarmee bezig is:
   - een issue zodra het werk begint:
