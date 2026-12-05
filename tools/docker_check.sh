@@ -119,24 +119,28 @@ ok "andere gebruiker, gekoppelde map, poort 8123: gezond, database in de map"
 
 # 5. Een gekoppelde map zonder schrijfrechten: FinApp moet stoppen met een
 #    duidelijke melding, en in een container geen commando met een letterlijk
-#    pad noemen (dat pad bestaat alleen in de container).
+#    pad noemen (dat pad bestaat alleen in de container). Eerst nagaan of dit
+#    systeem rechten op gekoppelde mappen afdwingt; alleen als dat niet zo is,
+#    mag de controle worden overgeslagen. Anders is een container die blijft
+#    draaien een fout: dan werkt de schrijfproef niet meer.
 mkdir "$WORK/alleen-lezen"
 chmod 555 "$WORK/alleen-lezen"
-start c --volume "$WORK/alleen-lezen:/data" --env FINAPP_NO_PASSWORD=1
-state=""
-for _ in $(seq 1 30); do
-    state="$(docker inspect -f '{{.State.Status}}' "$ID-c")"
-    [ "$state" = "exited" ] && break
-    sleep 1
-done
-if [ "$state" = "exited" ]; then
+if docker run --rm --network none --volume "$WORK/alleen-lezen:/data" --entrypoint touch "$IMAGE" /data/proef >/dev/null 2>&1; then
+    echo "over: dit systeem dwingt rechten op gekoppelde mappen niet af; controle 5 overgeslagen"
+else
+    start c --volume "$WORK/alleen-lezen:/data" --env FINAPP_NO_PASSWORD=1
+    state=""
+    for _ in $(seq 1 30); do
+        state="$(docker inspect -f '{{.State.Status}}' "$ID-c")"
+        [ "$state" = "exited" ] && break
+        sleep 1
+    done
     logs_c="$(docker logs "$ID-c" 2>&1)"
+    [ "$state" = "exited" ] || { echo "$logs_c" >&2; fail "FinApp draait door op een map zonder schrijfrechten: de schrijfproef werkt niet"; }
     grep -q 'niet schrijfbaar' <<<"$logs_c" || { echo "$logs_c" >&2; fail "melding over schrijfrechten ontbreekt"; }
     grep -q 'gekoppeld' <<<"$logs_c" || { echo "$logs_c" >&2; fail "melding noemt de gekoppelde map niet"; }
     if grep -q 'chown' <<<"$logs_c"; then echo "$logs_c" >&2; fail "melding noemt een chown-commando met een pad uit de container"; fi
     ok "map zonder schrijfrechten: stopt met een duidelijke melding, zonder chown op een pad uit de container"
-else
-    echo "over: dit systeem dwingt rechten op gekoppelde mappen niet af; controle 5 overgeslagen"
 fi
 
 echo "Alle controles geslaagd."

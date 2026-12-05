@@ -15,6 +15,7 @@ import ipaddress
 import json
 import re
 import os
+import shlex
 import socketserver
 import sqlite3
 import stat
@@ -188,9 +189,9 @@ EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6"
 
 
 def _in_container():
-    """True als FinApp in een Docker-container draait (Docker maakt daar
-    /.dockerenv aan)."""
-    return os.path.exists("/.dockerenv")
+    """True als FinApp in een container draait: Docker maakt /.dockerenv aan,
+    Podman /run/.containerenv."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
 
 
 class Store:
@@ -255,38 +256,57 @@ class Store:
             c.close()
 
     def _check_writable(self):
-        """Een echte schrijfproef in de map van de database en op de database
-        zelf, vóór er iets gebeurt. Zonder deze proef start de app en geeft
-        pas de eerste wijziging een fout ('readonly database'). Een echte
-        proef in plaats van os.access, omdat ACL's (zoals op een Synology)
-        anders kunnen uitvallen dan de bestandsrechten doen vermoeden."""
+        """Een schrijfproef vóór er iets gebeurt. Zonder deze proef start de
+        app en geeft pas de eerste wijziging een fout ('readonly database').
+        Voor de map een echte proef met een tijdelijk bestand, omdat ACL's
+        (zoals op een Synology) anders kunnen uitvallen dan de bestandsrechten
+        doen vermoeden. Voor de database en haar -wal/-shm/-journal os.access:
+        een bestand van SQLite openen en sluiten kan de locks van een andere
+        verbinding in hetzelfde proces laten vallen."""
         folder = self.path.parent
-        if hasattr(os, "getuid"):
-            uid, gid = os.getuid(), os.getgid()
-            who = "gebruiker %d:%d" % (uid, gid)
-            if _in_container():
-                # Het pad bestaat alleen in de container; op de host kan dezelfde
-                # naam (bijvoorbeeld /data) een heel andere map zijn. Dus geen
-                # commando met een letterlijk pad.
-                hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de "
-                        "map op de NAS of computer die aan %s is gekoppeld (niet op %s zelf; dat pad "
-                        "bestaat alleen in de container)." % (uid, gid, folder, folder))
-            else:
-                hint = "Geef die gebruiker schrijfrechten, bijvoorbeeld met: sudo chown -R %d:%d %s" % (uid, gid, folder)
-        else:
-            who, hint = "deze gebruiker", "Geef deze gebruiker schrijfrechten op die map."
         target = folder
         try:
             folder.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=folder):
                 pass
             for target in [self.path] + [Path(str(self.path) + x) for x in ("-wal", "-shm", "-journal")]:
-                if target.exists():
-                    with open(target, "r+b"):
-                        pass
+                if target.exists() and not os.access(target, os.W_OK):
+                    raise PermissionError(13, "Permission denied", str(target))
         except OSError as e:
-            raise DatabaseFout("%s is niet schrijfbaar voor %s (%s). %s"
-                               % (target, who, e.strerror or e, hint)) from e
+            raise DatabaseFout(self._not_writable(folder, target, e)) from e
+
+    @staticmethod
+    def _not_writable(folder, target, error):
+        """Melding voor de gebruiker: wat niet schrijfbaar is, voor wie, en
+        wat eraan te doen is."""
+        reason = error.strerror or error
+        if not hasattr(os, "getuid"):
+            return "%s is niet schrijfbaar (%s). Geef deze gebruiker schrijfrechten op die map." % (target, reason)
+        uid, gid = os.getuid(), os.getgid()
+        who = "gebruiker %d:%d" % (uid, gid)
+        if not folder.exists():
+            base = folder
+            while not base.exists() and base != base.parent:
+                base = base.parent
+            what = "De map %s kan niet worden aangemaakt: %s is niet schrijfbaar voor %s (%s)." % (
+                folder, base, who, reason)
+            q = shlex.quote(str(folder))
+            hint = ("Maak de map aan en geef die gebruiker schrijfrechten, bijvoorbeeld met: "
+                    "sudo mkdir -p %s && sudo chown -R %d:%d %s" % (q, uid, gid, q))
+            return "%s %s" % (what, hint)
+        what = "%s is niet schrijfbaar voor %s (%s)." % (target, who, reason)
+        if _in_container():
+            # Het pad bestaat alleen in de container; op de host kan dezelfde
+            # naam (bijvoorbeeld /data) een heel andere map zijn. Dus geen
+            # commando met een letterlijk pad.
+            hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de map "
+                    "op de NAS of computer die aan %s is gekoppeld, en op alles erin (de database en "
+                    "de back-ups). Niet op %s zelf: dat pad bestaat alleen in de container."
+                    % (uid, gid, folder, folder))
+        else:
+            hint = ("Geef die gebruiker schrijfrechten op die map en alles erin, bijvoorbeeld met: "
+                    "sudo chown -R %d:%d %s" % (uid, gid, shlex.quote(str(folder))))
+        return "%s %s" % (what, hint)
 
     def _backup(self, c, version):
         """Kopie van de database naast het origineel; geeft het pad terug."""

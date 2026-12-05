@@ -42,9 +42,11 @@ EXPOSE 8765
 USER finapp
 
 # Gezond zodra de app antwoordt, ook met 401 als er een wachtwoord is; geen
-# verbinding is ongezond. Met Python zelf: er zit geen curl in het image.
+# verbinding is ongezond. Met Python zelf (er zit geen curl in het image) en
+# met http.client rechtstreeks, zodat een HTTP_PROXY in de omgeving niet
+# meedoet: een foutmelding van een proxy zou anders als gezond tellen.
 # 127.0.0.1 komt langs de controle op host en privé-adres.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request, urllib.error\ntry:\n    urllib.request.urlopen('http://127.0.0.1:%s/' % (os.environ.get('FINAPP_PORT') or '8765'), timeout=4)\nexcept urllib.error.HTTPError:\n    pass"]
+    CMD ["python", "-c", "import http.client, os\nc = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('FINAPP_PORT') or 8765), timeout=4)\nc.request('GET', '/')\nc.getresponse()"]
 
 CMD ["python", "app.py", "--no-browser"]

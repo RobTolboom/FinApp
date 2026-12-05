@@ -1,5 +1,11 @@
+# Alleen codebestanden uit app/ en de licentie gaan het image in, net als in
+# de codehash (app/version.py). Een kopie van de database of een bankexport
+# die per ongeluk in app/ staat, komt er zo nooit in.
 *
-!app
+!app/**/*.py
+!app/**/*.html
+!app/**/*.js
+!app/**/*.css
 !LICENSE
 **/__pycache__
 **/.*
