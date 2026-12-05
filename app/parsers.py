@@ -46,6 +46,41 @@ def _hash(*parts):
     return h.hexdigest()[:20]
 
 
+# Bovengrens voor een bedrag in centen: tien biljoen euro. Ruim boven elk
+# echt bedrag en ruim binnen een INTEGER van SQLite, dat anders overloopt.
+CENTS_MAX = 10 ** 15
+
+
+def _xml_amount(text):
+    """Bedrag uit CAMT.053 (xs:decimal, zoals '1234.56') naar centen, zonder
+    float. Nullen na de tweede decimaal mogen ('12.340'); een ander cijfer
+    daar is een fractie van een cent en wordt geweigerd in plaats van stil
+    afgerond. Het schema kent alleen bedragen zonder teken, maar een min
+    wordt gelezen zoals vóór #64. Wat niet te lezen is, geeft ValueError
+    met de reden; de aanroeper zet er de rekening bij (_entry_amount)."""
+    s = (text or "").strip()
+    m = re.fullmatch(r"([+-]?)(\d*)(?:\.(\d*))?", s)
+    if not m or not (m.group(2) or m.group(3)):
+        raise ValueError("bedrag '%s' is geen getal" % s)
+    sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
+    if dec[2:].strip("0"):
+        raise ValueError("bedrag '%s' heeft meer dan twee decimalen" % s)
+    cents = int(whole) * 100 + int((dec + "00")[:2])
+    if cents >= CENTS_MAX:
+        raise ValueError("bedrag '%s' is te groot" % s)
+    return -cents if sign == "-" else cents
+
+
+def _entry_amount(text, iban):
+    """Bedrag van een boeking; wat niet te lezen is, is een importfout met de
+    rekening erbij, zoals bij de andere importfouten."""
+    try:
+        return _xml_amount(text)
+    except ValueError as e:
+        raise ImportFout("Rekening %s: %s; dit afschrift is niet geïmporteerd."
+                         % (iban or "zonder IBAN", e))
+
+
 # ---------------------------------------------------------------- normalisatie
 
 _SPLIT2 = re.compile(r"\s{2,}")
@@ -145,8 +180,10 @@ def parse_camt053(data):
         if el is None or (el.get("Ccy") or "EUR").upper() != "EUR":
             return None
         try:
-            c = int(round(float(el.text) * 100))
-        except (TypeError, ValueError):
+            c = _xml_amount(el.text)
+        except ValueError:
+            # geen bruikbaar eigen bedrag: de boeking blijft één geheel,
+            # met het totaal van de boeking zelf
             return None
         own_sign = t(det, "c:CdtDbtInd")
         if own_sign and own_sign != entry_sign:
@@ -167,7 +204,7 @@ def parse_camt053(data):
                 raise ImportFout("Rekening %s bevat boekingen in %s. FinApp rekent alleen in euro; "
                                  "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN", ccy))
             amt = t(ntry, "c:Amt")
-            cents = int(round(float(amt) * 100))
+            cents = _entry_amount(amt, iban)
             sign = t(ntry, "c:CdtDbtInd")
             if sign == "DBIT":
                 cents = -cents
@@ -377,13 +414,26 @@ def camt_balances(data):
             code = bal.find("c:Tp/c:CdOrPrtry/c:Cd", ns)
             amt = bal.find("c:Amt", ns)
             sign = bal.find("c:CdtDbtInd", ns)
-            dt = bal.find("c:Dt/c:Dt", ns)
-            if code is None or amt is None or dt is None:
+            kind = (code.text or "").strip() if code is not None else ""
+            # datum zoals bij boekingen: Dt, of het datumdeel van DtTm, en
+            # alleen de eerste tien tekens (zonder tijdzone)
+            day = ""
+            for path in ("c:Dt/c:Dt", "c:Dt/c:DtTm"):
+                el = bal.find(path, ns)
+                if el is not None and _ISO_DATE_RE.match((el.text or "").strip()):
+                    day = el.text.strip()[:10]
+                    break
+            # Een saldo is alleen een ijkpunt: is het niet te lezen of niet in
+            # euro, dan slaan we het over en gaan de boekingen gewoon door.
+            if not kind or not day or amt is None or (amt.get("Ccy") or "EUR").upper() != "EUR":
                 continue
-            cents = int(round(float(amt.text) * 100))
-            if sign is not None and sign.text == "DBIT":
+            try:
+                cents = _xml_amount(amt.text)
+            except ValueError:
+                continue
+            if sign is not None and (sign.text or "").strip() == "DBIT":
                 cents = -cents
-            out.append({"account": iban, "date": dt.text.strip(), "kind": code.text.strip(), "amount": cents})
+            out.append({"account": iban, "date": day, "kind": kind, "amount": cents})
     return out
 
 
