@@ -39,7 +39,8 @@ class WritableTest(unittest.TestCase):
 
     def test_failed_write_gives_a_clear_message(self):
         # Met mock: werkt ook als root, zoals in CI.
-        with mock.patch.object(app.tempfile, "TemporaryFile", side_effect=PermissionError(13, "Permission denied")):
+        with mock.patch.object(app, "_in_container", return_value=False), \
+                mock.patch.object(app.tempfile, "TemporaryFile", side_effect=PermissionError(13, "Permission denied")):
             with self.assertRaises(app.DatabaseFout) as ctx:
                 app.Store(self.dir / "finapp.db")
         msg = str(ctx.exception)
@@ -47,6 +48,19 @@ class WritableTest(unittest.TestCase):
         if hasattr(os, "getuid"):
             self.assertIn("%d:%d" % (os.getuid(), os.getgid()), msg)
             self.assertIn("chown", msg)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "alleen op systemen met UID's")
+    def test_in_a_container_no_command_with_a_literal_path(self):
+        # In een container is /data een pad binnen de container; een chown op
+        # /data op de host kan een heel andere map raken.
+        with mock.patch.object(app, "_in_container", return_value=True), \
+                mock.patch.object(app.tempfile, "TemporaryFile", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(app.DatabaseFout) as ctx:
+                app.Store(self.dir / "finapp.db")
+        msg = str(ctx.exception)
+        self.assertNotIn("chown", msg)
+        self.assertIn("gekoppeld", msg)
+        self.assertIn("%d:%d" % (os.getuid(), os.getgid()), msg)
 
     @unittest.skipIf(IS_ROOT or not hasattr(os, "geteuid"), "root mag overal schrijven")
     def test_read_only_folder(self):

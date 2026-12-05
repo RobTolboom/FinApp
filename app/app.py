@@ -187,6 +187,12 @@ def _cents(v):
 EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6", "#c98a4b"]
 
 
+def _in_container():
+    """True als FinApp in een Docker-container draait (Docker maakt daar
+    /.dockerenv aan)."""
+    return os.path.exists("/.dockerenv")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -258,7 +264,15 @@ class Store:
         if hasattr(os, "getuid"):
             uid, gid = os.getuid(), os.getgid()
             who = "gebruiker %d:%d" % (uid, gid)
-            hint = "Geef die gebruiker schrijfrechten, bijvoorbeeld met: sudo chown -R %d:%d %s" % (uid, gid, folder)
+            if _in_container():
+                # Het pad bestaat alleen in de container; op de host kan dezelfde
+                # naam (bijvoorbeeld /data) een heel andere map zijn. Dus geen
+                # commando met een letterlijk pad.
+                hint = ("FinApp draait in een container: geef gebruiker %d:%d schrijfrechten op de "
+                        "map op de NAS of computer die aan %s is gekoppeld (niet op %s zelf; dat pad "
+                        "bestaat alleen in de container)." % (uid, gid, folder, folder))
+            else:
+                hint = "Geef die gebruiker schrijfrechten, bijvoorbeeld met: sudo chown -R %d:%d %s" % (uid, gid, folder)
         else:
             who, hint = "deze gebruiker", "Geef deze gebruiker schrijfrechten op die map."
         target = folder
