@@ -169,7 +169,9 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
   van vast/variabel; de vaste lasten staan al in de KPI's erboven. 1 px
   witte naad tussen de segmenten. De inkomsten lopen als lijn van 2 px met
   een stip per maand over de staven, in de kleur van Inkomsten. Ligt de lijn
-  boven de staaf, dan was er geld over.
+  boven de staaf, dan was er geld over. De tooltip blijft in deze pull request een
+  SVG-`title` (per maand de bedragen per hoofdgroep, de inkomsten en het
+  overschot); een eigen tooltip voor de hele app volgt in #96.
 - **Palet** (voorstel, nog af te stemmen op het canvas): acht kleuren voor
   de uitgavengroepen die in de staaf naast elkaar komen, en grijs voor
   Financieel en Niet ingedeeld. Van onder naar boven: Wonen `#059488`, Zorg
@@ -276,4 +278,5 @@ Alles in één pull request, in samenhangende commits. De branch hangt aan
 - Categorieën of hoofdgroepen bewerken in de app.
 - Een herkenningsregel voor rente en dividend.
 - Budgetten per categorie of hoofdgroep (#14).
+- Een eigen tooltip in plaats van `title` (#96).
 - De vaste banknamen in schermteksten uit #41.
