@@ -157,11 +157,19 @@ verkoopt) gaan naar de bredere categorie en worden daar genoemd.
 
 Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
 
-- **Overzicht**: per hoofdgroep één regel met het totaal, standaard
-  ingeklapt; uitklappen toont de categorieën.
-- **Uitgaven per maand** (voorstel B, gekozen op 2026-12-06): de staaf per
-  maand wordt gestapeld per hoofdgroep in plaats van vast/variabel. De vaste
-  lasten staan al in de KPI's erboven. 1 px witte naad tussen de segmenten.
+- **Overzicht, lijst per hoofdgroep**: per hoofdgroep één regel met het
+  totaal, standaard ingeklapt. De balk van een hoofdgroep loopt tot de
+  grootste groep en is verdeeld in de tinten van haar categorieën.
+  Uitklappen toont de categorieën met geld erin, elk met een dun balkje en
+  een percentage voor het aandeel binnen de groep (onder 1%: "<1%").
+  Daaronder een apart blok Inkomsten met een eigen balkschaal, dat niet bij
+  de uitgaven optelt.
+- **Uitgaven en inkomsten per maand** (voorstel B2, gekozen op
+  2026-12-06): de staaf per maand wordt gestapeld per hoofdgroep in plaats
+  van vast/variabel; de vaste lasten staan al in de KPI's erboven. 1 px
+  witte naad tussen de segmenten. De inkomsten lopen als lijn van 2 px met
+  een stip per maand over de staven, in de kleur van Inkomsten. Ligt de lijn
+  boven de staaf, dan was er geld over.
 - **Palet** (voorstel, nog af te stemmen op het canvas): acht kleuren voor
   de uitgavengroepen die in de staaf naast elkaar komen, en grijs voor
   Financieel en Niet ingedeeld. Van onder naar boven: Wonen `#059488`, Zorg
