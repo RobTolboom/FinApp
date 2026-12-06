@@ -44,9 +44,13 @@ Overgenomen uit een ander project; zie het
     release.
   - **Voorstellen**: ontwerpen in uitvoering, met het issuenummer in de
     titel, bijvoorbeeld *#23 Overzicht – voorstel*.
-  - **Archief**: de opmerkingsdraden van afgeronde of afgewezen voorstellen,
-    met een korte notitie. Oude versies van schermen worden niet bewaard
-    (het canvas houdt zelf een versiegeschiedenis bij).
+  - **Archief**: afgeronde en afgewezen voorstellen, per issue een blok:
+    de artboards van het voorstel, ook de afgewezen varianten, met hun
+    uitleg en opmerkingsdraden, en een korte notitie (issuenummer, wat er
+    besloten is, in welke versie het op Ontwikkelversie (main) kwam). Zo
+    blijft terug te zien hoe een voorstel eruitzag. Oude versies van de
+    schermen op Ontwikkelversie (main) worden niet bewaard; daarvoor is de
+    versiegeschiedenis van het canvas.
 - Maat: 1280 × 800 (laptop). 390 × 844 (telefoon) alleen voor schermen van
   de mobiele weergave (#23).
 - Stijl: kleuren uit `app/static/style.css` (licht thema; het donkere
@@ -90,12 +94,13 @@ Overgenomen uit een ander project; zie het
    dan past Claude het voorstel aan. De PR-beschrijving noemt de geraakte
    schermen op het canvas.
 5. **Na de merge**: wie de PR schreef, werkt Ontwikkelversie (main) direct
-   bij. Het voorstel vervangt het scherm daar (zelfde plek, *– na X.Y.Z* in
-   de titel); het oude scherm wordt weggehaald. Alleen de geraakte schermen
-   veranderen. De opmerkingsdraden van het voorstel gaan met een korte
-   notitie naar Archief. Ook bij een klein schermpunt zonder voorstel wordt
-   het geraakte scherm op Ontwikkelversie (main) bijgewerkt, zodat die altijd
-   gelijk is aan `main`.
+   bij. Het nieuwe scherm vervangt het oude daar (zelfde plek, *– na X.Y.Z*
+   in de titel); het oude scherm wordt weggehaald. Alleen de geraakte
+   schermen veranderen. De artboards van het voorstel, ook de afgewezen
+   varianten, gaan met hun uitleg, de opmerkingsdraden en een korte notitie
+   van Voorstellen naar Archief. Ook bij een klein schermpunt zonder
+   voorstel wordt het geraakte scherm op Ontwikkelversie (main) bijgewerkt,
+   zodat die altijd gelijk is aan `main`.
 
 **Uitzondering**: raakt een PR iets wat op alle schermen staat (kop,
 tabbladen, kleuren), dan werkt Claude alle schermen op Ontwikkelversie
