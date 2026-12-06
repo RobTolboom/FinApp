@@ -1,4 +1,9 @@
-# FinApp
+# <img src="app/static/logo.svg" width="40" height="40" alt="" align="top"> FinApp
+
+[![Controle](https://github.com/RobTolboom/FinApp/actions/workflows/controle.yml/badge.svg?branch=main)](https://github.com/RobTolboom/FinApp/actions/workflows/controle.yml)
+[![Laatste release](https://img.shields.io/github/v/release/RobTolboom/FinApp?label=release&color=2f6f5e)](https://github.com/RobTolboom/FinApp/releases/latest)
+[![Licentie: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licentie-PolyForm%20Noncommercial%201.0.0-2f6f5e)](#licentie)
+[![Python 3.9 of nieuwer](https://img.shields.io/badge/python-3.9%2B-2f6f5e)](#snel-starten-lokaal)
 
 Lokaal overzicht van je uitgaven, vaste lasten, vermogen en hypotheek. Je
 importeert bankafschriften, FinApp categoriseert de transacties en laat zien
