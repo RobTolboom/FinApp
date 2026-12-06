@@ -137,18 +137,21 @@ function pickColor(pick, meta) {
   return (meta[pick.cat] || {}).color || "#888";
 }
 
-// Opties per hoofdgroep (optgroup). Met groups: true komt bovenaan elke groep
-// een optie voor de hele groep, en krijgen alle waarden een voorvoegsel.
+// Opties per hoofdgroep. Zonder groups: een kop per groep (optgroup), want
+// een groep is dan niet te kiezen. Met groups (filters): de groep zelf als
+// eerste keuze ("Wonen (hele groep)") en de categorieën ingesprongen eronder,
+// zonder aparte kop; alle waarden krijgen een voorvoegsel (#95).
 function groupedOptions(cats, selected, { groups = false, only = null } = {}) {
   const by = {};
   cats.forEach((c) => (by[c.section] = by[c.section] || []).push(c));
+  const indent = "\u00a0\u00a0\u00a0\u00a0";
   return (S.data.sections || []).filter((g) => by[g.name] && (!only || only(g))).map((g) => {
     const opts = by[g.name].map((c) => {
       const v = groups ? "c:" + c.name : c.name;
-      return `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(c.name)}</option>`;
+      return `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${groups ? indent : ""}${esc(c.name)}</option>`;
     });
-    if (groups) opts.unshift(`<option value="${esc("g:" + g.name)}" ${"g:" + g.name === selected ? "selected" : ""}>${esc(g.name)} (hele groep)</option>`);
-    return `<optgroup label="${esc(g.name)}">${opts.join("")}</optgroup>`;
+    if (!groups) return `<optgroup label="${esc(g.name)}">${opts.join("")}</optgroup>`;
+    return `<option value="${esc("g:" + g.name)}" ${"g:" + g.name === selected ? "selected" : ""}>${esc(g.name)} (hele groep)</option>` + opts.join("");
   }).join("");
 }
 
