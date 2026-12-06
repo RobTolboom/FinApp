@@ -241,8 +241,10 @@ table.parts td { vertical-align: middle; }
 .grouprow .gname svg { flex: none; }
 .grouprow .gname svg path { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .grouprow .dot { margin-right: 0; }
-.segtrack { height: 12px; background: var(--line); border-radius: 3px; overflow: hidden; display: flex; gap: 1px; }
-.segtrack span { display: block; height: 100%; }
+.segtrack { height: 12px; background: var(--line); border-radius: 3px; overflow: hidden; display: flex; }
+/* de gekleurde stapel is precies het nettobedrag; de naden vallen erbinnen */
+.segfill { display: flex; gap: 1px; height: 100%; }
+.segfill span { display: block; height: 100%; min-width: 1px; }
 .groupsub { margin: 0 0 6px; padding: 4px 0 6px; border-bottom: 1px dashed var(--line); }
 .catrow.subrow { padding: 3px 4px; }
 .subrow .catname { padding-left: 26px; }

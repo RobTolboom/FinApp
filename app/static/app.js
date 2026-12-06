@@ -268,7 +268,7 @@ function renderOverview() {
   const periodTxt = `${monthLabel(r.from)} t/m ${monthLabel(r.to)} (${nMonths} ${nMonths === 1 ? "maand" : "maanden"})` +
     (r.partialExcluded ? `, lopende maand ${monthLabel(r.endKey)} niet meegeteld` : "");
   const expSecs = sections.filter((g) => g.kind === "expense");
-  const shownSecs = expSecs.filter((g) => r.months.some((k) => (monthly[k].bySec[g.name] || 0) > 0));
+  const shownSecs = expSecs.filter((g, j) => r.months.some((k) => stackValues(monthly[k], expSecs)[j] > 0));
   const hasData = txs.some((t) => t.kind === "expense" || t.kind === "income");
   const hasIncome = r.months.some((k) => monthly[k].income !== 0);
   const incList = sectionList(sections.filter((g) => g.kind === "income"), incCat, nMonths, meta, true);
@@ -286,8 +286,8 @@ function renderOverview() {
       <div class="kpi"><div class="l">Gem. inkomsten per maand</div><div class="v">${eur(avgInc, 1)}</div>
         <div class="h">${eur(avgInc * 12, 1)} per jaar</div></div>
       <div class="kpi"><div class="l">${isDeficit(avgNet) ? "Gem. tekort per maand" : "Gem. overschot per maand"}</div>
-        <div class="v ${isDeficit(avgNet) ? "deficit" : "surplus"}">${eur(Math.abs(avgNet), 1)}</div>
-        <div class="h">${eur(Math.abs(avgNet) * 12, 1)} per jaar</div></div>
+        <div class="v ${isDeficit(avgNet) ? "deficit" : "surplus"}">${eur(balanceShown(avgNet), 1)}</div>
+        <div class="h">${eur(balanceShown(avgNet) * 12, 1)} per jaar</div></div>
     </div>
     <div class="grid2">
       <div class="panel">
@@ -320,10 +320,16 @@ function pctText(v, total) {
   return v > 0 && p < 1 ? "<1%" : Math.round(p) + "%";
 }
 
-// Een tekort pas als het op hele euro's afgeronde bedrag negatief is, zodat
-// er geen rood "€ 0" verschijnt.
+// Een tekort pas als het bedrag, afgerond op hele euro's zoals de weergave
+// (half naar boven), minstens € 1 is; zo verschijnt er nooit een rood "€ 0".
 function isDeficit(cents) {
-  return Math.round(cents / 100) < 0;
+  return cents < 0 && Math.round(-cents / 100) >= 1;
+}
+
+// Het bedrag bij een saldo: het tekort als positief bedrag, of het overschot;
+// een tekort dat afgerond € 0 is, telt als € 0 overschot.
+function balanceShown(cents) {
+  return isDeficit(cents) ? -cents : Math.max(0, cents);
 }
 
 /* Verdeelt een netto totaal over de positieve delen: negatieve delen tellen
@@ -358,7 +364,9 @@ function sectionList(groups, byCat, nMonths, meta, income) {
     ${rows.map(({ g, items, pos, net }) => {
       const isOpen = open.has(g.name);
       const parts = scaledParts(items.map((x) => x.v));
-      const segs = items.map((x, i) => parts[i] > 0 ? `<span style="width:${(parts[i] / scale) * 100}%;background:${colorOf(x.name, i)}" title="${esc(x.name)}: ${eur(x.v / nMonths)} per maand"></span>` : "").join("");
+      const filled = parts.reduce((a, v) => a + v, 0);
+      const segs = filled > 0 ? `<span class="segfill" style="width:${(filled / scale) * 100}%">${items.map((x, i) => parts[i] > 0
+        ? `<span style="flex:${parts[i]} 1 0;background:${colorOf(x.name, i)}" title="${esc(x.name)}: ${eur(x.v / nMonths)} per maand"></span>` : "").join("")}</span>` : "";
       return `<button class="grouprow sectionrow" data-section="${esc(g.name)}" aria-expanded="${isOpen}">
           <span class="gname"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${isOpen ? "M2.5 4 6 7.5 9.5 4" : "M4 2.5 7.5 6 4 9.5"}"/></svg><span class="dot" style="background:${income ? "var(--ink)" : g.color}"></span>${esc(g.name)}</span>
           <span class="segtrack">${segs}</span>
@@ -399,7 +407,7 @@ function yearTable() {
         const partial = n < 12 ? ` <span class="muted" style="font-size:12px">(${n} mnd)</span>` : "";
         return `<tr><td>${k}${partial}</td><td class="num">${eur(y.fixed, 1)}</td><td class="num">${eur(y.var, 1)}</td>
           <td class="num"><strong>${eur(exp, 1)}</strong></td><td class="num">${eur(y.inc, 1)}</td>
-          <td class="num ${isDeficit(net) ? "deficit" : "surplus"}">${isDeficit(net) ? "−" + eur(-net, 1) : eur(Math.max(0, net), 1)}</td></tr>`;
+          <td class="num ${isDeficit(net) ? "deficit" : "surplus"}">${isDeficit(net) ? "−" : ""}${eur(balanceShown(net), 1)}</td></tr>`;
       }).join("")}
     </table>
     <p class="muted" style="font-size:12px;margin:6px 0 0">Werkelijke totalen; onvolledige jaren tellen alleen de maanden met gegevens.</p>`;
@@ -423,7 +431,7 @@ function sectionChart(months, monthly, order, withIncome = true) {
   const cw = (W - pl - pr) / months.length;
   const bw = Math.max(3, Math.min(34, cw * 0.66));
   const y = (v) => pt + (H - pt - pb) * (1 - v / top);
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand per hoofdgroep, met de inkomsten als lijn">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand per hoofdgroep${withIncome ? ", met de inkomsten als lijn" : ""}">`;
   for (let v = 0; v <= top; v += step) {
     s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
@@ -443,7 +451,7 @@ function sectionChart(months, monthly, order, withIncome = true) {
       const h = y(base) - y(base + v);
       // 1 px naad tussen segmenten; een heel klein segment blijft een dunne streep
       if (h > 1.5) s += `<rect x="${x}" y="${y(base + v) + 0.5}" width="${bw}" height="${h - 1}" rx="1.5" style="fill:${order[j].color}"/>`;
-      else if (v > 0) s += `<rect x="${x}" y="${y(base + v)}" width="${bw}" height="${Math.max(h, 0.75)}" style="fill:${order[j].color}"/>`;
+      else if (v > 0) s += `<rect x="${x}" y="${y(base) - Math.max(h, 0.75)}" width="${bw}" height="${Math.max(h, 0.75)}" style="fill:${order[j].color}"/>`;
       base += v;
     });
     s += `</g>`;
@@ -586,7 +594,7 @@ function renderTrends() {
       <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin:14px 0 10px">
         <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(totInc, 1)}</div></div>
         <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(totExp, 1)}</div></div>
-        <div class="kpi"><div class="l">${isDeficit(totInc - totExp) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(totInc - totExp) ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(totInc - totExp), 1)}</div></div>
+        <div class="kpi"><div class="l">${isDeficit(totInc - totExp) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(totInc - totExp) ? "deficit" : "surplus"}" style="font-size:20px">${eur(balanceShown(totInc - totExp), 1)}</div></div>
         <div class="kpi"><div class="l">Spaarpercentage</div><div class="v" style="font-size:20px">${rate}%</div><div class="h">overschot als deel van inkomsten</div></div>
       </div>
       <div class="legend"><span><i class="sw-inc"></i>Inkomsten</span><span><i class="sw-exp"></i>Uitgaven</span></div>
@@ -963,7 +971,7 @@ function yearReview() {
     <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
       <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(E, 1)}</div></div>
       <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(I, 1)}</div></div>
-      <div class="kpi"><div class="l">${isDeficit(I - E) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(I - E) ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(I - E), 1)}</div><div class="h">${I > 0 ? Math.round((Math.abs(I - E) / I) * 100) + (isDeficit(I - E) ? "% meer uitgegeven dan binnengekomen" : "% van de inkomsten") : ""}</div></div>
+      <div class="kpi"><div class="l">${isDeficit(I - E) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(I - E) ? "deficit" : "surplus"}" style="font-size:20px">${eur(balanceShown(I - E), 1)}</div><div class="h">${I > 0 ? Math.round((balanceShown(I - E) / I) * 100) + (isDeficit(I - E) ? "% meer uitgegeven dan binnengekomen" : "% van de inkomsten") : ""}</div></div>
       <div class="kpi"><div class="l">Duurste maand</div><div class="v" style="font-size:20px">${mSorted[0] ? monthLabel(mSorted[0][0]) : "–"}</div>
         <div class="h">${mSorted[0] ? eur(mSorted[0][1], 1) + (mSorted.length > 1 ? ` · zuinigste: ${monthLabel(mSorted[mSorted.length - 1][0])} ${eur(mSorted[mSorted.length - 1][1], 1)}` : "") : ""}</div></div>
     </div>
