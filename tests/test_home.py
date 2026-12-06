@@ -14,7 +14,7 @@ import app  # noqa: E402
 import engine  # noqa: E402
 
 CATS = [{"name": n, "kind": k} for n, k in (
-    ("Overig", "expense"), ("Reizen & vakantie", "expense"), ("Overige inkomsten", "income"))]
+    ("Overig", "expense"), ("Uitgaven op vakantie", "expense"), ("Overige inkomsten", "income"))]
 VACATION = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
 _n = [0]
 
@@ -129,7 +129,7 @@ class VacationTest(unittest.TestCase):
         return categorizer(list(history) + [tx], **kw).categorize(tx)
 
     def test_card_payment_elsewhere_during_vacation_is_travel(self):
-        self.assertEqual(self.category(pin("2026-07-10", "VERWEGSTAD")), ("Reizen & vakantie", "vakantie: Zomer"))
+        self.assertEqual(self.category(pin("2026-07-10", "VERWEGSTAD")), ("Uitgaven op vakantie", "vakantie: Zomer"))
 
     def test_card_payment_outside_vacation_is_not_travel(self):
         self.assertEqual(self.category(pin("2026-08-10", "VERWEGSTAD"))[0], "Overig")
@@ -147,7 +147,7 @@ class VacationTest(unittest.TestCase):
     def test_place_on_never_learn_is_travel(self):
         tx = pin("2026-07-10", "TESTSTAD")
         self.assertEqual(self.category(tx, months(pin, "TESTSTAD", 3), never_learn=["Teststad"])[0],
-                         "Reizen & vakantie")
+                         "Uitgaven op vakantie")
 
     def test_no_place_list_in_the_code(self):
         # zonder geleerde of eigen plaatsen is geen enkele plaats thuis

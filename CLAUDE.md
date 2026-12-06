@@ -153,9 +153,9 @@ Controleer dit één keer per pull request, niet per bewerking.
 - `README.md` alleen bijwerken als de tekst daar niet meer klopt.
 - Bij schemawijzigingen: bestaande databases blijven zonder handwerk
   werken. Een nieuwe tabel komt in `SCHEMA` (`CREATE TABLE IF NOT
-  EXISTS`), een instelling via `setdefault`, een hernoemde categorie in
-  `RENAMES`. Een nieuwe kolom of een wijziging van bestaande gegevens is
-  een nieuwe functie achteraan in `MIGRATIONS` (`app/app.py`), met de
+  EXISTS`), een instelling via `setdefault`. Een nieuwe kolom, een
+  wijziging van bestaande gegevens of een hernoemde categorie is een
+  nieuwe functie achteraan in `MIGRATIONS` (`app/app.py`), met de
   kolom ook in `SCHEMA` en een test in `tests/test_migrations.py`. De app
   maakt vóór het omzetten zelf een back-up en houdt de versie bij in
   `PRAGMA user_version`.
@@ -192,8 +192,10 @@ internet.
 - `app/parsers.py`: CAMT.053 (XML, alle Nederlandse banken) en American
   Express CSV. `detect_and_parse` kiest op basis van bestandsinhoud.
 - `app/mortgage.py`: hypotheekdelen, rentewijzigingen, correcties.
-- `app/rules.py`: standaardcategorieën en herkenningsregels (regex,
-  eerste match wint, van boven naar beneden).
+- `app/rules.py`: de vaste categorieën in hoofdgroepen (`GROUPS`,
+  `CATEGORIES`; niet bewerkbaar in de app, #95) en de herkenningsregels
+  (regex, eerste match wint, van boven naar beneden). De tabel `categories`
+  bevat alleen nog eigen categorieën uit oudere versies.
 - `app/static/`: één `index.html`, één `app.js` (zonder framework, eigen
   SVG-grafieken) en één `style.css`.
 - `Dockerfile` en `docker-compose.yml`: het image `ghcr.io/robtolboom/finapp`

@@ -65,6 +65,9 @@ def _d(s):
 
 # ---------------------------------------------------------------- categorieën
 
+# Hier komen betalingen ter plaatse tijdens een vakantie terecht.
+TRAVEL_CAT = "Uitgaven op vakantie"
+
 class Categorizer:
     def __init__(self, categories, tx_overrides, merchant_rules, own_ibans, own_names, vacations=(),
                  home_places=(), never_learn=(), home_learn=True):
@@ -75,7 +78,7 @@ class Categorizer:
         self.own_names = [n.strip().upper() for n in own_names if n.strip()]
         self.rules = [(re.compile(p, re.I), cat, opt) for p, cat, opt in default_rules.RULES]
         self.vacations = [(v["start"], v["end"], v["name"]) for v in vacations]
-        self.travel_cat = "Reizen & vakantie" if "Reizen & vakantie" in self.kind else None
+        self.travel_cat = TRAVEL_CAT if TRAVEL_CAT in self.kind else None
         # woongebied: zelf toegevoegde plaatsen, aangevuld met wat prepare() leert
         self.own_places = {normalize_place(p) for p in home_places} - {""}
         self.never_learn = {normalize_place(p) for p in never_learn} - {""}
@@ -121,11 +124,11 @@ class Categorizer:
     def is_home(self, city):
         return place_matches(normalize_place(city), self.home_cities)
 
-    # Categorieën die tijdens een vakantie naar 'Reizen & vakantie' gaan
-    # (vaste lasten, abonnementen en overboekingen blijven onaangetast).
-    VACATION_CATS = {"Overig", "Horeca & uit eten", "Boodschappen", "Cultuur & uitjes",
-                     "Openbaar vervoer", "Auto, laden & parkeren",
-                     "Persoonlijke verzorging", "Contant geld", "Sport & wellness"}
+    # Categorieën die tijdens een vakantie naar TRAVEL_CAT gaan (vaste
+    # lasten, abonnementen en overboekingen blijven onaangetast).
+    VACATION_CATS = {"Overig", "Uit eten & drinken", "Bezorging & afhaal", "Boodschappen",
+                     "Cultuur & uitjes", "Openbaar vervoer & taxi", "Laden & tanken", "Parkeren",
+                     "Auto & onderhoud", "Persoonlijke verzorging", "Contant geld", "Sport & wellness"}
     # Webwinkels en online diensten zijn geen uitgaven ter plaatse
     ONLINE = re.compile(r"\.COM\b|\.NL\b|\.IO\b|WWW\.|APPLE\.|AMAZON|PAYPAL", re.I)
 
