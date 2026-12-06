@@ -20,5 +20,5 @@ Closes #
 
 - [ ] Geen bankgegevens, IBAN's of namen in code, voorbeelden of beschrijving.
 - [ ] `README.md` klopt nog, of is bijgewerkt.
-- [ ] Raakt de UI: de geraakte schermen op het canvas *FinApp – Schermen* staan in de beschrijving, het voorstel daar klopt met de code, en na de merge werk ik Productie bij.
+- [ ] Raakt de UI: de geraakte schermen op het canvas *FinApp – Schermen* staan in de beschrijving, het voorstel daar klopt met de code, en na de merge werk ik Ontwikkelversie (main) bij.
 - [ ] Bij een schemawijziging: bestaande databases blijven zonder handwerk werken.

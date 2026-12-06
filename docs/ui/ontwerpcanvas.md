@@ -26,14 +26,22 @@ Overgenomen uit een ander project; zie het
   alleen lezen en zet ze geen voorstellen op het canvas; beschrijf het
   ontwerp dan in het issue.
 - Pagina's:
-  - **Productie**: alle schermen zoals ze op `main` staan, in de volgorde
-    van de tabbladen (Overzicht, Trends, Projecten, Vermogen, Vaste lasten,
-    Transacties, Importeren, Instellingen) en daarna de subtabbladen van
-    Instellingen (Rekeningen, Vakanties, Woongebied, Categorieën, Opslag).
+  - **Ontwikkelversie (main)**: alle schermen zoals ze op `main` staan, in
+    de volgorde van de tabbladen (Overzicht, Trends, Projecten, Vermogen,
+    Vaste lasten, Transacties, Importeren, Instellingen) en daarna de
+    subtabbladen van Instellingen (Rekeningen, Vakanties, Woongebied,
+    Categorieën, Opslag). Dit is dezelfde code als in het image `:dev`
+    ("ontwikkelversie" in de app), niet per se wat er in een release of op
+    een NAS draait: een voorstel moet uitgaan van de nieuwste code. (Tot
+    december 2026 heette deze pagina *Productie*; de interne id van de
+    pagina is nog `productie`.)
     Elk scherm heeft in de titel de versie waarin het voor het laatst
-    veranderde, bijvoorbeeld *Vaste lasten – 0.2.0*; schermen die niet
-    veranderen, houden hun versie. Tot de app een versienummer heeft
-    (#73), staat er geen versie in de titel.
+    veranderde, bijvoorbeeld *Vaste lasten – 1.2.0*; schermen die niet
+    veranderen, houden hun versie. Is een scherm veranderd na de laatste
+    release, dan staat er *– na X.Y.Z* (de laatste release); bij de
+    volgende release krijgt het dat nieuwe versienummer (zie
+    `docs/release.md`). Zo zie je per scherm of het afwijkt van de
+    release.
   - **Voorstellen**: ontwerpen in uitvoering, met het issuenummer in de
     titel, bijvoorbeeld *#23 Overzicht – voorstel*.
   - **Archief**: de opmerkingsdraden van afgeronde of afgewezen voorstellen,
@@ -60,13 +68,14 @@ Overgenomen uit een ander project; zie het
   aan.
 - Kleine punten (een tekst, een knop, een uitlijning) gaan als issue via het
   formulier *Schermpunt* (label `ui`); daarvoor is geen voorstel op het
-  canvas nodig. Productie wordt na de merge wel bijgewerkt (stap 5).
+  canvas nodig. Ontwikkelversie (main) wordt na de merge wel bijgewerkt
+  (stap 5).
 
 ## De ronde
 
-1. **Voorstel**: Claude kopieert het huidige scherm van Productie naar
-   Voorstellen en ontwerpt daar, met het issuenummer in de titel. Een nieuw
-   scherm begint direct op Voorstellen.
+1. **Voorstel**: Claude kopieert het huidige scherm van Ontwikkelversie
+   (main) naar Voorstellen en ontwerpt daar, met het issuenummer in de
+   titel. Een nieuw scherm begint direct op Voorstellen.
 2. **Opmerkingen**: de gebruiker past zelf aan of plaatst een opmerking op
    een onderdeel en stuurt die naar Claude. Claude verwerkt de opmerking op
    het canvas en antwoordt in de draad; de gebruiker sluit de draad.
@@ -80,23 +89,23 @@ Overgenomen uit een ander project; zie het
    aan de code: wijkt de bouw af van het ontwerp (een tekst, een melding),
    dan past Claude het voorstel aan. De PR-beschrijving noemt de geraakte
    schermen op het canvas.
-5. **Na de merge**: wie de PR schreef, werkt Productie direct bij. Het
-   voorstel vervangt het scherm op Productie (zelfde plek, nieuwe versie in
+5. **Na de merge**: wie de PR schreef, werkt Ontwikkelversie (main) direct
+   bij. Het voorstel vervangt het scherm daar (zelfde plek, *– na X.Y.Z* in
    de titel); het oude scherm wordt weggehaald. Alleen de geraakte schermen
    veranderen. De opmerkingsdraden van het voorstel gaan met een korte
    notitie naar Archief. Ook bij een klein schermpunt zonder voorstel wordt
-   het geraakte scherm op Productie bijgewerkt, zodat Productie altijd
+   het geraakte scherm op Ontwikkelversie (main) bijgewerkt, zodat die altijd
    gelijk is aan `main`.
 
 **Uitzondering**: raakt een PR iets wat op alle schermen staat (kop,
-tabbladen, kleuren), dan werkt Claude alle schermen op Productie in één keer
-bij. Dat gebeurt met een hulpscript dat de schermen uit de echte app haalt,
+tabbladen, kleuren), dan werkt Claude alle schermen op Ontwikkelversie
+(main) in één keer bij. Dat gebeurt met een hulpscript dat de schermen uit de echte app haalt,
 met een wegwerpdatabase (`/tmp/finapp-test.db`) en de demogegevens. Het
 script staat buiten de repository; de PR noemt dat.
 
 Het canvas is een kopie van de app en kan dus achterlopen. Twijfel je,
-vergelijk dan de versie in de titel met de versie in de app (zodra die er
-is, #73).
+vergelijk dan de versie in de titel met de versie in de app (*Instellingen
+→ Opslag*).
 
 ## Beginnen in een nieuwe chat
 

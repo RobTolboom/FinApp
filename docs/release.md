@@ -159,6 +159,11 @@ gecommit is, zodat de codehash die van de getagde code is.
    Controleer dat ook die run groen is. Haal daarna de regel
    `FINAPP_IMAGE` op je NAS weer weg; `1` wijst nu naar `X.Y.Z`.
 
+6. **Canvas bijwerken**: op het ontwerpcanvas *FinApp – Schermen*, pagina
+   *Ontwikkelversie (main)*, krijgen de schermen met *– na …* in de titel
+   het nieuwe versienummer, bijvoorbeeld *Instellingen – Opslag – X.Y.Z*,
+   en de notitie bovenaan noemt de release. Zie `docs/ui/ontwerpcanvas.md`.
+
 **De eerste release (`1.0.0`)** heeft geen release-PR: `app/version.py`
 staat al op `1.0.0`. Draai `python3 tools/release.py` op de commit die de
 release wordt, en zet de tag in stap 3 op diezelfde commit.

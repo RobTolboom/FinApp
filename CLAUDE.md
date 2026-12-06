@@ -58,10 +58,10 @@ UI-ontwerp
   Alleen verzonnen gegevens; de link naar het canvas komt niet in de
   repository. In een PR die de UI raakt, houdt Claude het voorstel op het
   canvas gelijk aan de code; direct na de merge werkt wie de PR schreef
-  het scherm op *Productie* bij.
+  het scherm op *Ontwikkelversie (main)* bij.
 - Kleine schermpunten gaan als issue via het formulier *Schermpunt*
-  (label `ui`), zonder voorstel op het canvas; Productie wordt na de merge
-  wel bijgewerkt.
+  (label `ui`), zonder voorstel op het canvas; Ontwikkelversie (main)
+  wordt na de merge wel bijgewerkt.
 - Alleen de eigenaar maakt het canvas aan. Vind je het niet, of meer dan
   één, stop dan en vraag het na; maak nooit zelf een nieuw canvas.
 
