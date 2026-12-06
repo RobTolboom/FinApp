@@ -143,7 +143,89 @@ def _migrate_1(c):
 # Een nieuwe tabel hoort in SCHEMA; een nieuwe kolom of een wijziging van bestaande gegevens is
 # een nieuwe functie hier, met de kolom ook in SCHEMA voor nieuwe databases. Pas een functie
 # die op main staat nooit meer aan: databases die haar al hebben gehad, zien de wijziging niet.
-MIGRATIONS = [_migrate_1]
+# Standaardcategorieën tot en met versie 1 (bevroren, #95), plus de naam die
+# de oude RENAMES nog omzette.
+_V1_DEFAULTS = (
+    "Wonen", "Energie & water", "Telecom & internet", "Verzekeringen", "Zorg & apotheek",
+    "Leningen & studieschuld", "Belastingen & overheid", "Software & abonnementen", "Streaming & media",
+    "Boodschappen", "Horeca & uit eten", "Auto, laden & parkeren", "Openbaar vervoer", "Reizen & vakantie",
+    "Winkelen", "Huis & tuin", "Persoonlijke verzorging", "Sport & wellness", "Huisdieren",
+    "Cadeaus & attenties", "Beroep & lidmaatschappen", "Cultuur & uitjes", "Hobby & spellen",
+    "Loterijen & goede doelen", "Bank- & kaartkosten", "Creditcard ICS (ongespecificeerd)",
+    "Creditcard Amex (ongespecificeerd)", "Contant geld", "Betalingen aan personen", "Overig", "Salaris",
+    "Schenkingen & giften", "Terugbetalingen (Tikkie e.d.)", "Overige inkomsten", "Interne overboeking",
+    "Creditcard aflossing", "Vermogen & beleggen", "Aflossing hypotheek", "Kinderen & school",
+)
+# Standaardcategorieën van versie 2 met hun soort (bevroren).
+_V2_KINDS = dict(
+    [(n, "expense") for n in (
+        "Huur & hypotheek", "VvE & servicekosten", "Energie", "Water", "Telecom & internet",
+        "Gemeentelijke belastingen", "Huis & tuin", "Laden & tanken", "Parkeren", "Auto & onderhoud",
+        "Openbaar vervoer & taxi", "Boodschappen", "Persoonlijke verzorging", "Huisdieren", "Zorgverzekering",
+        "Zorgkosten", "Tandarts", "Brillen & lenzen", "Software & apps", "Streaming", "Kranten & tijdschriften",
+        "Boeken & luisterboeken", "Uit eten & drinken", "Bezorging & afhaal", "Cultuur & uitjes",
+        "Sport & wellness", "Hobby & spellen", "Reizen", "Overnachtingen", "Uitgaven op vakantie",
+        "Verzekeringen", "Leningen & studieschuld", "Belastingen & overheid", "Bank- & kaartkosten", "Winkelen",
+        "Cadeaus & attenties", "Goede doelen", "Loterijen", "Beroep & lidmaatschappen", "Overig",
+        "Betalingen aan personen", "Contant geld", "Creditcard (ongespecificeerd)")]
+    + [(n, "income") for n in (
+        "Salaris", "Belastingdienst & toeslagen", "Rente & dividend", "Terugbetalingen (Tikkie e.d.)",
+        "Schenkingen & giften", "Overige inkomsten")]
+    + [(n, "transfer") for n in (
+        "Interne overboeking", "Creditcard aflossing", "Sparen & beleggen", "Aflossing hypotheek")])
+# Oude naam -> nieuwe naam voor handmatige keuzes en tegenpartij-regels (bevroren).
+_V2_RENAMES = (
+    ("Wonen", "Huur & hypotheek"), ("Energie & water", "Energie"), ("Auto, laden & parkeren", "Auto & onderhoud"),
+    ("Openbaar vervoer", "Openbaar vervoer & taxi"), ("Zorg & apotheek", "Zorgkosten"),
+    ("Software & abonnementen", "Software & apps"), ("Streaming & media", "Streaming"),
+    ("Horeca & uit eten", "Uit eten & drinken"), ("Reizen & vakantie", "Uitgaven op vakantie"),
+    ("Loterijen & goede doelen", "Goede doelen"), ("Vermogen & beleggen", "Sparen & beleggen"),
+    ("Creditcard ICS (ongespecificeerd)", "Creditcard (ongespecificeerd)"),
+    ("Creditcard Amex (ongespecificeerd)", "Creditcard (ongespecificeerd)"),
+    ("Kinderen & school", "Cadeaus & attenties"),
+)
+
+
+def _migrate_2(c):
+    """Vaste categorieën in hoofdgroepen (#95): de standaardcategorieën komen
+    voortaan uit de code. Eigen categorieën blijven; heet er een als een nieuwe
+    standaardcategorie met een andere soort, dan krijgt hij een vrije naam,
+    zodat geen boeking anders gaat meetellen. Daarna gaan handmatige keuzes en
+    tegenpartij-regels naar de nieuwe namen en verdwijnen de oude
+    standaardrijen uit de tabel."""
+    old = set(_V1_DEFAULTS)
+    taken = old | set(_V2_KINDS)
+    taken |= {r[0] for r in c.execute("SELECT name FROM categories")}
+    taken |= {r[0] for r in c.execute("SELECT category FROM tx_overrides WHERE category IS NOT NULL")}
+    taken |= {r[0] for r in c.execute("SELECT category FROM merchant_rules WHERE category IS NOT NULL")}
+    renamed = []
+    own = c.execute("SELECT name, kind FROM categories ORDER BY name").fetchall()
+    for name, kind in own:
+        if name in old or name not in _V2_KINDS:
+            continue
+        if kind == _V2_KINDS[name]:
+            c.execute("DELETE FROM categories WHERE name=?", (name,))
+            continue
+        new, n = "%s (eigen)" % name, 1
+        while new in taken:
+            n += 1
+            new = "%s (eigen %d)" % (name, n)
+        taken.add(new)
+        c.execute("UPDATE categories SET name=? WHERE name=?", (new, name))
+        c.execute("UPDATE tx_overrides SET category=? WHERE category=?", (new, name))
+        c.execute("UPDATE merchant_rules SET category=? WHERE category=?", (new, name))
+        renamed.append([name, new])
+    for a, b in _V2_RENAMES:
+        c.execute("UPDATE tx_overrides SET category=? WHERE category=?", (b, a))
+        c.execute("UPDATE merchant_rules SET category=? WHERE category=?", (b, a))
+    c.executemany("DELETE FROM categories WHERE name=?", [(n,) for n in sorted(old)])
+    if renamed:
+        c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("renamed_categories", json.dumps(renamed)))
+
+
+MIGRATIONS = [_migrate_1, _migrate_2]
+
+MORTGAGE_CAT = "Huur & hypotheek"   # waar de hypotheektermijn onder valt (#95)
 
 HOME_NAME_MAX = 40      # tekens in een plaatsnaam van het woongebied
 HOME_LIST_MAX = 200     # plaatsen per lijst
@@ -212,9 +294,6 @@ def _cents(v):
     return -cents if sign == "-" else cents
 
 
-EXTRA_COLORS = ["#6c8ebf", "#b85450", "#82b366", "#d6b656", "#9673a6", "#56a3a6", "#c98a4b"]
-
-
 def _in_container():
     """True als FinApp in een container draait: Docker maakt /.dockerenv aan,
     Podman /run/.containerenv."""
@@ -229,16 +308,6 @@ class Store:
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
         self.backup_path = None
         self._migrate()
-        with self.conn() as c:
-            for old, new in getattr(default_rules, "RENAMES", {}).items():
-                if c.execute("SELECT 1 FROM categories WHERE name=?", (old,)).fetchone():
-                    c.execute("DELETE FROM categories WHERE name=?", (old,))
-                    c.execute("UPDATE tx_overrides SET category=? WHERE category=?", (new, old))
-                    c.execute("UPDATE merchant_rules SET category=? WHERE category=?", (new, old))
-            have = {r[0] for r in c.execute("SELECT name FROM categories")}
-            for i, (name, kind, color) in enumerate(default_rules.CATEGORIES):
-                if name not in have:
-                    c.execute("INSERT INTO categories VALUES (?,?,?,?)", (name, kind, color, i))
 
     def conn(self):
         c = sqlite3.connect(str(self.path))
@@ -384,6 +453,26 @@ class Store:
         return target
 
     # ------------------------------------------------------------ lezen
+    def catalog(self, c=None):
+        """Alle categorieën: de standaardcategorieën uit de code, aangevuld met
+        eigen categorieën uit de tabel (uit oudere versies). Bij een gelijke
+        naam wint de code; rijen met een ongeldige soort worden overgeslagen."""
+        if c is None:
+            with self.conn() as c:
+                return self.catalog(c)
+        cats = default_rules.catalog()
+        names = {x["name"] for x in cats}
+        colors = {x["name"]: x["color"] for x in default_rules.sections()}
+        rows = c.execute("SELECT name, kind FROM categories ORDER BY sort, name").fetchall()
+        for i, (name, kind) in enumerate(rows):
+            if not name or name in names or kind not in default_rules.OWN_SECTION:
+                continue
+            section = default_rules.OWN_SECTION[kind]
+            names.add(name)
+            cats.append({"name": name, "kind": kind, "color": default_rules.tint(colors[section], 0.2),
+                         "sort": 1000 + i, "section": section, "own": True})
+        return cats
+
     def settings(self):
         with self.conn() as c:
             s = {r["k"]: json.loads(r["v"]) for r in c.execute("SELECT k, v FROM settings")}
@@ -395,11 +484,12 @@ class Store:
         s.setdefault("home_learn", True)
         s.setdefault("home_places", [])
         s.setdefault("never_learn", [])
+        s.setdefault("renamed_categories", [])
         return s
 
     def data(self):
         with self.conn() as c:
-            cats = [dict(r) for r in c.execute("SELECT * FROM categories ORDER BY sort, name")]
+            cats = self.catalog(c)
             txs = [dict(r) for r in c.execute("SELECT * FROM transactions ORDER BY date DESC, uid")]
             tx_ov = {r["uid"]: r["category"] for r in c.execute("SELECT * FROM tx_overrides")}
             m_rules = {r["key"]: r["category"] for r in c.execute("SELECT * FROM merchant_rules")}
@@ -441,7 +531,7 @@ class Store:
         # geïmporteerd, tellen als ongespecificeerde uitgave (anders ontbreken
         # die creditcarduitgaven helemaal). Een aflossing betaalt het overzicht
         # van de maand ervoor, vandaar 31 dagen speling.
-        unspec = "Creditcard Amex (ongespecificeerd)"
+        unspec = "Creditcard (ongespecificeerd)"
         if unspec in kind_of:
             amex_dates = [t["date"] for t in txs if t["source"] == "amex"]
             cutoff = None
@@ -483,7 +573,7 @@ class Store:
                 s["from"] = min(s["from"], t["date"])
                 s["to"] = max(s["to"], t["date"])
         return {
-            "categories": cats, "settings": st, "transactions": txs,
+            "categories": cats, "sections": default_rules.sections(), "settings": st, "transactions": txs,
             "recurring": recurring, "excluded_recurring": excluded,
             "imports": imports, "sources": sources, "end_date": end_date,
             "accounts": [accounts[k] for k in sorted(accounts)],
@@ -536,7 +626,7 @@ class Store:
 
     def _split_mortgage(self, txs, mort, pattern, cat_of):
         """Splitst de hypotheektermijn op de bankrekening in rente (blijft een
-        uitgave onder Wonen) en aflossing (vermogensopbouw, telt niet mee).
+        uitgave onder Huur & hypotheek) en aflossing (vermogensopbouw, telt niet mee).
         Bij meerdere afschrijvingen in een maand krijgt elke afschrijving de
         aflossing van haar eigen leningdelen (zie mortgage.split_repayments)."""
         try:
@@ -545,7 +635,7 @@ class Store:
             rx = re.compile("HYPOTHE", re.I)
         by_month = {}
         for t in sorted(txs, key=lambda t: (t["date"], t["uid"])):
-            if (t["source"] == "bank" and t["amount"] < 0 and t["category"] == "Wonen"
+            if (t["source"] == "bank" and t["amount"] < 0 and t["category"] == MORTGAGE_CAT
                     and rx.search("%s %s" % (t["counterparty"], t["description"]))):
                 by_month.setdefault(t["date"][:7], []).append(t)
         reps = mortgage.split_repayments({m: [-t["amount"] for t in ts] for m, ts in by_month.items()},
@@ -793,20 +883,28 @@ class Store:
         return {"deleted": n}
 
     def categorize(self, uid, category, scope):
+        """Legt een categorie vast voor één transactie of voor alle transacties
+        van de tegenpartij. Leeg ("", null of niet meegestuurd) wist de keuze;
+        alleen namen uit de catalogus zijn toegestaan."""
+        if category == "":
+            category = None
         with self.lock, self.conn() as c:
+            if category is not None and (not isinstance(category, str)
+                                         or category not in {x["name"] for x in self.catalog(c)}):
+                raise ValueError("Onbekende categorie")
             if scope == "merchant":
                 row = c.execute("SELECT merchant_key FROM transactions WHERE uid=?", (uid,)).fetchone()
                 if not row:
                     raise ValueError("Transactie niet gevonden")
                 key = row["merchant_key"]
-                if category:
+                if category is not None:
                     c.execute("INSERT OR REPLACE INTO merchant_rules VALUES (?,?)", (key, category))
                 else:
                     c.execute("DELETE FROM merchant_rules WHERE key=?", (key,))
                 # losse uitzondering op deze transactie vervalt
                 c.execute("DELETE FROM tx_overrides WHERE uid=?", (uid,))
             else:
-                if category:
+                if category is not None:
                     c.execute("INSERT OR REPLACE INTO tx_overrides VALUES (?,?)", (uid, category))
                 else:
                     c.execute("DELETE FROM tx_overrides WHERE uid=?", (uid,))
@@ -904,16 +1002,6 @@ class Store:
             if closed:
                 cur.append(key)
             c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("closed_accounts", json.dumps(cur)))
-        return {"ok": True}
-
-    def add_category(self, name, kind):
-        name = (name or "").strip()
-        if not name or kind not in ("expense", "income", "transfer"):
-            raise ValueError("Geef een naam en een geldige soort op")
-        with self.lock, self.conn() as c:
-            n = c.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
-            c.execute("INSERT OR IGNORE INTO categories VALUES (?,?,?,?)",
-                      (name, kind, EXTRA_COLORS[n % len(EXTRA_COLORS)], 100 + n))
         return {"ok": True}
 
 
@@ -1077,8 +1165,6 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 if path == "/api/account":
                     return self._send(200, store.set_account_closed(body["source"], body.get("account"),
                                                                     bool(body.get("closed"))))
-                if path == "/api/categories":
-                    return self._send(200, store.add_category(body.get("name"), body.get("kind")))
                 if path == "/api/exclude":
                     return self._send(200, store.set_exclude(body["uid"], bool(body.get("exclude"))))
                 if path == "/api/vacations":
@@ -1150,6 +1236,10 @@ def main():
     if store.migrated_from is not None:
         print("Database omgezet van versie %d naar %d." % (store.migrated_from, len(MIGRATIONS)))
         print("Back-up van voor het omzetten: %s" % store.backup_path)
+        if store.migrated_from < 2:
+            for old, new in store.settings()["renamed_categories"]:
+                print("Eigen categorie '%s' heet nu '%s': de standaardcategorie met die naam is van een "
+                      "andere soort." % (old, new))
     port = int(os.environ.get("FINAPP_PORT") or a.port)
     for attempt in range(1 if lan else 10):
         try:

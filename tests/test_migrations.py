@@ -152,7 +152,7 @@ class MigrationTest(unittest.TestCase):
 
         with mock.patch.object(app, "MIGRATIONS", app.MIGRATIONS + [second]):
             store = app.Store(self.db)
-        self.assertEqual(version(self.db), 2)
+        self.assertEqual(version(self.db), len(app.MIGRATIONS) + 1)
         self.assertEqual(len(self.backups()), 1)
         self.assertEqual(store.migrated_from, 0)
         self.assertEqual(rows(self.db, "SELECT description FROM transactions WHERE uid='u2'"), [("omgezet",)])
@@ -229,3 +229,122 @@ class MigrationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- omzetting 2 (#95)
+
+class CategoryMigrationTest(unittest.TestCase):
+    """Omzetting 2: vaste categorieën in hoofdgroepen. Alle namen en keuzes zijn verzonnen."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.db = os.path.join(self.dir.name, "finapp.db")
+
+    def v1_db(self, own=(), tx=(), merchant=()):
+        """Een database van versie 1 zoals de app hem achterliet: de 38 oude
+        standaardrijen (plus een oude 'Kinderen & school'), eigen categorieën
+        en keuzes."""
+        c = sqlite3.connect(self.db)
+        c.executescript(app.SCHEMA)
+        for i, name in enumerate(app._V1_DEFAULTS):
+            kind = "income" if name in ("Salaris", "Schenkingen & giften", "Terugbetalingen (Tikkie e.d.)",
+                                        "Overige inkomsten") else \
+                "transfer" if name in ("Interne overboeking", "Creditcard aflossing", "Vermogen & beleggen",
+                                       "Aflossing hypotheek") else "expense"
+            c.execute("INSERT INTO categories VALUES (?,?,?,?)", (name, kind, "#999999", i))
+        for i, (name, kind) in enumerate(own):
+            c.execute("INSERT INTO categories VALUES (?,?,?,?)", (name, kind, "#6c8ebf", 100 + i))
+        c.executemany("INSERT INTO tx_overrides VALUES (?,?)", tx)
+        c.executemany("INSERT INTO merchant_rules VALUES (?,?)", merchant)
+        c.execute("PRAGMA user_version = 1")
+        c.commit()
+        c.close()
+
+    def table(self, name):
+        cols = "name, kind" if name == "categories" else "*"
+        return dict(rows(self.db, "SELECT %s FROM %s" % (cols, name)))
+
+    def test_choices_get_the_new_names(self):
+        self.v1_db(tx=[("u1", "Wonen"), ("u2", "Boodschappen"), ("u3", "Creditcard ICS (ongespecificeerd)"),
+                       ("u4", "Creditcard Amex (ongespecificeerd)"), ("u5", "Kinderen & school"),
+                       ("u6", "Reizen & vakantie")],
+                   merchant=[("K1", "Horeca & uit eten"), ("K2", "Vermogen & beleggen"), ("K3", "Salaris")])
+        store = app.Store(self.db)
+        self.assertEqual(version(self.db), len(app.MIGRATIONS))
+        self.assertEqual(store.migrated_from, 1)
+        self.assertEqual(len(glob.glob(os.path.join(self.dir.name, "finapp.backup-*.db"))), 1)
+        self.assertEqual(self.table("tx_overrides"), {
+            "u1": "Huur & hypotheek", "u2": "Boodschappen", "u3": "Creditcard (ongespecificeerd)",
+            "u4": "Creditcard (ongespecificeerd)", "u5": "Cadeaus & attenties", "u6": "Uitgaven op vakantie"})
+        self.assertEqual(self.table("merchant_rules"), {
+            "K1": "Uit eten & drinken", "K2": "Sparen & beleggen", "K3": "Salaris"})
+        self.assertEqual(rows(self.db, "SELECT COUNT(*) FROM categories"), [(0,)])
+        self.assertEqual(store.settings()["renamed_categories"], [])
+
+    def test_own_categories_and_collisions(self):
+        self.v1_db(own=[("Oppas", "expense"), ("Creditcard ICS", "expense"), ("Parkeren", "expense"),
+                        ("Rente & dividend", "transfer"), ("Water", "transfer"), ("Water (eigen)", "expense")],
+                   tx=[("u1", "Oppas"), ("u2", "Creditcard ICS"), ("u3", "Parkeren"), ("u4", "Rente & dividend"),
+                       ("u5", "Water"), ("u6", "Water (eigen)")],
+                   merchant=[("K1", "Rente & dividend"), ("K2", "Water")])
+        store = app.Store(self.db)
+        self.assertEqual(self.table("categories"), {
+            "Oppas": "expense", "Creditcard ICS": "expense", "Rente & dividend (eigen)": "transfer",
+            "Water (eigen 2)": "transfer", "Water (eigen)": "expense"})
+        self.assertEqual(self.table("tx_overrides"), {
+            "u1": "Oppas", "u2": "Creditcard ICS", "u3": "Parkeren", "u4": "Rente & dividend (eigen)",
+            "u5": "Water (eigen 2)", "u6": "Water (eigen)"})
+        self.assertEqual(self.table("merchant_rules"), {"K1": "Rente & dividend (eigen)", "K2": "Water (eigen 2)"})
+        self.assertEqual(store.settings()["renamed_categories"],
+                         [["Rente & dividend", "Rente & dividend (eigen)"], ["Water", "Water (eigen 2)"]])
+        kinds = {c["name"]: c["kind"] for c in store.catalog()}
+        self.assertEqual(kinds["Rente & dividend (eigen)"], "transfer")
+        self.assertEqual(kinds["Rente & dividend"], "income")
+        self.assertEqual(kinds["Parkeren"], "expense")
+
+    def test_choice_without_category_stays(self):
+        add = [("t1", "-500", "Reizen"), ("t2", "-500", "Bestaat niet")]
+        self.v1_db(tx=[("t1", "Reizen"), ("t2", "Bestaat niet")])
+        c = sqlite3.connect(self.db)
+        for uid, amount, _ in add:
+            c.execute("INSERT INTO transactions (uid, source, date, amount, counterparty, description, tx_type, "
+                      "merchant_key) VALUES (?,'bank','2026-03-01',?,'Zaak Voorbeeld','omschrijving','overboeking',"
+                      "'ZAAK VOORBEELD')", (uid, int(amount)))
+        c.commit()
+        c.close()
+        store = app.Store(self.db)
+        self.assertEqual(self.table("tx_overrides"), {"t1": "Reizen", "t2": "Bestaat niet"})
+        txs = {t["uid"]: t for t in store.data()["transactions"]}
+        self.assertEqual((txs["t1"]["category"], txs["t1"]["reason"]), ("Reizen", "handmatig"))
+        self.assertEqual((txs["t2"]["category"], txs["t2"]["reason"]), ("Overig", "onbekende categorie"))
+
+    def test_second_start_changes_nothing(self):
+        self.v1_db(own=[("Water", "transfer")], tx=[("u1", "Water")])
+        app.Store(self.db)
+        before = (self.table("categories"), self.table("tx_overrides"))
+        store = app.Store(self.db)
+        self.assertIsNone(store.migrated_from)
+        self.assertEqual((self.table("categories"), self.table("tx_overrides")), before)
+        self.assertEqual(len(glob.glob(os.path.join(self.dir.name, "finapp.backup-*.db"))), 1)
+
+    def test_from_version_0_in_one_go(self):
+        c = sqlite3.connect(self.db)
+        c.executescript(OLD_TRANSACTIONS)
+        c.execute("CREATE TABLE categories (name TEXT PRIMARY KEY, kind TEXT, color TEXT, sort INTEGER)")
+        c.execute("INSERT INTO categories VALUES ('Wonen','expense','#999999',0)")
+        c.execute("CREATE TABLE tx_overrides (uid TEXT PRIMARY KEY, category TEXT)")
+        c.execute("INSERT INTO tx_overrides VALUES ('u1','Wonen')")
+        c.commit()
+        c.close()
+        store = app.Store(self.db)
+        self.assertEqual(store.migrated_from, 0)
+        self.assertEqual(version(self.db), len(app.MIGRATIONS))
+        self.assertEqual(len(glob.glob(os.path.join(self.dir.name, "finapp.backup-*.db"))), 1)
+        self.assertEqual(self.table("tx_overrides"), {"u1": "Huur & hypotheek"})
+        self.assertEqual(self.table("categories"), {})
+
+    def test_new_database_has_full_catalog(self):
+        store = app.Store(self.db)
+        self.assertEqual(rows(self.db, "SELECT COUNT(*) FROM categories"), [(0,)])
+        self.assertEqual(len(store.catalog()), 53)

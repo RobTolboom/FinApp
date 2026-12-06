@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import engine  # noqa: E402
 
-KIND = {"Wonen": "expense"}
+KIND = {"Huur & hypotheek": "expense"}
 
 
 def monthly(amount, months, name="Verhuurder Voorbeeld", step=1, start=(2025, 1)):
@@ -35,7 +35,7 @@ def every(days, amount, count, name="Verhuurder Voorbeeld"):
 
 
 def recurring(txs):
-    cat_of = {t["uid"]: "Wonen" for t in txs}
+    cat_of = {t["uid"]: "Huur & hypotheek" for t in txs}
     results, _ = engine.find_recurring(txs, cat_of, KIND, {}, max(t["date"] for t in txs))
     return results
 
