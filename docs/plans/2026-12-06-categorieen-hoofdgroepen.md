@@ -61,10 +61,13 @@ Geen hoofdgroep heeft dezelfde naam als een standaardcategorie (test).
 ## Pull request 1: indeling, omzetting en regels
 
 Branch `feat/categorieen-indeling`, gemaakt vanaf
-`feat/categorieen-hoofdgroepen` (dus met dit plan erin), met "Zie #95" in
-de beschrijving, zodat de merge het issue niet sluit. Na de merge haalt
-`feat/categorieen-hoofdgroepen` `main` binnen met een gewone merge; dat
-vraagt geen force-push.
+`feat/categorieen-hoofdgroepen` (dus met dit plan erin) met `git switch -c`,
+niet gekoppeld aan #95. De beschrijving zegt alleen "Zie #95", zonder
+`closes`, `fixes` of `resolves`, ook niet in de tekst van de squash-commit,
+zodat de merge het issue niet sluit. Het plan gaat ongewijzigd mee. Na de
+merge haalt `feat/categorieen-hoofdgroepen` `main` binnen met een gewone
+merge; omdat beide het plan met dezelfde inhoud hebben, gaat dat zonder
+conflict en zonder force-push. Pull request 2 zegt "Closes #95".
 
 Wat de gebruiker merkt: de nieuwe namen in de bestaande schermen en in de
 keuzelijsten (gegroepeerd met `optgroup`), en "Categorie toevoegen" is weg.
@@ -100,8 +103,12 @@ request 2.
   `section` (de naam van de hoofdgroep), en apart `sections` (naam, soort,
   kleur, volgorde). Het veld heet bewust niet `group`: `t.group` is al de
   sleutel van een vaste last (`app/app.py:465`, `app/static/app.js:218`).
-- `POST /api/categorize` accepteert alleen namen uit de catalogus
-  (standaard plus eigen); een lege naam blijft "wissen".
+- Lezen en controleren gebruiken één functie voor de catalogus.
+  `Store.categorize` controleert vóór elke wijziging, voor beide scopes
+  (transactie en tegenpartij): een naam uit de catalogus wordt opgeslagen;
+  `""`, een ontbrekende waarde of `null` blijft "wissen"; elke andere
+  waarde (een onbekende naam, `false`, een getal) geeft een foutmelding
+  (400) en verandert niets, ook geen bestaande keuze per transactie.
 - `POST /api/categories`, `Store.add_category`, de `data-addcat`-handler en
   `EXTRA_COLORS` verdwijnen.
 
@@ -123,13 +130,33 @@ veranderen.
      (eigen)", zo nodig "Water (eigen 2)"), houdt haar soort, en
      `tx_overrides` en `merchant_rules` verhuizen mee. Zonder deze stap zou
      de soort uit de code winnen en zouden dezelfde boekingen ineens anders
-     meetellen.
+     meetellen. "Vrij" betekent: niet in de oude of de nieuwe
+     standaardlijst, niet in `categories` en niet als naam in
+     `tx_overrides` of `merchant_rules`.
+
+   Samenvoegen bij dezelfde soort laat de totalen per soort gelijk.
 2. **Hernoemen** in `tx_overrides` en `merchant_rules` volgens de tabel
    hieronder, inclusief de oude `RENAMES`-regel.
 3. **Opruimen**: de 38 oude standaardcategorieën en *Kinderen & school*
    verdwijnen uit `categories`. Wat overblijft zijn de eigen categorieën.
-4. De omzetting onthoudt welke eigen categorieën hernoemd zijn
-   (instelling via `setdefault`); de app meldt dat één keer bij de start.
+4. De omzetting schrijft in dezelfde transactie welke eigen categorieën
+   hernoemd zijn naar de tabel `settings` (sleutel
+   `renamed_categories`, een lijst van oud en nieuw). Bij de start waarop
+   de omzetting draaide, staat dat in de uitvoer van de app; daarna
+   blijft het zichtbaar bij Instellingen › Categorieën, onder Eigen
+   categorieën ("hernoemd bij de overstap").
+
+**Verwijzingen zonder categorie.** Omdat `/api/categorize` tot nu toe elke
+naam accepteerde, kunnen keuzes bestaan die naar een naam zonder
+catalogusrij wijzen; die tonen nu als *Overig* of *Overige inkomsten* met
+de reden "onbekende categorie". De omzetting laat ze staan (weggooien is
+erger). Heet zo'n verwijzing toevallig als een nieuwe standaardcategorie,
+dan wordt hij daarna geldig. Dat is bewust en getest.
+
+**Bekend randgeval.** Een oude standaardrij waarvan de soort met de hand in
+de database is veranderd, verdwijnt in stap 3; daarna geldt de soort uit de
+code. De app kon dat zelf nooit doen (`add_category` gebruikt `INSERT OR
+IGNORE`), dus dit wordt niet apart afgevangen.
 
 | Oud | Nieuw |
 |---|---|
@@ -205,10 +232,13 @@ energieregel) is een aparte, bewuste wijziging in de pull request.
   nieuwe namen.
 - `tools/telling.py`: de docstring noemt de nieuwe naam (de vakantietelling
   zelf kijkt naar de reden). Bij `--vergelijk` met een telling van vóór de
-  indeling worden oude en nieuwe categorieën opgeteld naar een
+  indeling worden oude en nieuwe standaardcategorieën opgeteld naar een
   gemeenschappelijke sleutel (bevroren tabel, zie Tests), zodat je op je
-  eigen database ziet dat er alleen verdeeld is. De telling "voor" draait op
-  de back-up of met de vorige versie van de code.
+  eigen database ziet dat er alleen verdeeld is. Eigen categorieën worden
+  daarbij samen geteld ("eigen categorieën"), omdat hun nummering na een
+  samenvoeging kan verschuiven; een samengevoegde eigen categorie telt dan
+  mee in de standaardcategorie. De telling "voor" draait op de back-up of
+  met de vorige versie van de code.
 
 ### Keuzelijsten (deel van pull request 1)
 
@@ -216,8 +246,15 @@ energieregel) is een aparte, bewuste wijziging in de pull request.
   gegroepeerd met `optgroup` per hoofdgroep. Een hoofdgroep zelf is bij een
   transactie niet te kiezen.
 - In het filter bij Transacties en de keuzelijst bij Trends kun je ook een
-  hele hoofdgroep kiezen. Een groep heeft een eigen waarde (`g:Wonen`), zodat
-  hij niet verward wordt met een eigen categorie die toevallig zo heet.
+  hele hoofdgroep kiezen. Alle opties krijgen een voorvoegsel, `g:` voor
+  een groep en `c:` voor een categorie, dat op één plek wordt ontleed;
+  zo botst ook een eigen categorie die letterlijk "g:Wonen" heet niet.
+  Bewaren van de keuze, optellen, kleur en de knop *Transacties bekijken*
+  gebruiken dezelfde ontleding. Bij categoriseren gaat de echte naam naar
+  de server, zonder voorvoegsel.
+- Trends toont, net als nu, alleen uitgaven: de keuzelijst bevat de
+  uitgavengroepen en hun categorieën. De standaardkeuze is de grootste
+  uitgavencategorie behalve *Huur & hypotheek*.
 - Instellingen › Categorieën: de indeling alleen-lezen, met kleur en soort,
   eigen categorieën apart, en de zin dat je een ontbrekende categorie via
   een issue aanvraagt.
@@ -249,9 +286,16 @@ issue), volgens het voorstel B2 op het canvas.
   SVG-`title` met per maand de bedragen per hoofdgroep, de inkomsten en het
   overschot; een eigen tooltip volgt in #96.
 - **Negatieve en lege waarden**: terugbetalingen kunnen een groep of
-  categorie in een maand netto negatief maken. In de staaf en bij de
-  percentages tellen alleen positieve delen; de lijst en de tooltip tonen
-  het netto bedrag. Een maand zonder uitgaven toont een lege staaf.
+  categorie in een maand netto negatief maken.
+  - De staaf stapelt per maand het **netto bedrag per groep**; is dat
+    negatief, dan telt de groep die maand als 0. Voorbeeld: in één groep
+    +€ 100 en −€ 80 geeft een segment van € 20, gelijk aan de lijst.
+  - Het aandeel binnen een groep rekent met het netto bedrag per categorie
+    over de periode; categorieën met een netto negatief bedrag tellen als
+    0 en krijgen geen balkje. De lijst toont wel het netto bedrag.
+  - Een maand zonder uitgaven toont een lege staaf; een periode zonder
+    uitgaven en inkomsten toont "Geen gegevens in deze periode" in plaats
+    van een grafiek.
 - **Vaste lasten**: de verdeling vast/variabel verdwijnt uit de
   maandgrafiek en de lijst; de KPI *Vaste lasten per maand* blijft, zonder
   accentgroen (dat hoorde bij de groene staafdelen). Bij Trends blijven
@@ -323,9 +367,15 @@ binnenhalen):
       `vaste-lasten.webp`) vervangen.
 - [ ] Ontwikkelversie (main) op het canvas bijwerken na de merge.
 
-Na pull request 1 in #50 melden dat de standaardcategorieën vast in de
-code staan (53 in plaats van de eerder genoemde 54) en dat een eventuele
-tabel `rules` alleen naar namen uit de catalogus mag verwijzen.
+Na pull request 1 in #50 melden:
+
+- de standaardcategorieën staan vast in `app/rules.py` (53, niet de eerder
+  genoemde 54); het in #50 voorgestelde `app/default_categories.json` is
+  daarmee niet meer nodig, en `rules.py` blijft de enige bron voor
+  categorieën en hoofdgroepen;
+- een eventuele tabel `rules` mag alleen naar namen uit de catalogus
+  verwijzen (standaard plus eigen), en een latere hernoeming gaat via
+  `MIGRATIONS`, inclusief die tabel.
 
 ## Tests
 
@@ -339,11 +389,16 @@ Pull request 1:
     keuzes: oude namen in beide tabellen worden nieuw; namen die blijven,
     veranderen niet; eigen categorieën blijven; een eigen *Creditcard ICS*
     blijft ongemoeid; naamsbotsing met dezelfde soort (samenvoegen) en met
-    een andere soort (hernoemd, verwijzingen mee, melding); een back-up.
+    een andere soort (hernoemd, verwijzingen mee, `renamed_categories`
+    opgeslagen); een bezette vrije naam ("Water (eigen)" bestaat al als
+    eigen categorie of als verwijzing → "Water (eigen 2)"); een
+    verwijzing zonder catalogusrij blijft staan en wordt geldig als hij
+    als een nieuwe standaardcategorie heet; een back-up.
   - Versie 0 naar 2 in één keer met één back-up; een lege database; een
-    tweede start verandert niets meer.
+    tweede start verandert niets meer en meldt niets opnieuw.
   - Na de omzetting: `Store.data()` geeft één catalogus zonder dubbele
-    namen en zonder "onbekende categorie".
+    namen, en alleen verwijzingen die al vóór de omzetting geen categorie
+    hadden, geven nog "onbekende categorie".
 - Nieuw `tests/test_categories.py`:
   - elke categorie hoort bij een bestaande hoofdgroep, elke naam komt één
     keer voor, en geen hoofdgroep heet als een categorie;
@@ -354,19 +409,30 @@ Pull request 1:
     aflossing, Aflossing hypotheek, Creditcard (ongespecificeerd), Huur &
     hypotheek, Uitgaven op vakantie, Salaris, Terugbetalingen (Tikkie e.d.),
     Schenkingen & giften) en alles in `VACATION_CATS` bestaat;
-  - **structurele toets op het splitsen**: tegen een bevroren kopie van de
-    oude `RULES` en een bevroren tabel nieuw → gemeenschappelijke sleutel
-    is elk oud patroon op het hoogste niveau (`|`) precies verdeeld over
-    aaneengesloten nieuwe regels met dezelfde `source` en `sign`, die
-    terugtellen naar dezelfde oude categorie. Bewuste afwijkingen
-    (verhuizen, TERUGGAAF, eventueel INCHARGE) staan expliciet in de test;
+  - **structurele toets op het splitsen**, tegen een bevroren kopie van de
+    oude `RULES`:
+    - een kleine hulpfunctie splitst een patroon op `|` op het hoogste
+      niveau: niet binnen haakjes (ook lookarounds) of tekenklassen, en
+      niet na een backslash. Nodig voor onder meer `app/rules.py:99` en
+      `:137`, die binnen haakjes alternatieven hebben;
+    - per oude regel en per alternatief legt een bevroren tabel vast in
+      welke nieuwe categorie het moet landen. De toets controleert dat de
+      alternatieven van elke oude regel, met hun aantal, precies terugkomen
+      in aaneengesloten nieuwe regels op de plek van de oude, met dezelfde
+      `source` en `sign`, en elk met de verwachte nieuwe categorie. Zo valt
+      ook een verwisseling tussen bijvoorbeeld *Energie* en *Water* op;
+    - bewuste afwijkingen staan expliciet in die tabel: verhuizen naar
+      *Huis & tuin*, TERUGGAAF blijft *Overige inkomsten*, en INCHARGE als
+      verplaatsing naar vóór de energieregel;
   - voorbeeldteksten waar de volgorde ertoe doet (zorgverzekeraar tegen
     VERZEKER, gemeente tegen Belastingdienst, bezorging tegen horeca, ONVZ
     tegen VVAA SCHADE, beide tekens bij de Belastingdienst);
   - de lader: eigen categorie met een standaardnaam wordt overgeslagen,
     ongeldige soort wordt overgeslagen, eigen categorie krijgt de
     hoofdgroep van haar soort;
-  - `/api/categorize` weigert een onbekende naam en accepteert wissen.
+  - `/api/categorize` weigert een onbekende naam en `false` (400), voor
+    beide scopes, zonder een bestaande keuze per transactie te wissen; `""`,
+    een ontbrekende waarde en `null` wissen.
 - `Store.data()`-tests met verzonnen gegevens: een HYPOTHE-afschrijving met
   een leningdeel wordt gesplitst in *Huur & hypotheek* en *Aflossing
   hypotheek* (in centen); een Amex-aflossing zonder Amex-gegevens komt in
@@ -385,9 +451,25 @@ Pull request 2:
   "<1%" en negatieve delen, stapelhoogtes met alleen positieve delen, y-as
   op het hoogste van uitgaven en inkomsten, label bij overschot en tekort)
   staan daarom in losse functies en worden in de browser gecontroleerd met
-  de demogegevens en met een wegwerpdatabase met randgevallen: een maand
-  met tekort, een lege maand, inkomsten boven uitgaven en een netto
-  negatieve groep. Een testopzet voor JavaScript valt buiten dit plan.
+  de demogegevens en met een wegwerpdatabase met randgevallen, met vooraf
+  opgeschreven verwachte uitkomsten (bedragen, percentages, hoogste waarde
+  op de as):
+  - een maand met tekort (label en kleur van de KPI's);
+  - een lege maand en een periode zonder gegevens;
+  - inkomsten boven uitgaven (lijn binnen de as);
+  - een groep met +€ 100 en −€ 80 in één maand (segment € 20);
+  - een categorie onder 1% ("<1%") en een netto negatieve categorie.
+  Een testopzet voor JavaScript valt buiten dit plan.
+
+Browsercontrole bij pull request 1 (keuzelijsten en doorklikken), ook met
+een wegwerpdatabase:
+
+- een eigen categorie met de naam "g:Wonen" en een eigen categorie "Water"
+  van een andere soort (na de omzetting "Water (eigen)");
+- een hele groep kiezen bij Trends en bij Transacties, en vanuit Trends met
+  *Transacties bekijken* naar dezelfde groep;
+- categoriseren vanuit de gegroepeerde keuzelijst, per transactie en per
+  tegenpartij.
 
 ## Acceptatiecriteria
 
@@ -429,7 +511,7 @@ Beide: `py_compile`, alle tests en `tools/privacy_check.py` slagen.
   ervan uit dat #95 eerst komt.
 - **Oude rijen van vóór git (vermoeden).** Standaardnamen uit een versie
   van vóór git die niet in de oude `RENAMES` stonden, blijven als eigen
-  categorie staan en komen in *Overige uitgaven*. Onschadelijk.
+  categorie staan en komen in de hoofdgroep van hun soort. Onschadelijk.
 - **Omvang.** Opgevangen door twee pull requests en commits die de
   takenlijst volgen.
 
