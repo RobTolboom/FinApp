@@ -167,8 +167,11 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
 - **Uitgaven en inkomsten per maand** (voorstel B2, gekozen op
   2026-12-06): de staaf per maand wordt gestapeld per hoofdgroep in plaats
   van vast/variabel; de vaste lasten staan al in de KPI's erboven. 1 px
-  witte naad tussen de segmenten. De inkomsten lopen als bijna zwarte lijn van
-  2 px met een stip per maand (witte rand) over de staven. Ligt de lijn
+  witte naad tussen de segmenten. De inkomsten lopen als lijn van 2 px met een
+  stip per maand over de staven. Lijn, stip en de kleur van Inkomsten in
+  de lijst gebruiken de tekstkleur van het thema (`--ink`), de rand van de
+  stip de kleur van het paneel (`--panel`); zo blijven ze zichtbaar in het
+  lichte en het donkere thema. De staafkleuren zijn in beide thema's gelijk. Ligt de lijn
   boven de staaf, dan was er geld over. De tooltip blijft in deze pull request een
   SVG-`title` (per maand de bedragen per hoofdgroep, de inkomsten en het
   overschot); een eigen tooltip voor de hele app volgt in #96.
@@ -179,7 +182,8 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
   Financieel `#656970` (grijs), Media & software `#A291DA`, Huishouden
   `#00889E`, Vervoer `#B792D5`, Vrije tijd `#5968AC`, Vakantie `#C6AD5C`,
   Overige uitgaven `#7665A7`, Niet ingedeeld `#9FA4AB` (grijs). Inkomsten
-  `#111019` (de lijn) en Overboekingen `#2F6F5E` (alleen in lijsten).
+  in de tekstkleur van het thema (zie hierboven) en Overboekingen
+  `#2F6F5E` (alleen in lijsten).
   Gecontroleerd op kleurenblindheid tussen buren in de staaf: slechtste
   paar ΔE 10,2 bij protanopie (norm ≥ 8), bij normaal zicht ≥ 18. Vier
   kleuren halen geen 3:1 tegen wit; de bedragen staan daarom altijd ook als
