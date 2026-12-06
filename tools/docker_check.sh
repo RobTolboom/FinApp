@@ -76,7 +76,7 @@ wait_healthy() {
 # licentie apart, geen gegevens. Een ontbrekend bestand valt zo ook op een
 # systeem zonder python3 op.
 expected="$(find app \( -name '.*' -o -name '@*' -o -name '#*' -o -name __pycache__ \) -prune -o \
-    -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' \) -print \
+    -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' \) -print \
     | sed 's|^app/|/app/|' | sort)"
 check_files() {
     local image="$1" files

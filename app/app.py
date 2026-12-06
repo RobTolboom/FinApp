@@ -923,6 +923,17 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
+def page(html, dev):
+    """index.html zoals de browser hem krijgt. Een ontwikkelversie verwijst
+    naar het oranje logo, zodat je aan het tabblad en de kop ziet dat het
+    geen release is. Met een eigen adres: browsers bewaren tabbladicoontjes
+    los van de gewone cache, dus met één adres voor beide kleuren kan een
+    tabblad de kleur houden van de versie die er eerder draaide."""
+    if dev:
+        html = html.replace(b"/static/logo.svg", b"/static/logo-dev.svg")
+    return html
+
+
 LAN_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
 
 
@@ -966,6 +977,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
     Dat blokkeert DNS-rebinding en verzoeken van buitenaf.
     auth=(gebruiker, wachtwoord): optionele extra inlog (HTTP Basic)."""
     allowed_hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+    dev = build_info()["dev"]
     extra = {h.strip().lower() for h in extra_hosts if h.strip()}
 
     def host_ok(header):
@@ -1034,7 +1046,10 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
             if path.startswith("/static/"):
                 f = (STATIC / path[len("/static/"):]).resolve()
                 if STATIC in f.parents and f.is_file():
-                    return self._send(200, f.read_bytes(), MIME.get(f.suffix, "application/octet-stream"))
+                    body = f.read_bytes()
+                    if f.name == "index.html":
+                        body = page(body, dev)
+                    return self._send(200, body, MIME.get(f.suffix, "application/octet-stream"))
             self._send(404, {"error": "Niet gevonden"})
 
         def do_POST(self):

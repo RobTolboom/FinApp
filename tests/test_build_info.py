@@ -4,9 +4,12 @@
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import http.client
 import os
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -83,6 +86,50 @@ class ApiDataTest(unittest.TestCase):
                                               "FINAPP_BUILD_REVISION": COMMIT}):
                 self.assertEqual(store.data()["build"], {"dev": True, "commit": COMMIT})
 
+
+class LogoTest(unittest.TestCase):
+    """Een ontwikkelversie krijgt het oranje logo, met een eigen adres (#92).
+    Met de echte server: de pagina en de logo's zoals de browser ze krijgt."""
+
+    def fetch(self, dev):
+        env = {"FINAPP_BUILD_VERSION": "dev" if dev else version.VERSION}
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        store = app.Store(os.path.join(d.name, "finapp.db"))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        with mock.patch.dict(os.environ, env):
+            srv = app.Server(("127.0.0.1", port), app.make_handler(store, port))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def get(path):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            self.addCleanup(c.close)
+            c.request("GET", path, headers={"Host": "127.0.0.1:%d" % port})
+            r = c.getresponse()
+            self.assertEqual(r.status, 200, path)
+            return r.read().decode("utf-8")
+        return get
+
+    def test_release_page_uses_the_green_logo(self):
+        html = self.fetch(dev=False)("/")
+        self.assertEqual(html.count('"/static/logo.svg"'), 2)  # icoon en kop
+        self.assertNotIn("logo-dev.svg", html)
+
+    def test_development_page_uses_the_orange_logo(self):
+        html = self.fetch(dev=True)("/")
+        self.assertEqual(html.count('"/static/logo-dev.svg"'), 2)
+        self.assertNotIn('"/static/logo.svg"', html)
+
+    def test_each_colour_has_its_own_address(self):
+        # Ook in een ontwikkelversie is /static/logo.svg groen; anders kan
+        # een tabblad de kleur van een eerdere versie houden.
+        get = self.fetch(dev=True)
+        self.assertIn("#2f6f5e", get("/static/logo.svg"))
+        self.assertIn("#c25e14", get("/static/logo-dev.svg"))
 
 if __name__ == "__main__":
     unittest.main()
