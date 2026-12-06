@@ -225,7 +225,12 @@ image raakt, bouwt de workflow *Ontwikkelversie* (`.github/workflows/dev.yml`)
 `main`). Het heeft niets met releases te maken: `:dev` wordt elke keer
 overschreven, *Tags verplaatsen* kijkt er niet naar, en `1`, `X.Y` en
 `latest` wijzen er nooit naar. De app toont *Ontwikkelversie (abc1234)*.
-Alleen om te testen, op een kopie van de database; zie de README.
+Alleen om te testen, op een kopie van de database; zie de README. Een
+oude run die opnieuw wordt gedraaid, zet `:dev` niet terug: de tag gaat
+alleen naar een nieuwere commit. Elke build laat de vorige `:dev` zonder
+tag achter op GHCR; die blijven voorlopig staan (een openbaar package kost
+geen opslag) en zijn met de hand op te ruimen via de pagina van het
+package.
 
 **Basisimage bijwerken.** Het `Dockerfile` zet `python:3.12-slim` vast op een
 digest, zodat een release niet ongemerkt een ander basisimage krijgt. Kijk

@@ -3,10 +3,11 @@
 # release.yml roept hem aan voor een vaste versie (X.Y.Z), dev.yml voor de
 # ontwikkelversie (dev). Zie docs/release.md.
 #
-# - vast: true (releases): een bestaande tag met een andere commit wordt
+# - immutable: true (releases): een bestaande tag met een andere commit wordt
 #   geweigerd; bestaat hij al met deze commit, dan wordt er niet opnieuw
 #   gebouwd (dat gaf een andere digest).
-# - vast: false (dev): de tag wordt elke keer overschreven.
+# - immutable: false (dev): de tag wordt overschreven, maar alleen door een
+#   nieuwere commit; een re-run van een oude run zet hem niet terug.
 # In beide gevallen controleert samenvoegen dat beide platforms van deze
 # commit zijn, zodat <tag> nooit een mengsel wordt.
 #
@@ -26,7 +27,7 @@ on:
         description: Label org.opencontainers.image.version en FINAPP_BUILD_VERSION
         type: string
         required: true
-      vast:
+      immutable:
         description: true als een bestaande tag nooit andere code mag krijgen
         type: boolean
         required: true
@@ -48,7 +49,7 @@ env:
     git checkout -q FETCH_HEAD
 
 jobs:
-  bestaat:
+  exists:
     name: Bestaat de tag al?
     runs-on: ubuntu-24.04
     permissions:
@@ -56,18 +57,18 @@ jobs:
       packages: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      VAST: ${{ inputs.vast }}
+      IMMUTABLE: ${{ inputs.immutable }}
     outputs:
-      bouwen: ${{ steps.bestaat.outputs.bouwen }}
+      build: ${{ steps.exists.outputs.build }}
     steps:
       - name: Code ophalen
         run: eval "$CHECKOUT"
       - name: Een vaste versie verandert nooit meer
-        id: bestaat
+        id: exists
         run: |
-          if [ "$VAST" != true ]; then
+          if [ "$IMMUTABLE" != true ]; then
             echo "$IMAGE:$IMAGE_TAG is geen vaste versie en wordt overschreven"
-            echo "bouwen=true" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           source tools/ghcr.sh
@@ -78,16 +79,16 @@ jobs:
               exit 1
             fi
             echo "$IMAGE:$IMAGE_TAG bestaat al met deze commit; bouwen en samenvoegen worden overgeslagen"
-            echo "bouwen=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
           else
             echo "$IMAGE:$IMAGE_TAG bestaat nog niet"
-            echo "bouwen=true" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
-  bouwen:
+  build:
     name: Bouwen (${{ matrix.platform }})
-    needs: bestaat
-    if: needs.bestaat.outputs.bouwen == 'true'
+    needs: exists
+    if: needs.exists.outputs.build == 'true'
     strategy:
       matrix:
         include:
@@ -101,7 +102,7 @@ jobs:
       packages: write
     # eigen namen, niet gelijk aan een groep van de aanroeper
     concurrency:
-      group: image-bouwen-${{ inputs.tag }}-${{ matrix.platform }}
+      group: image-build-${{ inputs.tag }}-${{ matrix.platform }}
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -124,19 +125,19 @@ jobs:
           ghcr_login
           docker push "$IMAGE:$IMAGE_TAG-$PLATFORM"
 
-  samenvoegen:
+  merge:
     name: Samenvoegen tot één tag
-    needs: bouwen
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     concurrency:
-      group: image-samenvoegen-${{ inputs.tag }}
+      group: image-merge-${{ inputs.tag }}
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      VAST: ${{ inputs.vast }}
+      IMMUTABLE: ${{ inputs.immutable }}
     steps:
       - name: Code ophalen
         run: eval "$CHECKOUT"
@@ -158,14 +159,29 @@ jobs:
               exit 1
             fi
           done
-          if [ "$VAST" = true ] && image_label "$IMAGE:$IMAGE_TAG" org.opencontainers.image.revision; then
-            if [ "$label" != "$GITHUB_SHA" ]; then
-              echo "::error::$IMAGE:$IMAGE_TAG bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer."
-              exit 1
+          if image_label "$IMAGE:$IMAGE_TAG" org.opencontainers.image.revision; then
+            if [ "$IMMUTABLE" = true ]; then
+              if [ "$label" != "$GITHUB_SHA" ]; then
+                echo "::error::$IMAGE:$IMAGE_TAG bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer."
+                exit 1
+              fi
+              echo "$IMAGE:$IMAGE_TAG bestaat al met deze commit; niet opnieuw gemaakt"
+              docker buildx imagetools inspect "$IMAGE:$IMAGE_TAG"
+              exit 0
             fi
-            echo "$IMAGE:$IMAGE_TAG bestaat al met deze commit; niet opnieuw gemaakt"
-          else
-            docker buildx imagetools create --tag "$IMAGE:$IMAGE_TAG" \
-              "$IMAGE:$IMAGE_TAG-amd64" "$IMAGE:$IMAGE_TAG-arm64"
+            # een tag die overschreven wordt (dev): alleen door een nieuwere
+            # commit, zodat een re-run van een oude run hem niet terugzet
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$label...$GITHUB_SHA" --jq .status)"
+            if [ "$status" = identical ]; then
+              echo "$IMAGE:$IMAGE_TAG staat al op deze commit"
+              docker buildx imagetools inspect "$IMAGE:$IMAGE_TAG"
+              exit 0
+            fi
+            if [ "$status" != ahead ]; then
+              echo "::notice::$IMAGE:$IMAGE_TAG staat op commit $label; $GITHUB_SHA is daar niet nieuwer dan ($status), dus de tag blijft staan"
+              exit 0
+            fi
           fi
+          docker buildx imagetools create --tag "$IMAGE:$IMAGE_TAG" \
+            "$IMAGE:$IMAGE_TAG-amd64" "$IMAGE:$IMAGE_TAG-arm64"
           docker buildx imagetools inspect "$IMAGE:$IMAGE_TAG"

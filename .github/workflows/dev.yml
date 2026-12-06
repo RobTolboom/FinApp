@@ -42,7 +42,7 @@ env:
     git checkout -q FETCH_HEAD
 
 jobs:
-  controle:
+  check:
     name: Controle
     # alleen in deze repository en alleen vanaf main, ook bij met de hand
     # starten: anders kwam code zonder review onder :dev
@@ -53,10 +53,14 @@ jobs:
         run: eval "$CHECKOUT"
       - name: Geen persoonlijke gegevens
         run: python3 -B tools/privacy_check.py
+      - name: Tests draaien
+        # :dev alleen als de tests op deze commit slagen, ook als de
+        # controle op main zelf nog loopt of is omzeild
+        run: python3 -m unittest discover -s tests
 
   image:
     name: Image
-    needs: controle
+    needs: check
     uses: ./.github/workflows/image.yml
     permissions:
       contents: read
@@ -64,4 +68,4 @@ jobs:
     with:
       tag: dev
       version: dev
-      vast: false
+      immutable: false

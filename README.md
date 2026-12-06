@@ -197,7 +197,10 @@ gewone FinApp:
 3. Zet in `.env` `FINAPP_IMAGE=ghcr.io/robtolboom/finapp:dev`, naast het
    wachtwoord en `FINAPP_UID`/`FINAPP_GID`.
 4. Kopieer je database naar `data/finapp.db` en maak de kopie van die
-   gebruiker (`sudo chown <uid>:<gid> data/finapp.db`).
+   gebruiker (`sudo chown <uid>:<gid> data/finapp.db`). Stop je gewone
+   FinApp tijdens het kopiëren (`docker compose stop` in die map, daarna
+   `docker compose start`): een kopie van een database waarin net
+   geschreven wordt, kan half zijn.
 5. Start met `docker compose pull && docker compose up -d` en open
    `http://<ip-van-je-nas>:8766`.
 
