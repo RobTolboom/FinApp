@@ -113,7 +113,7 @@ function inRange(t, r) { const k = monthKey(t.date); return k >= r.from && k <= 
 /* ------------------------------------------------------------ helpers */
 
 function catMeta() {
-  const m = {};
+  const m = Object.create(null);   // categorienamen als sleutel, ook "constructor"
   S.data.categories.forEach((c) => (m[c.name] = c));
   return m;
 }
@@ -242,7 +242,7 @@ function renderOverview() {
 
   const monthly = {};
   r.months.forEach((k) => (monthly[k] = { fixed: 0, var: 0, income: 0 }));
-  const byCat = {};
+  const byCat = Object.create(null);
   let exp = 0, inc = 0;
   for (const t of txs) {
     const m = monthly[monthKey(t.date)];
@@ -450,7 +450,7 @@ function renderTrends() {
 
   // 2. Categorie door de tijd
   const expenseCats = S.data.categories.filter((c) => c.kind === "expense");
-  const totals = {};
+  const totals = Object.create(null);
   for (const t of S.data.transactions)
     if (!t.excluded && t.kind === "expense" && months.includes(monthKey(t.date))) totals[t.category] = (totals[t.category] || 0) - t.amount;
   const shownCats = expenseCats.filter((c) => totals[c.name] > 0);
@@ -470,7 +470,7 @@ function renderTrends() {
   // 3. Vergelijking met dezelfde periode een jaar eerder
   const prev = months.map((k) => addMonths(k, -12));
   const prevSet = new Set(prev), curSet = new Set(months);
-  const cmp = {};
+  const cmp = Object.create(null);
   for (const t of S.data.transactions) {
     if (t.excluded || t.kind !== "expense") continue;
     const k = monthKey(t.date);
@@ -568,7 +568,7 @@ function labelStats(id) {
   const txs = S.data.transactions.filter((t) => (t.labels || []).includes(id));
   const cost = txs.filter((t) => t.kind === "expense").reduce((a, t) => a - t.amount, 0);
   const refunds = txs.filter((t) => t.kind === "income" && t.category === "Terugbetalingen (Tikkie e.d.)").reduce((a, t) => a + t.amount, 0);
-  const byCat = {};
+  const byCat = Object.create(null);
   txs.filter((t) => t.kind === "expense").forEach((t) => (byCat[t.category] = (byCat[t.category] || 0) - t.amount));
   const dates = txs.map((t) => t.date).sort();
   return { txs, cost, refunds, net: cost - refunds, byCat, from: dates[0], to: dates[dates.length - 1] };
@@ -1265,7 +1265,7 @@ function settingsCategories() {
   return `
     <div class="panel">
       <h2>Indeling</h2>
-      <p class="muted" style="font-size:13px;margin:0 0 14px">FinApp gebruikt een vaste indeling in hoofdgroepen. Een transactie die nergens bij past, komt in <em>Overig</em>.
+      <p class="muted" style="font-size:13px;margin:0 0 14px">FinApp gebruikt een vaste indeling in hoofdgroepen. Een uitgave die nergens bij past, komt in <em>Overig</em>, een bijschrijving in <em>Overige inkomsten</em>.
         Mis je een categorie? <a href="https://github.com/RobTolboom/FinApp/issues/new/choose" target="_blank" rel="noopener noreferrer">Vraag hem aan met een issue</a>.</p>
       <div class="groupcards">${cards}</div>
       ${own.length ? `<h3>Eigen categorieën</h3>
@@ -1352,7 +1352,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
     else if (b.dataset.settab) { S.settingsTab = b.dataset.settab; renderSettings(); }
     else if (b.dataset.cat) {
-      Object.assign(S.txFilter, { cat: b.dataset.cat, q: "", source: "", flow: "", fixedOnly: false, limit: 300 });
+      Object.assign(S.txFilter, { cat: b.dataset.cat, q: "", source: "", flow: "", fixedOnly: false, label: "", limit: 300 });
       S.tab = "tx"; render();
     }
     else if (b.dataset.more) { S.txFilter.limit += 500; renderTx(); }

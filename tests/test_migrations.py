@@ -227,10 +227,6 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(self.backups(), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------------------------------------------------------------- omzetting 2 (#95)
 
 class CategoryMigrationTest(unittest.TestCase):
@@ -303,6 +299,12 @@ class CategoryMigrationTest(unittest.TestCase):
         self.assertEqual(kinds["Rente & dividend"], "income")
         self.assertEqual(kinds["Parkeren"], "expense")
 
+    def test_free_name_taken_only_by_a_reference(self):
+        self.v1_db(own=[("Water", "transfer")], tx=[("u1", "Water"), ("u2", "Water (eigen)")])
+        app.Store(self.db)
+        self.assertEqual(self.table("categories"), {"Water (eigen 2)": "transfer"})
+        self.assertEqual(self.table("tx_overrides"), {"u1": "Water (eigen 2)", "u2": "Water (eigen)"})
+
     def test_choice_without_category_stays(self):
         add = [("t1", "-500", "Reizen"), ("t2", "-500", "Bestaat niet")]
         self.v1_db(tx=[("t1", "Reizen"), ("t2", "Bestaat niet")])
@@ -348,3 +350,7 @@ class CategoryMigrationTest(unittest.TestCase):
         store = app.Store(self.db)
         self.assertEqual(rows(self.db, "SELECT COUNT(*) FROM categories"), [(0,)])
         self.assertEqual(len(store.catalog()), 53)
+
+
+if __name__ == "__main__":
+    unittest.main()

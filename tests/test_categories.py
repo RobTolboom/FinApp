@@ -5,12 +5,16 @@ de rekenlogica die op vaste categorienamen leunt. Alle gegevens zijn verzonnen.
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import http.client
+import json
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from collections import Counter
 
@@ -148,7 +152,7 @@ PLAN = {
     27: ("Auto & onderhoud", {}, None),
     28: ("Belastingdienst & toeslagen", {"TERUGGAAF": "Overige inkomsten"}, ["Belastingdienst & toeslagen", "Overige inkomsten"]),
     29: ("Belastingen & overheid", {a: "Gemeentelijke belastingen" for a in
-                                    ["BELASTINGSAMENWERKING", "LOKALE BELASTINGEN", "GEMEENTE", r"GEM\. ", "WATERSCHAP",
+                                    ["BELASTINGSAMENWERKING", "LOKALE BELASTINGEN", "WATERSCHAP",
                                      "NOORDERZIJLVEST", "HUNZE EN AAS", r"\bBSGR\b", "NOORDENBELASTING"]},
          ["Gemeentelijke belastingen", "Belastingen & overheid"]),
     30: ("Software & apps", {}, None),
@@ -176,8 +180,21 @@ PLAN = {
          ["Loterijen", "Goede doelen"]),
     43: ("Goede doelen", {}, None),
 }
-# bewust veranderd alternatief: de laadpas van Vattenfall hoort bij laden
-REWRITE = {(21, "VATTENFALL"): "VATTENFALL(?! INCHARGE)"}
+# Bewuste wijzigingen bovenop het verdelen (review van #97). Wie later regels
+# toevoegt, verplaatst of opruimt (bijvoorbeeld lokale patronen, #50), legt
+# dat hier vast.
+# Nieuwe regels vóór het blok van oude regel i:
+EXTRA_BEFORE = {
+    21: [(r"VATTENFALL INCHARGE", "Laden & tanken", {})],   # laadpas niet als energie
+}
+# Nieuwe alternatieven in het blok van oude regel i, met hun categorie:
+ADDED = {
+    23: {"ZORGVERZEKER": "Zorgverzekering"},
+    29: {r"(GEMEENTE|GEM\. ).*(AANSLAG|OZB|AFVAL|RIOOL)": "Gemeentelijke belastingen"},
+    35: {"SUPERCHARG": "Laden & tanken"},
+}
+# Bewust weggehaalde alternatieven: {(i, alternatief)}
+REMOVED = set()
 
 
 # Na #95 mogen er regels en alternatieven bijkomen; een alternatief uit
@@ -252,31 +269,31 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(split_top("(A|B).*X|Y"), ["(A|B).*X", "Y"])
         self.assertEqual(split_top("X(?!A|B)|[|]"), ["X(?!A|B)", "[|]"])
 
-    def test_old_alternatives_land_in_the_expected_category_in_order(self):
-        """Elk alternatief van elke oude regel staat nog in de regels, op de plek
-        van de oude regel (na het vorige blok), met dezelfde opties en in de
-        verwachte nieuwe categorie."""
-        new = [(split_top(p), c, o) for p, c, o in rules.RULES]
-        cursor = 0
+    def expected_rules(self):
+        """De regels zoals ze na #95 horen te zijn: de oude regels verdeeld
+        volgens PLAN, met de bewuste wijzigingen hierboven."""
+        out = []
         for i, (pat, cat, opt) in enumerate(OLD_RULES):
-            default, over, _ = PLAN.get(i, (RENAMED.get(cat, cat), {}, None))
-            found = []
+            out += EXTRA_BEFORE.get(i, [])
+            default, over, order = PLAN.get(i, (RENAMED.get(cat, cat), {}, None))
+            by = {}
             for alt in split_top(pat):
-                want = over.get(alt, default)
-                alt = REWRITE.get((i, alt), alt)
-                pos = next((k for k in range(cursor, len(new)) if alt in new[k][0] and new[k][2] == opt), None)
-                self.assertIsNotNone(pos, "regel %d: %s ontbreekt" % (i, alt))
-                self.assertEqual(new[pos][1], want, "regel %d: %s" % (i, alt))
-                found.append(pos)
-            cursor = max(found) + 1
-            # binnen een gesplitste regel staan de categorieën in de verwachte volgorde
-            order = PLAN.get(i, (None, None, None))[2]
-            if order:
-                seen = []
-                for p in sorted(set(found)):
-                    if not seen or seen[-1] != new[p][1]:
-                        seen.append(new[p][1])
-                self.assertEqual(seen, order, "regel %d" % i)
+                if (i, alt) not in REMOVED:
+                    by.setdefault(over.get(alt, default), []).append(alt)
+            for alt, c in ADDED.get(i, {}).items():
+                by.setdefault(c, []).append(alt)
+            self.assertLessEqual(set(by), set(order or [default]), "regel %d" % i)
+            for c in (order or [default]):
+                if c in by:
+                    out.append(("|".join(by[c]), c, opt))
+        return out
+
+    def test_rules_are_the_old_rules_divided(self):
+        """Per regel exact dezelfde alternatieven (met aantallen), categorie en
+        opties als de oude regels verdeeld volgens PLAN, in dezelfde volgorde;
+        een extra of verplaatste regel valt dus op."""
+        norm = lambda lst: [(Counter(split_top(p)), c, o) for p, c, o in lst]  # noqa: E731
+        self.assertEqual(norm(rules.RULES), norm(self.expected_rules()))
 
     def test_examples_where_order_matters(self):
         cases = [
@@ -284,7 +301,13 @@ class SplitTest(unittest.TestCase):
             ("ONVZ ZORGVERZEKERAAR", "out", "Zorgverzekering"),
             ("VVAA SCHADEVERZEKERINGEN", "out", "Verzekeringen"),
             ("OHRA SCHADEVERZEKERING", "out", "Verzekeringen"),
-            ("GEMEENTE VOORBEELDSTAD AANSLAG", "out", "Gemeentelijke belastingen"),
+            ("GEMEENTE VOORBEELDSTAD AANSLAG OZB", "out", "Gemeentelijke belastingen"),
+            ("GEMEENTE VOORBEELDSTAD PASPOORT", "out", "Belastingen & overheid"),
+            ("FBTO ZORGVERZEKERING PREMIE", "out", "Zorgverzekering"),
+            ("ZORGVERZEKERING PREMIE", "out", "Zorgverzekering"),
+            ("TESLA SUPERCHARGER", "out", "Laden & tanken"),
+            ("VATTENFALL INCHARGE FACTUUR MET KREDIET", "out", "Laden & tanken"),
+            ("VATTENFALL KLANTENSERVICE VATTENFALL INCHARGE", "out", "Laden & tanken"),
             ("BELASTINGDIENST AANSLAG", "out", "Belastingen & overheid"),
             ("BELASTINGDIENST TOESLAGEN", "in", "Belastingdienst & toeslagen"),
             ("TERUGGAAF ENERGIEBELASTING", "in", "Overige inkomsten"),
@@ -336,6 +359,24 @@ class SplitTest(unittest.TestCase):
             self.assertEqual(key(old) if old else None, key(new) if new else None, hay)
 
 
+class TellingTest(unittest.TestCase):
+    def test_merge_only_across_versions(self):
+        old = {"indeling": 1, "per categorie": {"Verzekeringen": 3, "eigen categorie 1": 2}}
+        new = {"indeling": 2, "per categorie": {"Verzekeringen": 1, "Zorgverzekering": 2, "eigen categorie 1": 2}}
+        now_cats, old_cats, merged = telling.per_category(new, old)
+        self.assertTrue(merged)
+        self.assertEqual(now_cats, old_cats)
+        # zonder versie (een telling van de oude code) geldt indeling 1
+        self.assertTrue(telling.per_category(new, {"per categorie": {}})[2])
+
+    def test_no_merge_within_a_version(self):
+        a = {"indeling": 2, "per categorie": {"Energie": 2, "Water": 3}}
+        b = {"indeling": 2, "per categorie": {"Energie": 5}}
+        now_cats, old_cats, merged = telling.per_category(b, a)
+        self.assertFalse(merged)
+        self.assertNotEqual(now_cats.get("Water", 0), old_cats.get("Water", 0))
+
+
 class VacationTest(unittest.TestCase):
     def test_delivery_on_vacation_counts_as_vacation(self):
         cats = rules.catalog()
@@ -346,6 +387,12 @@ class VacationTest(unittest.TestCase):
         cz = engine.Categorizer(cats, {}, {}, [], [], vac)
         cz.prepare([tx])
         self.assertEqual(cz.categorize(tx), (engine.TRAVEL_CAT, "vakantie: Zomer"))
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def add_tx(db, uid, date, amount, counterparty, description, source="bank", tx_type="overboeking"):
@@ -403,6 +450,36 @@ class StoreTest(unittest.TestCase):
         self.store.categorize("t1", "Boodschappen", "tx")
         self.store.categorize("t1", None, "tx")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM tx_overrides"), [(0,)])
+
+    def test_clearing_a_merchant_rule(self):
+        add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
+        self.store.categorize("t1", "Winkelen", "merchant")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM merchant_rules"), [(1,)])
+        self.store.categorize("t1", "", "merchant")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM merchant_rules"), [(0,)])
+
+    def post(self, path, body):
+        port = _free_port()
+        srv = app.Server(("127.0.0.1", port), app.make_handler(self.store, port))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        self.addCleanup(c.close)
+        c.request("POST", path, body=json.dumps(body), headers={
+            "Host": "127.0.0.1:%d" % port, "X-FinApp": "1", "Content-Type": "application/json"})
+        r = c.getresponse()
+        return r.status, json.loads(r.read().decode("utf-8"))
+
+    def test_categorize_route(self):
+        add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
+        self.assertEqual(self.post("/api/categorize", {"uid": "t1", "category": "Bestaat niet"})[0], 400)
+        self.assertEqual(self.post("/api/categorize", {"uid": "t1", "category": False})[0], 400)
+        self.assertEqual(self.post("/api/categorize", {"uid": "t1", "category": "Winkelen"})[0], 200)
+        self.assertEqual(self.sql("SELECT category FROM tx_overrides"), [("Winkelen",)])
+        self.assertEqual(self.post("/api/categorize", {"uid": "t1"})[0], 200)   # zonder categorie: wissen
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM tx_overrides"), [(0,)])
+        self.assertEqual(self.post("/api/categories", {"name": "Oppas", "kind": "expense"})[0], 404)
 
     def test_categorize_accepts_own_category(self):
         self.sql("INSERT INTO categories VALUES ('Oppas','expense','#000000',100)")

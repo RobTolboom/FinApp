@@ -23,9 +23,10 @@ tegenpartij-regel; die staan dan alleen in jouw database.
 
 De categorieën en hoofdgroepen liggen vast in `app/rules.py`. Mis je een
 categorie, open dan een issue. Een nieuwe of hernoemde categorie vraagt ook
-een omzetting in `MIGRATIONS` voor de keuzes die al in databases staan, en
-een aanpassing van de bevroren verwachtingen in `tests/test_categories.py`
-als je bestaande regels verplaatst.
+een omzetting in `MIGRATIONS` voor de keuzes die al in databases staan.
+Voeg je een herkenningsregel toe, verplaats je er een of haal je er een weg,
+leg dat dan vast in `EXTRA_BEFORE`, `ADDED` of `REMOVED` in
+`tests/test_categories.py`; die test vergelijkt de regels exact.
 
 ## Licentie van je bijdrage
 

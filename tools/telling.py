@@ -103,6 +103,8 @@ def count(db, app_dir):
     alias = {c: "eigen categorie %d" % (i + 1) for i, c in enumerate(own)}
     home = data.get("home")
     return {
+        # 2 = vaste indeling in hoofdgroepen (#95); oudere code heeft geen GROUPS
+        "indeling": 2 if hasattr(rules, "GROUPS") else 1,
         "transacties": len(txs),
         "door een vakantie omgezet": sum(1 for t in txs if str(t.get("reason", "")).startswith("vakantie")),
         "vakantieperiodes": len(data.get("vacations", [])),
@@ -111,6 +113,17 @@ def count(db, app_dir):
         "plaatsen in woongebied (geleerd)": sum(1 for p in home["seen"] if p["learned"]) if home else None,
         "per categorie": {alias.get(c, c): n for c, n in sorted(cats.items())},
     }
+
+
+def per_category(now, before=None):
+    """De aantallen per categorie van nu en van de bewaarde telling. Komt de
+    bewaarde telling van een andere indeling (van vóór de hoofdgroepen, #95),
+    dan worden beide opgeteld naar de gemeenschappelijke namen."""
+    now_cats = now["per categorie"]
+    old_cats = (before or {}).get("per categorie", {})
+    if before and before.get("indeling", 1) != now.get("indeling", 1):
+        return common(now_cats), common(old_cats), True
+    return now_cats, old_cats, False
 
 
 def show(now, before=None):
@@ -126,17 +139,13 @@ def show(now, before=None):
                 "plaatsen in woongebied (zelf toegevoegd)", "plaatsen in woongebied (geleerd)"):
         line(key, now[key], old.get(key) if before else None)
     print("\n  Per categorie")
-    old_cats = old.get("per categorie", {})
-    if before and set(old_cats) - set(now["per categorie"]):
-        # andere namen dan nu, bijvoorbeeld van vóór de hoofdgroepen: samennemen
+    now_cats, old_cats, merged = per_category(now, before)
+    if merged:
         print("  (oude en nieuwe namen samengenomen; eigen categorieën samen geteld)")
-        now = dict(now, **{"per categorie": common(now["per categorie"])})
-        old_cats = common(old_cats)
-    for c in sorted(set(now["per categorie"]) | set(old_cats)):
-        line(c, now["per categorie"].get(c, 0), old_cats.get(c, 0) if before else None)
+    for c in sorted(set(now_cats) | set(old_cats)):
+        line(c, now_cats.get(c, 0), old_cats.get(c, 0) if before else None)
     if before:
-        changed = sum(1 for c in set(now["per categorie"]) | set(old_cats)
-                      if now["per categorie"].get(c, 0) != old_cats.get(c, 0))
+        changed = sum(1 for c in set(now_cats) | set(old_cats) if now_cats.get(c, 0) != old_cats.get(c, 0))
         print("\n  %d categorie%s met een ander aantal dan in de bewaarde telling."
               % (changed, "" if changed == 1 else "ën"))
 
