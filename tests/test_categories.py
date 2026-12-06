@@ -190,7 +190,7 @@ EXTRA_BEFORE = {
 # Nieuwe alternatieven in het blok van oude regel i, met hun categorie:
 ADDED = {
     23: {"ZORGVERZEKER": "Zorgverzekering"},
-    29: {r"(GEMEENTE|GEM\. ).*(AANSLAG|OZB|AFVAL|RIOOL)": "Gemeentelijke belastingen"},
+    29: {r"(GEMEENTE|GEM\. )[\s\S]*\b(AANSLAG|OZB|AFVALSTOFFEN|AFVALHEFFING|RIOOLHEFFING|RIOOLRECHT)": "Gemeentelijke belastingen"},
     35: {"SUPERCHARG": "Laden & tanken"},
 }
 # Bewust weggehaalde alternatieven: {(i, alternatief)}
@@ -303,6 +303,10 @@ class SplitTest(unittest.TestCase):
             ("OHRA SCHADEVERZEKERING", "out", "Verzekeringen"),
             ("GEMEENTE VOORBEELDSTAD AANSLAG OZB", "out", "Gemeentelijke belastingen"),
             ("GEMEENTE VOORBEELDSTAD PASPOORT", "out", "Belastingen & overheid"),
+            ("GEMEENTE VOORBEELDSTAD\nAANSLAG OZB", "out", "Gemeentelijke belastingen"),
+            ("GEM. VOORBEELDSTAD AANSLAGBILJET 2026", "out", "Gemeentelijke belastingen"),
+            ("GEMEENTE VOORBEELDSTAD AFVALSTOFFENHEFFING", "out", "Gemeentelijke belastingen"),
+            ("GEM. VOORBEELDSTAD AFVALPAS VERVANGEN", "out", "Belastingen & overheid"),
             ("FBTO ZORGVERZEKERING PREMIE", "out", "Zorgverzekering"),
             ("ZORGVERZEKERING PREMIE", "out", "Zorgverzekering"),
             ("TESLA SUPERCHARGER", "out", "Laden & tanken"),
