@@ -177,7 +177,34 @@ je zelf iets moet doen. Zie ook `docs/release.md`.
 
 Vanuit een kloon van deze repository: `docker build -t finapp .`, en dan in
 `.env` `FINAPP_IMAGE=finapp` en `docker compose up -d`. Bijwerken gaat dan
-niet met `docker compose pull`, maar door opnieuw te bouwen.
+niet met `docker compose pull`, maar door opnieuw te bouwen. De app toont
+dan *Ontwikkelversie*: een zelf gebouwd image hoort bij geen release.
+
+### Ontwikkelversie (`:dev`)
+
+Bij elke wijziging in `main` die de code raakt, verschijnt
+`ghcr.io/robtolboom/finapp:dev`: de nieuwste stand, om te testen vóór een
+release. **Niet voor dagelijks gebruik.** Een ontwikkelversie kan onaf zijn,
+en zet ze je database om voor een wijziging die nog in geen release zit,
+dan werkt die database daarna niet meer met de releaseversie. Test daarom
+alleen met een **kopie** van je database, in een eigen map, naast je
+gewone FinApp:
+
+1. Maak een map, bijvoorbeeld `/volume1/docker/finapp-dev`, met daarin
+   `data/`, `docker-compose.yml` en `.env` zoals bij *Installeren*.
+2. Zet in `docker-compose.yml` `container_name: finapp-dev` en de poort op
+   `"8766:8765"` (8765 is je gewone FinApp).
+3. Zet in `.env` `FINAPP_IMAGE=ghcr.io/robtolboom/finapp:dev`, naast het
+   wachtwoord en `FINAPP_UID`/`FINAPP_GID`.
+4. Kopieer je database naar `data/finapp.db` en maak de kopie van die
+   gebruiker (`sudo chown <uid>:<gid> data/finapp.db`).
+5. Start met `docker compose pull && docker compose up -d` en open
+   `http://<ip-van-je-nas>:8766`.
+
+De app toont onder *Instellingen → Opslag* en bij het starten
+*Ontwikkelversie (abc1234)*, met de commit waaruit het image is gebouwd.
+`:dev` staat in hetzelfde openbare package als de releases, maar
+`1`, `X.Y` en `latest` wijzen er nooit naar.
 
 ### Omgevingsvariabelen
 
