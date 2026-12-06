@@ -167,22 +167,25 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
 - **Uitgaven en inkomsten per maand** (voorstel B2, gekozen op
   2026-12-06): de staaf per maand wordt gestapeld per hoofdgroep in plaats
   van vast/variabel; de vaste lasten staan al in de KPI's erboven. 1 px
-  witte naad tussen de segmenten. De inkomsten lopen als lijn van 2 px met
-  een stip per maand over de staven, in de kleur van Inkomsten. Ligt de lijn
+  witte naad tussen de segmenten. De inkomsten lopen als bijna zwarte lijn van
+  2 px met een stip per maand (witte rand) over de staven. Ligt de lijn
   boven de staaf, dan was er geld over. De tooltip blijft in deze pull request een
   SVG-`title` (per maand de bedragen per hoofdgroep, de inkomsten en het
   overschot); een eigen tooltip voor de hele app volgt in #96.
-- **Palet** (voorstel, nog af te stemmen op het canvas): acht kleuren voor
-  de uitgavengroepen die in de staaf naast elkaar komen, en grijs voor
-  Financieel en Niet ingedeeld. Van onder naar boven: Wonen `#059488`, Zorg
-  `#c65954`, Financieel `#7d8791`, Media & software `#c29733`, Huishouden
-  `#4d8b50`, Vervoer `#3a75af`, Vrije tijd `#d77e49`, Vakantie `#7163b2`,
-  Overige uitgaven `#c77596`, Niet ingedeeld `#b5aea3`. Inkomsten
-  `#2e7d4f` en Overboekingen `#9aa5b1` komen niet in de staaf. De acht
-  kleuren zijn gecontroleerd op kleurenblindheid tussen buren in de staaf
-  (slechtste paar ΔE 8,8, norm ≥ 8); oker haalt geen 3:1 tegen wit, dus
-  bedragen staan altijd ook als tekst in de lijst ernaast. Categorieën
-  krijgen tinten van hun groepskleur.
+- **Palet "Diep fjord"** (gekozen op 2026-12-06 uit zeven opties op het
+  canvas; voorgesteld door Codex, nagerekend): koele petrol-, blauw- en
+  iristinten met zacht goud voor Vakantie, passend bij het accent van de
+  app. Van onder naar boven in de staaf: Wonen `#007798`, Zorg `#78B2EA`,
+  Financieel `#656970` (grijs), Media & software `#A291DA`, Huishouden
+  `#00889E`, Vervoer `#B792D5`, Vrije tijd `#5968AC`, Vakantie `#C6AD5C`,
+  Overige uitgaven `#7665A7`, Niet ingedeeld `#9FA4AB` (grijs). Inkomsten
+  `#111019` (de lijn) en Overboekingen `#2F6F5E` (alleen in lijsten).
+  Gecontroleerd op kleurenblindheid tussen buren in de staaf: slechtste
+  paar ΔE 10,2 bij protanopie (norm ≥ 8), bij normaal zicht ≥ 18. Vier
+  kleuren halen geen 3:1 tegen wit; de bedragen staan daarom altijd ook als
+  tekst in de lijst ernaast. Categorieën krijgen tinten van hun groepskleur
+  (tot 55% gemengd met wit). Het donkere thema krijgt eigen stappen van
+  dezelfde kleuren, apart gecontroleerd tegen de donkere achtergrond.
 - **Trends**: in de keuzelijst de hoofdgroepen als `optgroup`, en een
   hoofdgroep zelf ook te kiezen.
 - **Transacties**: de keuzelijst per transactie en het filter gegroepeerd
