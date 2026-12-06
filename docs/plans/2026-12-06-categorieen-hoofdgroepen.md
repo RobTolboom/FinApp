@@ -184,8 +184,7 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
   paar ΔE 10,2 bij protanopie (norm ≥ 8), bij normaal zicht ≥ 18. Vier
   kleuren halen geen 3:1 tegen wit; de bedragen staan daarom altijd ook als
   tekst in de lijst ernaast. Categorieën krijgen tinten van hun groepskleur
-  (tot 55% gemengd met wit). Het donkere thema krijgt eigen stappen van
-  dezelfde kleuren, apart gecontroleerd tegen de donkere achtergrond.
+  (tot 55% gemengd met wit).
 - **Trends**: in de keuzelijst de hoofdgroepen als `optgroup`, en een
   hoofdgroep zelf ook te kiezen.
 - **Transacties**: de keuzelijst per transactie en het filter gegroepeerd
