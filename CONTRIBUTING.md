@@ -21,6 +21,12 @@ landelijke winkels, banken, overheidsinstanties. Regels voor je eigen
 werkgever, familie of lokale zaken stel je in de app in als
 tegenpartij-regel; die staan dan alleen in jouw database.
 
+De categorieën en hoofdgroepen liggen vast in `app/rules.py`. Mis je een
+categorie, open dan een issue. Een nieuwe of hernoemde categorie vraagt ook
+een omzetting in `MIGRATIONS` voor de keuzes die al in databases staan, en
+een aanpassing van de bevroren verwachtingen in `tests/test_categories.py`
+als je bestaande regels verplaatst.
+
 ## Licentie van je bijdrage
 
 FinApp staat onder de PolyForm Noncommercial 1.0.0-licentie (zie `LICENSE`).
@@ -53,8 +59,9 @@ maken we onderling afspraken buiten deze repository om.
 - **Geld in centen.** Bedragen zijn altijd integers in centen, nooit floats.
 - **Bestaande databases blijven werken.** Een nieuwe tabel komt in `SCHEMA`
   (`CREATE TABLE IF NOT EXISTS`), een nieuwe instelling via `setdefault`.
-  Een nieuwe kolom of een wijziging van bestaande gegevens is een nieuwe
-  genummerde omzetting in `MIGRATIONS` in `app/app.py`. Die draait bij
+  Een nieuwe kolom, een wijziging van bestaande gegevens of een hernoemde
+  categorie is een nieuwe genummerde omzetting in `MIGRATIONS` in
+  `app/app.py`. Die draait bij
   iedereen één keer, na een automatische back-up. Pas een omzetting die al
   op `main` staat nooit meer aan, en voeg een test toe in
   `tests/test_migrations.py`.

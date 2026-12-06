@@ -20,8 +20,9 @@ De schermafbeeldingen tonen verzonnen gegevens uit `tools/demo_data.py`.
 
 - Importeren van **CAMT.053-afschriften** (XML, exporteerbaar bij vrijwel elke
   Nederlandse bank) en **American Express CSV-exports**.
-- Automatische categorisering via herkenningsregels (`app/rules.py`), met
-  handmatige correcties per transactie of per tegenpartij.
+- Automatische categorisering in een vaste indeling van hoofdgroepen en
+  categorieën, via herkenningsregels (`app/rules.py`), met handmatige
+  correcties per transactie of per tegenpartij.
 - Terugkerende lasten herkennen, vakanties apart zetten, labels toekennen.
 - Saldo- en vermogensverloop, hypotheekdelen met rentewijzigingen.
 
@@ -236,7 +237,7 @@ app/
   engine.py     categorisering en analyses
   parsers.py    CAMT.053- en Amex-parsers
   mortgage.py   hypotheekberekeningen
-  rules.py      standaardcategorieën en herkenningsregels
+  rules.py      hoofdgroepen, categorieën en herkenningsregels
   static/       frontend (index.html, app.js, style.css)
 data/           je database (staat in .gitignore)
 Dockerfile      het image op ghcr.io/robtolboom/finapp
