@@ -189,6 +189,15 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
   kleuren halen geen 3:1 tegen wit; de bedragen staan daarom altijd ook als
   tekst in de lijst ernaast. Categorieën krijgen tinten van hun groepskleur
   (tot 55% gemengd met wit).
+- **Kleur van overschot en vaste lasten** (gekozen op 2026-12-06): de KPI
+  *Vaste lasten per maand* verliest het accentgroen (`kpi accent`); dat
+  hoorde bij de groene staafdelen voor vaste lasten, die in B2 verdwijnen.
+  Een overschot krijgt `--pos` met "+", een tekort `--neg` met "−" en het
+  woord "tekort", met een eigen klasse (niet `.neg`, want die geldt ook
+  voor gewone afschrijvingen bij Transacties). Dit geldt voor de KPI op het
+  Overzicht, de jaartabel op het Overzicht en de KPI bij Trends
+  (`app.js:250`, `:307`, `:461`). Beide kleuren hebben al een variant in
+  het donkere thema. Het accentgroen bij Vermogen en Vaste lasten blijft.
 - **Trends**: in de keuzelijst de hoofdgroepen als `optgroup`, en een
   hoofdgroep zelf ook te kiezen.
 - **Transacties**: de keuzelijst per transactie en het filter gegroepeerd
