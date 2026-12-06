@@ -99,13 +99,16 @@ def image_label(info, name):
     """Het label name uit de uitvoer van imagetools inspect --format
     '{{json .Image}}'. Die geeft voor één image één config, en voor een
     index met meerdere platforms een config per platform; dan telt die van
-    linux/amd64 (de labels zijn op elk platform gelijk). ValueError als het
-    label ontbreekt of leeg is."""
+    linux/amd64, anders een ander linux-platform (de labels zijn op elk
+    platform gelijk), en pas daarna iets anders. ValueError als het label
+    ontbreekt of leeg is."""
     if not isinstance(info, dict):
         raise ValueError("Geen image-config in de uitvoer van imagetools")
     if "config" not in info:
-        info = info.get("linux/amd64") or next(
-            (v for v in info.values() if isinstance(v, dict) and "config" in v), None)
+        configs = [(k, v) for k, v in sorted(info.items())
+                   if isinstance(v, dict) and "config" in v]
+        configs.sort(key=lambda kv: (kv[0] != "linux/amd64", not kv[0].startswith("linux/")))
+        info = configs[0][1] if configs else None
         if info is None:
             raise ValueError("Geen image-config in de uitvoer van imagetools")
     value = ((info.get("config") or {}).get("Labels") or {}).get(name)

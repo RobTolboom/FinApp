@@ -189,7 +189,9 @@ in `tests/test_release_tags.py`.
 Een vaste versie verandert nooit meer: bestaat `X.Y.Z` al met een andere
 commit, bijvoorbeeld omdat een release opnieuw is gemaakt met de tag op
 andere code, dan weigert de workflow. Maak in dat geval een nieuwe
-patch-versie.
+patch-versie. Bestaat `X.Y.Z` al met dezelfde commit, bijvoorbeeld bij het
+opnieuw draaien van een run, dan wordt het niet opnieuw gebouwd; alleen de
+tags worden dan nog verplaatst.
 
 Wordt een release gewoon gemaakt terwijl de build nog loopt, dan wacht de
 workflow hoogstens 30 minuten op het image `X.Y.Z`. Komt het er niet,

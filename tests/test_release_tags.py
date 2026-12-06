@@ -115,6 +115,11 @@ class ImageLabelTest(unittest.TestCase):
         info = {"linux/arm64": config(**{self.KEY: "1.2.0"})}
         self.assertEqual(release_tags.image_label(info, self.KEY), "1.2.0")
 
+    def test_index_prefers_a_linux_platform(self):
+        # een eventuele attestatie (unknown/unknown) heeft geen labels van ons
+        info = {"unknown/unknown": config(), "linux/arm64": config(**{self.KEY: "1.2.0"})}
+        self.assertEqual(release_tags.image_label(info, self.KEY), "1.2.0")
+
     def test_missing_label_is_an_error(self):
         for info in (config(), {"config": {"Labels": None}}, {"config": None},
                      config(**{self.KEY: ""}), {}, [], "tekst"):

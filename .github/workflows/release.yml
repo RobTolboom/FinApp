@@ -46,6 +46,34 @@ env:
       exit 1
     fi
     VERSION="${TAG#v}"
+  # image_label REF LABEL [toegang]: leest een label van een image op
+  # ghcr.io in $label (code 0). Code 1 als het image er niet is, maar alleen
+  # bij een melding die dat echt zegt; met 'toegang' tellen ook meldingen
+  # over toegang mee, want bij de eerste release bestaat het package nog
+  # niet (zonder leesrecht kan de workflow ook niet pushen). Elke andere
+  # fout, zoals een storing bij GHCR: ::error:: en de run stopt.
+  # Gebruikt tools/release_tags.py, dus alleen na 'Code ophalen'.
+  IMAGE_LABEL: |
+    image_label() {
+      local ref="$1" name="$2" absent=": not found|manifest unknown|name unknown"
+      [ "${3:-}" = toegang ] && absent="$absent|denied|unauthorized|forbidden"
+      label=""
+      # stderr apart: een waarschuwing van imagetools hoort niet in de JSON
+      if docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
+          > "$RUNNER_TEMP/image.json" 2> "$RUNNER_TEMP/inspect.err"; then
+        if ! label="$(python3 -B tools/release_tags.py label "$name" < "$RUNNER_TEMP/image.json")"; then
+          echo "::error::$ref bestaat, maar het label $name is niet te lezen"
+          exit 1
+        fi
+        return 0
+      fi
+      if grep -qiE "$absent" "$RUNNER_TEMP/inspect.err"; then
+        return 1
+      fi
+      echo "::error::Kan $ref niet lezen: $(tail -n 1 "$RUNNER_TEMP/inspect.err")"
+      cat "$RUNNER_TEMP/inspect.err"
+      exit 1
+    }
 
 jobs:
   controle:
@@ -59,6 +87,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       version: ${{ steps.versie.outputs.version }}
+      bestaat: ${{ steps.bestaat.outputs.bestaat }}
     steps:
       - name: Code ophalen
         run: eval "$CHECKOUT"
@@ -76,30 +105,25 @@ jobs:
         run: python3 -B tools/privacy_check.py
       - name: Versie nog niet met andere code gepubliceerd
         # een vaste versie verandert nooit meer: wie X.Y.Z vastzet (ook om
-        # terug te gaan), moet altijd dezelfde code krijgen. Opnieuw bouwen
-        # van dezelfde commit (een re-run) mag wel.
+        # terug te gaan), moet altijd dezelfde code krijgen. Bestaat X.Y.Z
+        # al met deze commit (een re-run), dan worden bouwen en samenvoegen
+        # overgeslagen: opnieuw bouwen gaf een andere digest.
+        id: bestaat
         env:
           VERSION: ${{ steps.versie.outputs.version }}
         run: |
           eval "$LOGIN"
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Image}}' \
-              > "$RUNNER_TEMP/image.json" 2> "$RUNNER_TEMP/inspect.err"; then
-            if ! rev="$(python3 -B tools/release_tags.py label org.opencontainers.image.revision < "$RUNNER_TEMP/image.json")"; then
-              echo "::error::$IMAGE:$VERSION bestaat al, maar het is niet te lezen van welke commit"
+          eval "$IMAGE_LABEL"
+          if image_label "$IMAGE:$VERSION" org.opencontainers.image.revision toegang; then
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer: maak een nieuwe patch-versie."
               exit 1
             fi
-            if [ "$rev" != "$GITHUB_SHA" ]; then
-              echo "::error::$IMAGE:$VERSION bestaat al met commit $rev, niet $GITHUB_SHA. Een versie verandert nooit meer: maak een nieuwe patch-versie."
-              exit 1
-            fi
-            echo "$IMAGE:$VERSION bestaat al met deze commit; opnieuw bouwen mag"
-          elif grep -qiE "not found|unknown|denied" "$RUNNER_TEMP/inspect.err"; then
-            # bij de eerste release bestaat het package nog niet; GHCR kan
-            # dan ook 'denied' geven. Pushen lukt alleen met schrijfrecht.
-            echo "$IMAGE:$VERSION bestaat nog niet"
+            echo "$IMAGE:$VERSION bestaat al met deze commit; bouwen en samenvoegen worden overgeslagen"
+            echo "bestaat=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Kan $IMAGE:$VERSION niet lezen: $(cat "$RUNNER_TEMP/inspect.err")"
-            exit 1
+            echo "$IMAGE:$VERSION bestaat nog niet"
+            echo "bestaat=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Codehash van de getagde code
         # ter controle: gelijk aan de hash in de releasetekst
@@ -111,6 +135,7 @@ jobs:
   bouwen:
     name: Bouwen (${{ matrix.platform }})
     needs: controle
+    if: needs.controle.outputs.bestaat == 'false'
     strategy:
       matrix:
         include:
@@ -160,11 +185,36 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       VERSION: ${{ needs.controle.outputs.version }}
     steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
       - name: X.Y.Z voor amd64 en arm64
+        # vlak voor het samenvoegen opnieuw controleren: een tweede run voor
+        # dezelfde versie met een andere commit (release snel opnieuw
+        # gemaakt) kan de images per platform intussen hebben overschreven.
+        # Door de concurrency-groep ziet de tweede run wat de eerste maakte.
         run: |
           eval "$LOGIN"
-          docker buildx imagetools create --tag "$IMAGE:$VERSION" \
-            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          eval "$IMAGE_LABEL"
+          for p in amd64 arm64; do
+            if ! image_label "$IMAGE:$VERSION-$p" org.opencontainers.image.revision; then
+              echo "::error::$IMAGE:$VERSION-$p staat niet op ghcr.io"
+              exit 1
+            fi
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION-$p is van commit $label, niet $GITHUB_SHA: een andere run voor dezelfde versie?"
+              exit 1
+            fi
+          done
+          if image_label "$IMAGE:$VERSION" org.opencontainers.image.revision; then
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer."
+              exit 1
+            fi
+            echo "$IMAGE:$VERSION bestaat al met deze commit; niet opnieuw gemaakt"
+          else
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" \
+              "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          fi
           docker buildx imagetools inspect "$IMAGE:$VERSION"
 
   wachten:
@@ -198,13 +248,15 @@ jobs:
 
   tags:
     name: Tags verplaatsen
-    needs: [samenvoegen, wachten]
-    # na 'published' alleen bij een gewone release; na 'released' altijd,
-    # zodra het image er is
+    needs: [controle, samenvoegen, wachten]
+    # na 'published' alleen bij een gewone release, zodra X.Y.Z er is (net
+    # gemaakt, of bij een re-run al aanwezig); na 'released' altijd, zodra
+    # het image er is
     if: >-
       always() && !cancelled() && (
         (github.event.action == 'published' && !github.event.release.prerelease
-          && needs.samenvoegen.result == 'success') ||
+          && (needs.samenvoegen.result == 'success'
+              || (needs.controle.result == 'success' && needs.controle.outputs.bestaat == 'true'))) ||
         (github.event.action == 'released' && needs.wachten.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
@@ -225,6 +277,7 @@ jobs:
       - name: X, X.Y en latest naar de hoogste gewone release
         run: |
           eval "$LOGIN"
+          eval "$IMAGE_LABEL"
           # de lijst pas hier ophalen, binnen de concurrency-groep
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           doelen="$(python3 -B tools/release_tags.py doelen < "$RUNNER_TEMP/releases.json")"
@@ -233,22 +286,18 @@ jobs:
 
           while read -r tag ver; do
             [ -n "$tag" ] || continue
-            if ! docker buildx imagetools inspect "$IMAGE:$ver" >/dev/null 2>&1; then
+            if ! image_label "$IMAGE:$ver" org.opencontainers.image.version; then
               echo "::warning::$IMAGE:$ver staat niet op ghcr.io; tag $tag blijft staan"
               continue
             fi
-            # de versie waar de tag nu naar wijst, uit het label van het image
-            # stderr apart: een waarschuwing van imagetools hoort niet in de JSON
-            current=""
-            if docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Image}}' \
-                > "$RUNNER_TEMP/image.json" 2> "$RUNNER_TEMP/inspect.err"; then
-              if ! current="$(python3 -B tools/release_tags.py label org.opencontainers.image.version < "$RUNNER_TEMP/image.json")"; then
-                echo "::error::Niet te lezen naar welke versie $IMAGE:$tag nu wijst"
-                exit 1
-              fi
-            elif ! grep -qiE "not found|unknown" "$RUNNER_TEMP/inspect.err"; then
-              echo "::error::Kan $IMAGE:$tag niet lezen: $(cat "$RUNNER_TEMP/inspect.err")"
+            if [ "$label" != "$ver" ]; then
+              echo "::error::$IMAGE:$ver heeft het versielabel $label"
               exit 1
+            fi
+            # de versie waar de tag nu naar wijst; leeg als hij nog niet bestaat
+            current=""
+            if image_label "$IMAGE:$tag" org.opencontainers.image.version; then
+              current="$label"
             fi
             rc=0
             python3 -B tools/release_tags.py hoger "$ver" "$current" || rc=$?
