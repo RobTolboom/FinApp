@@ -161,7 +161,7 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
   ingeklapt; uitklappen toont de categorieën.
 - **Uitgaven per maand** (voorstel B, gekozen op 2026-12-06): de staaf per
   maand wordt gestapeld per hoofdgroep in plaats van vast/variabel. De vaste
-  lasten staan al in de KPI's erboven. 2 px witte naad tussen de segmenten.
+  lasten staan al in de KPI's erboven. 1 px witte naad tussen de segmenten.
 - **Palet** (voorstel, nog af te stemmen op het canvas): acht kleuren voor
   de uitgavengroepen die in de staaf naast elkaar komen, en grijs voor
   Financieel en Niet ingedeeld. Van onder naar boven: Wonen `#059488`, Zorg
