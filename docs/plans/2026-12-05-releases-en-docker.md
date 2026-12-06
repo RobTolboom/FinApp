@@ -2,7 +2,7 @@
 
 Datum: 2026-12-05
 Branch: `docs/plan-releases-docker` (dit plan); uitvoering in drie PR's, zie *Takenlijst*
-Status: alle besluiten van 2026-12-05 verwerkt; deel A gemerged (#83), deel B gemerged (#84), deel C op `feat/release-workflow`
+Status: deel A (#83), B (#84) en C (#85) gemerged; deel D (ontwikkelimage `:dev`) toegevoegd op 2026-12-06, nog uit te voeren
 Issues: #73 (deel 2: versienummer), #25 (kant-en-klaar image), #43 (niet als root, healthcheck)
 
 Dit plan neemt het deel over versies uit
@@ -91,6 +91,32 @@ werkwijze met het ontwerpcanvas) blijft daar.
   *Releases*. In de app is dat een gewone link waarop je zelf klikt; de app
   haalt niets op. Geen apart `CHANGELOG.md`: dezelfde tekst op twee plekken
   bijhouden levert alleen verschillen op.
+
+- **Ontwikkelimage heet `:dev`** (besloten 2026-12-06): bij elke merge
+  naar `main` die de code of het image raakt. Niet `:nightly` (er wordt
+  niet op een vast tijdstip gebouwd) en niet `:main` (zegt niet dat het
+  onaf kan zijn). Alleen om te testen, op een kopie van de database. Geen
+  versienummer: het versielabel is `dev`, de commit staat in het label
+  `revision`, en de app toont *ontwikkelversie (abc1234)*. Niet
+  `X.Y.Z-dev`: volgens SemVer komt dat vóór `X.Y.Z`, terwijl het nieuwere
+  code is. Ook niet "na X.Y.Z" met de versie uit `app/version.py`: die is
+  op `main` niet altijd een uitgebrachte release.
+- **Vaste poorten** (besloten 2026-12-06): de app luistert in de container
+  op 8765; `FINAPP_PORT` zet je in de compose niet. De poort op de NAS kies
+  je met `ports: "<poort>:8765"`.
+
+  | Poort | Wat | Containernaam | Map op de NAS |
+  |---|---|---|---|
+  | 8765 | Productie (`:1`) | `finapp` | `/volume1/docker/finapp` |
+  | 8766 | Ontwikkelversie (`:dev`) | `finapp-dev` | `/volume1/docker/finapp-dev` |
+  | 8767 | Tijdelijke test van een branch | `finapp-test` | `/volume1/docker/finapp-test` |
+
+  8766 is op de Mac ook de poort voor de app uit de broncode met een
+  wegwerpdatabase (`CLAUDE.md`): 8766 betekent overal "ontwikkelversie,
+  niet je productiedatabase". Let op: `:dev` draait op een **kopie** van
+  je echte database, dus wel met echte gegevens. De app uit de broncode
+  toont geen *ontwikkelversie* (zonder Docker ontbreekt
+  `FINAPP_BUILD_VERSION`).
 
 ## Omvang
 
@@ -311,6 +337,93 @@ Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
     heeft daar een tekst in gewone taal, met **Let op** als je zelf iets
     moet doen.
 
+### Deel D: ontwikkelimage `:dev` van `main`
+
+Doel: de nieuwste stand van `main` als image op GHCR, om te testen vóór een
+release, zonder zelf te bouwen. Alleen voor testen, nooit voor dagelijks
+gebruik.
+
+- **Eén herbruikbare workflow voor het image**:
+  `.github/workflows/image.yml` met `on: workflow_call`. Invoer: de tag,
+  het versielabel en `vast` (waar of niet waar). Daarin wat in deel C voor
+  `release.yml` is gebouwd en gehard: per platform op een eigen runner
+  (`ubuntu-24.04`, `ubuntu-24.04-arm`) eerst `tools/docker_check.sh`, dan
+  bouwen en pushen als `<tag>-amd64` en `<tag>-arm64`, en samenvoegen tot
+  `<tag>` met de controle dat beide images van deze commit zijn.
+  `release.yml` en `dev.yml` roepen hem allebei aan.
+  - **`vast: true`** (releases): een bestaande tag met een andere commit
+    wordt geweigerd, en bestaat de tag al met deze commit, dan worden
+    bouwen en samenvoegen overgeslagen (zoals nu in `release.yml`).
+    **`vast: false`** (`dev`): de tag wordt elke keer overschreven; alleen
+    de controle dat beide platforms van dezelfde commit zijn, blijft.
+  - **Concurrency-groepen** in `image.yml` op basis van `inputs.tag` (niet
+    `github.event.release.tag_name`, dat bij een push leeg is), met een
+    eigen naam die niet gelijk is aan een groep in de aanroeper; anders
+    kunnen aanroeper en aangeroepen workflow op elkaar wachten.
+  - **Echt op één plek**: `env:` op workflowniveau gaat niet mee naar een
+    herbruikbare workflow, en `release.yml` heeft dezelfde shell nodig voor
+    *Wachten* en *Tags verplaatsen*. Daarom komen `CHECKOUT`, `LOGIN` en
+    `image_label` in een script `tools/ghcr.sh`, dat elke stap na
+    *Code ophalen* inleest (`source tools/ghcr.sh`); het ophalen van de
+    code zelf blijft een korte regel per workflow.
+  - Bij de uitvoering controleren dat `local_only` een herbruikbare
+    workflow uit dezelfde repository toestaat; zo niet, dan eerst terug
+    naar de eigenaar.
+- **`.github/workflows/dev.yml`** (nieuw), `on: push: branches: [main]` en
+  `workflow_dispatch`, alleen in deze repository en alleen vanaf `main`
+  (`if: github.repository == 'RobTolboom/FinApp' && github.ref ==
+  'refs/heads/main'`; met de hand starten vanaf een andere branch zou code
+  zonder review onder `:dev` zetten), met
+  `permissions: contents: read, packages: write`. Code ophalen zoals in
+  `controle.yml`, `tools/privacy_check.py`, dan `image.yml` met tag `dev`
+  en versielabel `dev`, `vast: false`.
+  - Alleen bouwen als er iets verandert in `app/`, `Dockerfile`,
+    `.dockerignore`, `LICENSE`, `tools/docker_check.sh`,
+    `tools/release_tags.py`, `tools/ghcr.sh` of de workflowbestanden zelf
+    (`paths:`); met `workflow_dispatch` kan het altijd (vanaf `main`).
+  - `concurrency: dev-image` met `cancel-in-progress: true`: alleen de
+    nieuwste `main` telt. Een afgebroken run laat geen mengsel achter:
+    samenvoegen controleert dat beide platforms van dezelfde commit zijn.
+- **Zichtbaar in de app** dat het geen release is:
+  - het `Dockerfile` zet de build-args ook in de omgeving:
+    `FINAPP_BUILD_VERSION=${VERSION}` en `FINAPP_BUILD_REVISION=${REVISION}`
+    (niet `FINAPP_IMAGE`: die naam gebruikt de compose al);
+  - wijkt `FINAPP_BUILD_VERSION` af van `VERSION` in `app/version.py`, dan
+    is het geen release-image. De app toont dan *ontwikkelversie
+    (abc1234)* in plaats van het versienummer: in de startregel, in
+    `/api/data` en onder *Instellingen → Opslag*, met de codehash zoals
+    altijd. De commit is daar een gewone link naar die commit op GitHub
+    (nieuw tabblad; de app haalt niets op). Korte hash en link alleen als
+    `FINAPP_BUILD_REVISION` een echte commit-hash is (40 hextekens); anders,
+    zoals bij een zelf gebouwd image (`REVISION=unknown`), alleen
+    *ontwikkelversie*. Zonder Docker, of met een
+    release-image, blijft alles zoals nu. Ook een zelf gebouwd image
+    (`docker build` zonder build-args, versie `dev`) toont zo
+    *ontwikkelversie*;
+  - raakt het scherm Opslag, dus ook het canvas *FinApp – Schermen*.
+- **Raakt de releases niet**: *Tags verplaatsen* maakt alleen tags uit de
+  lijst `doelen`, en die komt uit de gewone releases op GitHub; een image
+  `:dev` komt daar nooit in. `1`, `X.Y` en `latest` krijgen dus nooit een
+  ontwikkelversie.
+- **Hetzelfde package** `finapp`: zodra dat openbaar is, is `:dev` dat ook.
+  Daarom een duidelijke waarschuwing in de README.
+- **`README.md`**, kort kopje *Ontwikkelversie (`:dev`)*: wat het is, dat
+  het onaf kan zijn, alleen op een **kopie** van je database (een
+  omzetting in `main` die nog niet in een release zit, maakt de database
+  onbruikbaar voor de releaseversie), en hoe: een aparte map
+  `/volume1/docker/finapp-dev`, met in de `.env`
+  `FINAPP_IMAGE=ghcr.io/robtolboom/finapp:dev`, en in de compose
+  `container_name: finapp-dev` en poort `8766:8765` (zie *Besluiten*).
+- **`docs/release.md`**: één alinea dat `:dev` bij elke merge naar `main`
+  verschijnt en niets met releases te maken heeft.
+- **Tests**: de weergave van de ontwikkelversie in `app.py` (wel of geen
+  release-image, met en zonder omgevingsvariabelen);
+  `tests/test_release_tags.py` krijgt een geval dat een release met tag
+  `dev` niet meetelt (extra; de echte garantie is hierboven beschreven).
+- **Bekend punt**: elke build maakt de vorige `:dev` tot een versie zonder
+  tag op GHCR. Die blijven voorlopig staan (een openbaar package kost geen
+  opslag); opruimen kan later met `gh api`, als `GITHUB_TOKEN` dat mag.
+
 ## Takenlijst
 
 1. Dit plan goedkeuren.
@@ -329,9 +442,20 @@ Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
    `1.0.0`. Concept voor de releasetekst met `tools/release.py`.
 6. Eigenaar publiceert `v1.0.0` als prerelease, test `1.0.0` op de NAS en
    maakt de release daarna gewoon; package openbaar maken.
-7. Eigenaar stapt op de NAS over naar het image en zet de geplande taak aan.
+7. Eigenaar stapt op de NAS over naar het image; bijwerken doet voorlopig
+   Watchtower (of een geplande taak). Let op: Watchtower heeft de
+   Docker-socket nodig (rechten gelijk aan root op de NAS) en de repository
+   `containrrr/watchtower` is sinds december 2025 gearchiveerd (laatste
+   release v1.7.1, november 2023). Een alternatief zoeken is een los
+   project van de eigenaar; de geplande taak in de README werkt zonder.
 8. Andere gebruikers van een bestaande installatie informeren over de
    overstap.
+9. **Docs-PR** `docs/plan-dev-image`: deel D en de vaste poorten in dit
+   plan en in `CLAUDE.md`.
+10. **PR D** `feat/dev-image` (deel D): `image.yml`, `dev.yml`, `release.yml`
+    via `image.yml`, de weergave in de app (met het canvas), README en
+    `docs/release.md`. Aparte goedkeuring voor de workflows. Daarna een
+    release opnieuw proberen als prerelease, omdat `release.yml` verandert.
 
 ## Risico's
 
@@ -349,6 +473,9 @@ Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
 | De runner voor arm64 werkt anders dan verwacht | Eerste proef op een prerelease; lukt arm64 niet, dan eerst alleen amd64 en arm64 in een vervolg |
 | Codehash verschilt tussen besturingssystemen door regeleinden | In Docker en op Linux gelijk; voor een git-kloon op Windows noemt `docs/release.md` dit; `.gitattributes` alleen als het nodig blijkt (apart vragen) |
 | Automatisch bijwerken over een omzetting heen is niet terug te draaien zonder back-up | De back-up gebeurt vanzelf; de README beschrijft teruggaan stap voor stap |
+| Iemand gebruikt `:dev` voor dagelijks gebruik en krijgt een onaffe versie of een omzetting die de release weigert | De app toont *ontwikkelversie*; waarschuwing in README en `docs/release.md`; `:dev` staat nooit als standaard in de compose; alleen op een kopie van de database testen |
+| `:dev` komt per ongeluk in `1` of `latest` | *Tags verplaatsen* maakt alleen tags uit de gewone releases op GitHub; `:dev` is geen release |
+| Twee workflows lopen uit elkaar bij een fix | Bouwen en samenvoegen staan op één plek: `image.yml` |
 
 ## Acceptatiecriteria
 
@@ -366,7 +493,8 @@ Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
 - De codehash is gelijk in een schone kloon, in een werkmap met losse
   bestanden (`.DS_Store`, `@eaDir`) en in het image.
 - Op de DS920+ draait FinApp vanaf `ghcr.io/robtolboom/finapp:1` met de
-  bestaande database; de geplande taak werkt het bij zonder handwerk.
+  bestaande database; Watchtower (of een geplande taak) werkt het bij
+  zonder handwerk.
 - Het image bevat geen bestanden buiten `app/` en `LICENSE`
   (`docker run --rm --entrypoint find … /app`).
 - De README beschrijft installeren, overstappen, bijwerken (met de hand en
@@ -375,6 +503,13 @@ Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
 - Elke release op GitHub heeft een tekst in gewone taal met *Nieuw* en/of
   *Opgelost*, en **Let op** bij een omzetting van de database of een
   major-versie. De link *Wat is er veranderd?* in de app opent die pagina.
+
+- Na een merge naar `main` die `app/` raakt, staat
+  `ghcr.io/robtolboom/finapp:dev` voor amd64 en arm64 op GHCR, met als
+  revisie die commit; `1`, `X.Y` en `latest` zijn niet veranderd.
+- Een container van `:dev` toont in de startregel en onder *Instellingen →
+  Opslag* *ontwikkelversie (abc1234)*; een container van een release toont
+  het versienummer, zoals nu.
 
 ## Buiten de omvang
 
