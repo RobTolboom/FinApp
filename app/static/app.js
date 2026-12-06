@@ -269,7 +269,9 @@ function renderOverview() {
     (r.partialExcluded ? `, lopende maand ${monthLabel(r.endKey)} niet meegeteld` : "");
   const expSecs = sections.filter((g) => g.kind === "expense");
   const shownSecs = expSecs.filter((g) => r.months.some((k) => (monthly[k].bySec[g.name] || 0) > 0));
-  const hasData = exp !== 0 || inc !== 0;
+  const hasData = txs.some((t) => t.kind === "expense" || t.kind === "income");
+  const hasIncome = r.months.some((k) => monthly[k].income !== 0);
+  const incList = sectionList(sections.filter((g) => g.kind === "income"), incCat, nMonths, meta, true);
 
   $("#tab-overview").innerHTML = `
     ${staleNotices()}
@@ -283,24 +285,24 @@ function renderOverview() {
         <div class="h">${eur(avgExp * 12, 1)} per jaar, excl. overboekingen</div></div>
       <div class="kpi"><div class="l">Gem. inkomsten per maand</div><div class="v">${eur(avgInc, 1)}</div>
         <div class="h">${eur(avgInc * 12, 1)} per jaar</div></div>
-      <div class="kpi"><div class="l">${avgNet < 0 ? "Gem. tekort per maand" : "Gem. overschot per maand"}</div>
-        <div class="v ${avgNet < 0 ? "deficit" : "surplus"}">${eur(Math.abs(avgNet), 1)}</div>
+      <div class="kpi"><div class="l">${isDeficit(avgNet) ? "Gem. tekort per maand" : "Gem. overschot per maand"}</div>
+        <div class="v ${isDeficit(avgNet) ? "deficit" : "surplus"}">${eur(Math.abs(avgNet), 1)}</div>
         <div class="h">${eur(Math.abs(avgNet) * 12, 1)} per jaar</div></div>
     </div>
     <div class="grid2">
       <div class="panel">
         <h2>Uitgaven en inkomsten per maand <span class="muted" style="font-weight:400;font-size:12.5px">per hoofdgroep</span></h2>
         ${hasData ? `<div class="legend wrap">${shownSecs.map((g) => `<span><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join("")}
-          <span><svg class="incsym" width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5"/><circle cx="11" cy="5" r="3.5"/></svg>Inkomsten</span></div>
-        ${sectionChart(r.months, monthly, expSecs)}
-        <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(periodTxt)}. Lijn boven de staaf: geld over; lijn in de staaf: meer uitgegeven dan binnengekomen.</p>`
+          ${hasIncome ? `<span><svg class="incsym" width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5"/><circle cx="11" cy="5" r="3.5"/></svg>Inkomsten</span>` : ""}</div>
+        ${sectionChart(r.months, monthly, expSecs, hasIncome)}
+        <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(periodTxt)}.${hasIncome ? " Lijn boven de staaf: geld over; lijn in de staaf: meer uitgegeven dan binnengekomen." : ""}</p>`
         : '<p class="muted">Geen gegevens in deze periode.</p>'}
         ${yearTable()}
       </div>
       <div class="panel">
         <h2>Per hoofdgroep <span class="muted" style="font-weight:400;font-size:12.5px">gemiddeld</span></h2>
         ${sectionList(expSecs, byCat, nMonths, meta, false) || '<p class="muted">Geen uitgaven in deze periode.</p>'}
-        ${Object.keys(incCat).length ? `<h3>Inkomsten</h3>${sectionList(sections.filter((g) => g.kind === "income"), incCat, nMonths, meta, true)}` : ""}
+        ${incList ? `<h3>Inkomsten</h3>${incList}` : ""}
         <p class="muted" style="font-size:12px;margin:12px 0 0">De balk van een hoofdgroep loopt tot de grootste groep; de tinten zijn de categorieën.
           Uitgeklapt tonen de dunne balkjes het aandeel van een categorie binnen haar groep. Inkomsten hebben een eigen schaal en tellen niet mee in de uitgaven.
           Klik op een hoofdgroep om uit of in te klappen, op een categorie voor de transacties.</p>
@@ -312,10 +314,26 @@ function sectionOf(category, meta) {
   return (meta[category] || {}).section || "Niet ingedeeld";
 }
 
-// Aandeel als tekst: onder 1% wordt "<1%".
+// Aandeel als tekst: alles onder 1% wordt "<1%".
 function pctText(v, total) {
-  const p = Math.round((100 * v) / total);
-  return v > 0 && p === 0 ? "<1%" : p + "%";
+  const p = (100 * v) / total;
+  return v > 0 && p < 1 ? "<1%" : Math.round(p) + "%";
+}
+
+// Een tekort pas als het op hele euro's afgeronde bedrag negatief is, zodat
+// er geen rood "€ 0" verschijnt.
+function isDeficit(cents) {
+  return Math.round(cents / 100) < 0;
+}
+
+/* Verdeelt een netto totaal over de positieve delen: negatieve delen tellen
+   als 0 en verkleinen de positieve naar verhouding, zodat de delen samen
+   precies het netto totaal zijn (of 0 als dat negatief is). */
+function scaledParts(values) {
+  const pos = values.reduce((a, v) => a + Math.max(0, v), 0);
+  const net = values.reduce((a, v) => a + v, 0);
+  const f = pos > 0 && net > 0 ? net / pos : 0;
+  return values.map((v) => Math.max(0, v) * f);
 }
 
 /* De lijst per hoofdgroep: per groep één regel (in- en uit te klappen) met
@@ -330,15 +348,17 @@ function sectionList(groups, byCat, nMonths, meta, income) {
     const pos = items.reduce((a, x) => a + Math.max(0, x.v), 0);
     const net = items.reduce((a, x) => a + x.v, 0);
     return { g, items, pos, net };
-  }).filter((x) => x.net > 0).sort((a, b) => b.net - a.net);
+  }).filter((x) => x.items.length).sort((a, b) => b.net - a.net);
   if (!rows.length) return "";
-  const scale = Math.max(...rows.map((x) => x.pos));
+  // de balk van een groep is het nettobedrag; de schaal is de grootste groep
+  const scale = Math.max(1, ...rows.map((x) => x.net));
   const colorOf = (c, i) => (income ? `var(--ink);opacity:${Math.max(0.45, 1 - i * 0.15)}` : (meta[c] || {}).color || "#999");
   return `<div class="grouplist">
     <div class="sectionrow cathdr"><div></div><div></div><div class="catval">per maand</div><div class="catval">per jaar</div></div>
     ${rows.map(({ g, items, pos, net }) => {
       const isOpen = open.has(g.name);
-      const segs = items.map((x, i) => x.v > 0 ? `<span style="width:${(x.v / scale) * 100}%;background:${colorOf(x.name, i)}" title="${esc(x.name)}: ${eur(x.v / nMonths)} per maand"></span>` : "").join("");
+      const parts = scaledParts(items.map((x) => x.v));
+      const segs = items.map((x, i) => parts[i] > 0 ? `<span style="width:${(parts[i] / scale) * 100}%;background:${colorOf(x.name, i)}" title="${esc(x.name)}: ${eur(x.v / nMonths)} per maand"></span>` : "").join("");
       return `<button class="grouprow sectionrow" data-section="${esc(g.name)}" aria-expanded="${isOpen}">
           <span class="gname"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${isOpen ? "M2.5 4 6 7.5 9.5 4" : "M4 2.5 7.5 6 4 9.5"}"/></svg><span class="dot" style="background:${income ? "var(--ink)" : g.color}"></span>${esc(g.name)}</span>
           <span class="segtrack">${segs}</span>
@@ -379,25 +399,26 @@ function yearTable() {
         const partial = n < 12 ? ` <span class="muted" style="font-size:12px">(${n} mnd)</span>` : "";
         return `<tr><td>${k}${partial}</td><td class="num">${eur(y.fixed, 1)}</td><td class="num">${eur(y.var, 1)}</td>
           <td class="num"><strong>${eur(exp, 1)}</strong></td><td class="num">${eur(y.inc, 1)}</td>
-          <td class="num ${net < 0 ? "deficit" : "surplus"}">${net < 0 ? "−" + eur(-net, 1) : eur(net, 1)}</td></tr>`;
+          <td class="num ${isDeficit(net) ? "deficit" : "surplus"}">${isDeficit(net) ? "−" + eur(-net, 1) : eur(Math.max(0, net), 1)}</td></tr>`;
       }).join("")}
     </table>
     <p class="muted" style="font-size:12px;margin:6px 0 0">Werkelijke totalen; onvolledige jaren tellen alleen de maanden met gegevens.</p>`;
 }
 
-/* Hoogtes in de gestapelde maandgrafiek: per maand het netto bedrag per
-   hoofdgroep, negatief telt als 0. */
+/* Hoogtes in de gestapelde maandgrafiek: samen precies de netto uitgaven van
+   de maand; een groep met meer terugbetalingen dan uitgaven telt als 0 en
+   verkleint de andere naar verhouding. */
 function stackValues(month, order) {
-  return order.map((g) => Math.max(0, month.bySec[g.name] || 0));
+  return scaledParts(order.map((g) => month.bySec[g.name] || 0));
 }
 
 /* Uitgaven per maand gestapeld per hoofdgroep (van onder naar boven in de
    volgorde van de groepen), met de inkomsten als lijn erover. De y-as loopt
    tot het hoogste van uitgaven en inkomsten. */
-function sectionChart(months, monthly, order) {
+function sectionChart(months, monthly, order, withIncome = true) {
   const W = 640, H = 240, pl = 52, pb = 26, pt = 10, pr = 8;
   const stacks = months.map((k) => stackValues(monthly[k], order));
-  const max = Math.max(1, ...stacks.map((v) => v.reduce((a, b) => a + b, 0)), ...months.map((k) => monthly[k].income));
+  const max = Math.max(1, ...stacks.map((v) => v.reduce((a, b) => a + b, 0)), ...months.map((k) => (withIncome ? monthly[k].income : 0)));
   const { step, top } = axisScale(max);
   const cw = (W - pl - pr) / months.length;
   const bw = Math.max(3, Math.min(34, cw * 0.66));
@@ -420,15 +441,19 @@ function sectionChart(months, monthly, order) {
     let base = 0;
     stacks[i].forEach((v, j) => {
       const h = y(base) - y(base + v);
+      // 1 px naad tussen segmenten; een heel klein segment blijft een dunne streep
       if (h > 1.5) s += `<rect x="${x}" y="${y(base + v) + 0.5}" width="${bw}" height="${h - 1}" rx="1.5" style="fill:${order[j].color}"/>`;
+      else if (v > 0) s += `<rect x="${x}" y="${y(base + v)}" width="${bw}" height="${Math.max(h, 0.75)}" style="fill:${order[j].color}"/>`;
       base += v;
     });
     s += `</g>`;
-    pts.push([x + bw / 2, y(m.income), tip]);
+    pts.push([x + bw / 2, y(Math.max(0, m.income)), tip]);   // negatief op de nullijn; de tooltip toont het bedrag
     if (i % every === 0) s += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${monthLabel(k)}</text>`;
   });
-  s += `<polyline class="incline" points="${pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")}"/>`;
-  s += pts.map(([px, py, tip]) => `<g class="hover"><title>${esc(tip)}</title><circle class="incdot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5"/></g>`).join("");
+  if (withIncome) {
+    s += `<polyline class="incline" points="${pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")}"/>`;
+    s += pts.map(([px, py, tip]) => `<g class="hover"><title>${esc(tip)}</title><circle class="incdot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5"/></g>`).join("");
+  }
   return s + "</svg>";
 }
 
@@ -561,7 +586,7 @@ function renderTrends() {
       <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin:14px 0 10px">
         <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(totInc, 1)}</div></div>
         <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(totExp, 1)}</div></div>
-        <div class="kpi"><div class="l">${totInc - totExp < 0 ? "Tekort" : "Overschot"}</div><div class="v ${totInc - totExp < 0 ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(totInc - totExp), 1)}</div></div>
+        <div class="kpi"><div class="l">${isDeficit(totInc - totExp) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(totInc - totExp) ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(totInc - totExp), 1)}</div></div>
         <div class="kpi"><div class="l">Spaarpercentage</div><div class="v" style="font-size:20px">${rate}%</div><div class="h">overschot als deel van inkomsten</div></div>
       </div>
       <div class="legend"><span><i class="sw-inc"></i>Inkomsten</span><span><i class="sw-exp"></i>Uitgaven</span></div>
@@ -658,7 +683,7 @@ function renderProjects() {
             </div>
             <p class="muted" style="font-size:12.5px;margin:4px 0 10px">${s.txs.length} transacties${s.from ? ` · ${fmtDate(s.from)} t/m ${fmtDate(s.to)}` : ""}${s.refunds ? ` · ${eur(s.refunds)} terugontvangen` : ""}</p>
             ${cats.length ? `<div class="stackbar">${cats.map(([c, v]) => `<span style="width:${(v / tot) * 100}%;background:${secColor(c)}" title="${esc(c)}: ${eur(v)}"></span>`).join("")}</div>
-            <div class="stacklegend">${cats.slice(0, 6).map(([c, v]) => `<span><i style="background:${secColor(c)}"></i>${esc(c)} ${eur(v, 1)}</span>`).join("")}</div>` : '<p class="muted">Nog geen uitgaven met dit label.</p>'}
+            <div class="stacklegend">${cats.map(([c, v]) => `<span><i style="background:${secColor(c)}"></i>${esc(c)} ${eur(v, 1)}</span>`).join("")}</div>` : '<p class="muted">Nog geen uitgaven met dit label.</p>'}
             <div class="row" style="margin-top:10px;gap:14px">
               <button class="link small" data-labelfilter="${l.id}">Transacties bekijken</button>
               <button class="link small" data-renamelabel="${l.id}">Hernoemen</button>
@@ -938,7 +963,7 @@ function yearReview() {
     <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
       <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(E, 1)}</div></div>
       <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(I, 1)}</div></div>
-      <div class="kpi"><div class="l">${I - E < 0 ? "Tekort" : "Overschot"}</div><div class="v ${I - E < 0 ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(I - E), 1)}</div><div class="h">${I > 0 ? Math.round(((I - E) / I) * 100) + "% van de inkomsten" : ""}</div></div>
+      <div class="kpi"><div class="l">${isDeficit(I - E) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(I - E) ? "deficit" : "surplus"}" style="font-size:20px">${eur(Math.abs(I - E), 1)}</div><div class="h">${I > 0 ? Math.round((Math.abs(I - E) / I) * 100) + (isDeficit(I - E) ? "% meer uitgegeven dan binnengekomen" : "% van de inkomsten") : ""}</div></div>
       <div class="kpi"><div class="l">Duurste maand</div><div class="v" style="font-size:20px">${mSorted[0] ? monthLabel(mSorted[0][0]) : "–"}</div>
         <div class="h">${mSorted[0] ? eur(mSorted[0][1], 1) + (mSorted.length > 1 ? ` · zuinigste: ${monthLabel(mSorted[mSorted.length - 1][0])} ${eur(mSorted[mSorted.length - 1][1], 1)}` : "") : ""}</div></div>
     </div>
