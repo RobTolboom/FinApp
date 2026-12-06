@@ -117,8 +117,6 @@ main { max-width: 1240px; margin: 0 auto; padding: 22px 28px 60px; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 svg text { fill: var(--muted); font-size: 11px; }
-.bar-fixed { fill: var(--fixed); }
-.bar-var { fill: var(--var); }
 .gridline { stroke: var(--line); }
 svg .hover:hover { opacity: .8; cursor: pointer; }
 
@@ -231,3 +229,33 @@ table.parts td { vertical-align: middle; }
 .groupcard h4 { margin: 0 0 8px; font-size: 13.5px; display: flex; align-items: center; gap: 2px; }
 .groupcard h4 .tag { margin-left: auto; }
 .groupcard ul, .ownlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* Overzicht: lijst per hoofdgroep en maandgrafiek met inkomstenlijn (#95) */
+.legend.wrap { flex-wrap: wrap; gap: 6px 14px; }
+.grouplist { display: flex; flex-direction: column; gap: 2px; }
+.sectionrow { display: grid; grid-template-columns: 160px 1fr 70px 80px; align-items: center; gap: 10px; }
+.sectionrow.cathdr { font-size: 11.5px; color: var(--muted); padding: 0 4px; }
+.grouprow { width: 100%; border: 0; background: none; padding: 6px 4px; border-radius: 6px; text-align: left; color: var(--ink); }
+.grouprow:hover, .grouprow:focus-visible { background: var(--bg); }
+.grouprow .gname { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.grouprow .gname svg { flex: none; }
+.grouprow .gname svg path { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.grouprow .dot { margin-right: 0; }
+.segtrack { height: 12px; background: var(--line); border-radius: 3px; overflow: hidden; display: flex; gap: 1px; }
+.segtrack span { display: block; height: 100%; }
+.groupsub { margin: 0 0 6px; padding: 4px 0 6px; border-bottom: 1px dashed var(--line); }
+.catrow.subrow { padding: 3px 4px; }
+.subrow .catname { padding-left: 26px; }
+.subrow .catval { font-size: 12.5px; }
+.subcell { display: flex; align-items: center; gap: 8px; }
+.subtrack { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; display: flex; }
+.subtrack span { display: block; height: 100%; }
+.subpct { font-size: 11.5px; color: var(--muted); width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.kpi .v.surplus, td.surplus { color: var(--pos); }
+.kpi .v.deficit, td.deficit { color: var(--neg); }
+.incline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.incdot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.incsym { vertical-align: -1px; margin-right: 5px; }
+.incsym line { stroke: var(--ink); stroke-width: 2; }
+.incsym circle { fill: var(--ink); stroke: var(--panel); stroke-width: 1.5; }
+@media (max-width: 520px) { .sectionrow { grid-template-columns: 140px 1fr 72px 80px; } }
