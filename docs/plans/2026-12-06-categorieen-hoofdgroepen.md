@@ -159,8 +159,20 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
 
 - **Overzicht**: per hoofdgroep één regel met het totaal, standaard
   ingeklapt; uitklappen toont de categorieën.
-- **Grafieken**: een gestapelde staaf per hoofdgroep met de categorieën als
-  tinten. Welke grafieken dit krijgen, bepalen we op het canvas.
+- **Uitgaven per maand** (voorstel B, gekozen op 2026-12-06): de staaf per
+  maand wordt gestapeld per hoofdgroep in plaats van vast/variabel. De vaste
+  lasten staan al in de KPI's erboven. 2 px witte naad tussen de segmenten.
+- **Palet** (voorstel, nog af te stemmen op het canvas): acht kleuren voor
+  de uitgavengroepen die in de staaf naast elkaar komen, en grijs voor
+  Financieel en Niet ingedeeld. Van onder naar boven: Wonen `#059488`, Zorg
+  `#c65954`, Financieel `#7d8791`, Media & software `#c29733`, Huishouden
+  `#4d8b50`, Vervoer `#3a75af`, Vrije tijd `#d77e49`, Vakantie `#7163b2`,
+  Overige uitgaven `#c77596`, Niet ingedeeld `#b5aea3`. Inkomsten
+  `#2e7d4f` en Overboekingen `#9aa5b1` komen niet in de staaf. De acht
+  kleuren zijn gecontroleerd op kleurenblindheid tussen buren in de staaf
+  (slechtste paar ΔE 8,8, norm ≥ 8); oker haalt geen 3:1 tegen wit, dus
+  bedragen staan altijd ook als tekst in de lijst ernaast. Categorieën
+  krijgen tinten van hun groepskleur.
 - **Trends**: in de keuzelijst de hoofdgroepen als `optgroup`, en een
   hoofdgroep zelf ook te kiezen.
 - **Transacties**: de keuzelijst per transactie en het filter gegroepeerd
