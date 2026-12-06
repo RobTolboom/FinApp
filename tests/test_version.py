@@ -82,6 +82,16 @@ class CodeHashTest(unittest.TestCase):
         (self.dir / "finapp.db").write_bytes(b"SQLite")
         self.assertEqual(version.code_hash(self.dir), before)
 
+    def test_docker_image_gets_every_kind_of_code_file(self):
+        # Het image en tools/docker_check.sh volgen CODE_SUFFIXES; een nieuw
+        # bestandstype dat daar ontbreekt, ontbreekt anders in het image (#92).
+        copies = [line for line in (ROOT / "Dockerfile").read_text().splitlines()
+                  if line.startswith("COPY app/")]
+        check = (ROOT / "tools" / "docker_check.sh").read_text()
+        for suffix in version.CODE_SUFFIXES:
+            self.assertTrue(any("*" + suffix in line for line in copies), suffix)
+            self.assertIn("-name '*%s'" % suffix, check)
+
     def test_unreadable_file_gives_unknown(self):
         # Met mock: in CI draaien de tests als root, die alles mag lezen.
         with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("geen toegang")):

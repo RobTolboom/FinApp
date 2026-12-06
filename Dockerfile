@@ -48,7 +48,7 @@ RUN groupadd --gid 1000 finapp \
 # hoort die hier; tools/docker_check.sh vergelijkt de lijst met bestanden.
 COPY LICENSE /usr/share/doc/finapp/LICENSE
 COPY app/*.py /app/
-COPY app/static/*.html app/static/*.js app/static/*.css /app/static/
+COPY app/static/*.html app/static/*.js app/static/*.css app/static/*.svg /app/static/
 # COPY neemt de rechten van de bestanden in de checkout over; die hangen af
 # van de umask en ACL's daar. Vast zetten: iedereen mag lezen, niemand
 # behalve root mag schrijven, ook niet finapp of een gekozen gebruiker.
