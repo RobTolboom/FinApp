@@ -113,9 +113,43 @@ function inRange(t, r) { const k = monthKey(t.date); return k >= r.from && k <= 
 /* ------------------------------------------------------------ helpers */
 
 function catMeta() {
-  const m = {};
+  const m = Object.create(null);   // categorienamen als sleutel, ook "constructor"
   S.data.categories.forEach((c) => (m[c.name] = c));
   return m;
+}
+
+// Een keuze in een filter is een categorie ("c:Naam") of een hele hoofdgroep
+// ("g:Naam"); het voorvoegsel voorkomt verwarring met een eigen categorie die
+// zo heet als een groep (#95). Ontleden gebeurt alleen hier.
+function parsePick(v) {
+  const s = String(v || "");
+  if (s.startsWith("g:")) return { group: s.slice(2), label: s.slice(2) };
+  if (s.startsWith("c:")) return { cat: s.slice(2), label: s.slice(2) };
+  return {};
+}
+function matchesPick(pick, t, meta) {
+  if (pick.group) return (meta[t.category] || {}).section === pick.group;
+  if (pick.cat) return t.category === pick.cat;
+  return true;
+}
+function pickColor(pick, meta) {
+  if (pick.group) return ((S.data.sections || []).find((g) => g.name === pick.group) || {}).color || "#888";
+  return (meta[pick.cat] || {}).color || "#888";
+}
+
+// Opties per hoofdgroep (optgroup). Met groups: true komt bovenaan elke groep
+// een optie voor de hele groep, en krijgen alle waarden een voorvoegsel.
+function groupedOptions(cats, selected, { groups = false, only = null } = {}) {
+  const by = {};
+  cats.forEach((c) => (by[c.section] = by[c.section] || []).push(c));
+  return (S.data.sections || []).filter((g) => by[g.name] && (!only || only(g))).map((g) => {
+    const opts = by[g.name].map((c) => {
+      const v = groups ? "c:" + c.name : c.name;
+      return `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(c.name)}</option>`;
+    });
+    if (groups) opts.unshift(`<option value="${esc("g:" + g.name)}" ${"g:" + g.name === selected ? "selected" : ""}>${esc(g.name)} (hele groep)</option>`);
+    return `<optgroup label="${esc(g.name)}">${opts.join("")}</optgroup>`;
+  }).join("");
 }
 
 function coverageText() {
@@ -208,7 +242,7 @@ function renderOverview() {
 
   const monthly = {};
   r.months.forEach((k) => (monthly[k] = { fixed: 0, var: 0, income: 0 }));
-  const byCat = {};
+  const byCat = Object.create(null);
   let exp = 0, inc = 0;
   for (const t of txs) {
     const m = monthly[monthKey(t.date)];
@@ -265,7 +299,7 @@ function renderOverview() {
           ${cats.map(([name, v]) => {
             const col = (meta[name] || {}).color || "#999";
             const wT = (v.total / maxCat) * 100, wF = (v.fixed / maxCat) * 100;
-            return `<div class="catrow" data-cat="${esc(name)}" title="${esc(name)}: ${eur(v.total / nMonths)} per maand, waarvan ${eur(v.fixed / nMonths)} vast">
+            return `<div class="catrow" data-cat="${esc("c:" + name)}" title="${esc(name)}: ${eur(v.total / nMonths)} per maand, waarvan ${eur(v.fixed / nMonths)} vast">
               <div class="catname"><span class="dot" style="background:${col}"></span>${esc(name)}</div>
               <div class="cattrack"><span style="width:${wF}%;background:${col}"></span><span style="width:${wT - wF}%;background:${col};opacity:.45"></span></div>
               <div class="catval num">${eur(v.total / nMonths, 1)}</div>
@@ -415,21 +449,28 @@ function renderTrends() {
   const rate = totInc > 0 ? Math.round(((totInc - totExp) / totInc) * 100) : 0;
 
   // 2. Categorie door de tijd
-  const expenseCats = S.data.categories.filter((c) => c.kind === "expense").map((c) => c.name);
-  const totals = {};
+  const expenseCats = S.data.categories.filter((c) => c.kind === "expense");
+  const totals = Object.create(null);
   for (const t of S.data.transactions)
     if (!t.excluded && t.kind === "expense" && months.includes(monthKey(t.date))) totals[t.category] = (totals[t.category] || 0) - t.amount;
-  const ranked = expenseCats.filter((c) => totals[c] > 0).sort((a, b) => totals[b] - totals[a]);
-  if (!S.trendCat || !ranked.includes(S.trendCat)) S.trendCat = ranked.find((c) => c !== "Wonen") || ranked[0];
-  const cat = S.trendCat;
-  const catData = cat ? monthSums(months, (t) => t.category === cat && t.kind === "expense") : {};
+  const shownCats = expenseCats.filter((c) => totals[c.name] > 0);
+  const ranked = shownCats.map((c) => c.name).sort((a, b) => totals[b] - totals[a]);
+  const choices = new Set(shownCats.flatMap((c) => ["c:" + c.name, "g:" + c.section]));
+  // standaard de grootste uitgavencategorie behalve de woonlasten
+  if (!S.trendCat || !choices.has(S.trendCat)) {
+    const first = ranked.find((c) => c !== "Huur & hypotheek") || ranked[0];
+    S.trendCat = first ? "c:" + first : "";
+  }
+  const pick = parsePick(S.trendCat);
+  const cat = pick.label;
+  const catData = cat ? monthSums(months, (t) => matchesPick(pick, t, meta) && t.kind === "expense") : {};
   const catAvg = cat ? months.reduce((a, k) => a + catData[k], 0) / n : 0;
-  const col = (meta[cat] || {}).color || "#888";
+  const col = pickColor(pick, meta);
 
   // 3. Vergelijking met dezelfde periode een jaar eerder
   const prev = months.map((k) => addMonths(k, -12));
   const prevSet = new Set(prev), curSet = new Set(months);
-  const cmp = {};
+  const cmp = Object.create(null);
   for (const t of S.data.transactions) {
     if (t.excluded || t.kind !== "expense") continue;
     const k = monthKey(t.date);
@@ -474,11 +515,11 @@ function renderTrends() {
       <div class="panel">
         <div class="row" style="justify-content:space-between">
           <h2 style="margin:0">Categorie door de tijd</h2>
-          <select id="trend-cat">${ranked.map((c) => `<option ${c === cat ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+          <select id="trend-cat">${groupedOptions(shownCats, S.trendCat, { groups: true })}</select>
         </div>
         <p class="muted" style="font-size:12.5px;margin:6px 0 10px">${cat ? `Gemiddeld ${eur(catAvg, 1)} per maand, ${eur(catAvg * 12, 1)} per jaar` : ""}</p>
         ${cat ? barChart(months, [{ name: cat, data: catData, cls: "bar-cat", color: col }], { label: cat + " per maand", avg: catAvg, h: 210 }) : ""}
-        <p style="margin:8px 0 0"><button class="link small" data-cat="${esc(cat || "")}">Transacties bekijken</button></p>
+        <p style="margin:8px 0 0"><button class="link small" data-cat="${esc(S.trendCat || "")}">Transacties bekijken</button></p>
       </div>
 
       <div class="panel">
@@ -494,7 +535,7 @@ function renderTrends() {
             const bar = x.d >= 0
               ? `<span class="dbar up" style="left:50%;width:${w}%"></span>`
               : `<span class="dbar down" style="left:${50 - w}%;width:${w}%"></span>`;
-            return `<tr class="catlink" data-cat="${esc(x.c)}" title="${esc(x.c)}: ${eur(x.prev)} → ${eur(x.cur)}">
+            return `<tr class="catlink" data-cat="${esc("c:" + x.c)}" title="${esc(x.c)}: ${eur(x.prev)} → ${eur(x.cur)}">
               <td><span class="dot" style="background:${(meta[x.c] || {}).color || "#999"}"></span>${esc(x.c)}</td>
               <td class="num muted">${eur(x.prev, 1)}</td><td class="num">${eur(x.cur, 1)}</td>
               <td><div class="dtrack"><span class="dmid"></span>${bar}</div>
@@ -527,7 +568,7 @@ function labelStats(id) {
   const txs = S.data.transactions.filter((t) => (t.labels || []).includes(id));
   const cost = txs.filter((t) => t.kind === "expense").reduce((a, t) => a - t.amount, 0);
   const refunds = txs.filter((t) => t.kind === "income" && t.category === "Terugbetalingen (Tikkie e.d.)").reduce((a, t) => a + t.amount, 0);
-  const byCat = {};
+  const byCat = Object.create(null);
   txs.filter((t) => t.kind === "expense").forEach((t) => (byCat[t.category] = (byCat[t.category] || 0) - t.amount));
   const dates = txs.map((t) => t.date).sort();
   return { txs, cost, refunds, net: cost - refunds, byCat, from: dates[0], to: dates[dates.length - 1] };
@@ -755,7 +796,7 @@ function mortgagePanel() {
     ${parts.length ? `<h3>Maandtermijn splitsen</h3>
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
       <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
-      <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Wonen</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
+      <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
       Herkend aan de tekst <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:110px;padding:2px 6px"> in de omschrijving.
       <button class="link small" data-savemsettings="1">opslaan</button></span>
     </label>` : ""}
@@ -959,7 +1000,8 @@ function renderTx() {
     : S.data.transactions.filter((t) => monthKey(t.date) >= r.from && monthKey(t.date) <= r.txTo);
   S.sel = S.sel || new Set();
   const labels = S.data.labels || [];
-  if (f.cat) list = list.filter((t) => t.category === f.cat);
+  const fpick = parsePick(f.cat), fmeta = catMeta();
+  if (fpick.label) list = list.filter((t) => matchesPick(fpick, t, fmeta));
   if (f.source) list = list.filter((t) => t.source === f.source);
   if (f.flow === "out") list = list.filter((t) => t.amount < 0);
   if (f.flow === "in") list = list.filter((t) => t.amount > 0);
@@ -973,13 +1015,13 @@ function renderTx() {
   const selectable = list.filter((t) => !t.synthetic);
   S.txList = selectable;
   const main = mainCardholder();
-  const catOpts = (sel) => cats.map((c) => `<option ${c.name === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  const catOpts = (sel) => groupedOptions(cats, sel);
 
   $("#tab-tx").innerHTML = `
     <div class="panel">
       <div class="filters">
         <input type="search" id="f-q" placeholder="Zoek op naam of omschrijving" value="${esc(f.q)}">
-        <select id="f-cat"><option value="">Alle categorieën</option>${cats.map((c) => `<option ${c.name === f.cat ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <select id="f-cat"><option value="">Alle categorieën</option>${groupedOptions(cats, f.cat, { groups: true })}</select>
         <select id="f-source"><option value="">Bank en Amex</option><option value="bank" ${f.source === "bank" ? "selected" : ""}>Bank</option><option value="amex" ${f.source === "amex" ? "selected" : ""}>Amex</option></select>
         <select id="f-flow"><option value="">In en uit</option><option value="out" ${f.flow === "out" ? "selected" : ""}>Alleen uitgaand</option><option value="in" ${f.flow === "in" ? "selected" : ""}>Alleen inkomend</option><option value="excl" ${f.flow === "excl" ? "selected" : ""}>Uitgesloten van gemiddelden</option></select>
         ${labels.length ? `<select id="f-label"><option value="">Alle labels</option>${labels.map((l) => `<option value="${l.id}" ${+f.label === l.id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>` : ""}
@@ -1141,7 +1183,7 @@ function settingsVacations() {
     <div class="panel">
       <h2>Vakantieperiodes</h2>
       <p class="muted" style="font-size:13px;margin-top:-4px">Pinbetalingen, geldopnames en buitenlandse Amex-betalingen in deze periodes gaan naar
-        <em>Reizen &amp; vakantie</em>. Vaste lasten, abonnementen en overboekingen blijven ongemoeid, en je eigen aanpassingen gaan altijd voor.
+        <em>Uitgaven op vakantie</em>. Vaste lasten, abonnementen en overboekingen blijven ongemoeid, en je eigen aanpassingen gaan altijd voor.
         Betalingen in je <button class="link small" data-settab="home">woongebied</button> tellen niet als vakantie.</p>
       ${(S.data.vacations || []).length ? `<div class="scroll-x"><table style="margin-bottom:12px">
         <tr><th>Naam</th><th>Periode</th><th class="num">Verplaatst</th><th></th></tr>
@@ -1174,7 +1216,7 @@ function settingsHome() {
     <div class="panel">
       <h2>Woongebied</h2>
       <p class="muted" style="font-size:13px;margin-top:-4px">Binnen een vakantieperiode gaan pinbetalingen en geldopnames naar
-        <em>Reizen &amp; vakantie</em>, behalve in de plaatsen hieronder. Zo blijft een boodschap thuis, vlak voor vertrek, een gewone uitgave.</p>
+        <em>Uitgaven op vakantie</em>, behalve in de plaatsen hieronder. Zo blijft een boodschap thuis, vlak voor vertrek, een gewone uitgave.</p>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:12px">
         <input type="checkbox" id="home-learn" ${h.learn ? "checked" : ""} style="margin-top:3px">
         <span>Plaatsen automatisch bijleren. Een plaats telt als thuis zodra je er buiten je vakanties in minstens 3 verschillende
@@ -1207,14 +1249,30 @@ function settingsHome() {
 }
 
 function settingsCategories() {
+  const cats = S.data.categories;
+  const kindLabel = { expense: "uitgave", income: "inkomsten", transfer: "overboeking, telt niet mee" };
+  const kindShort = { expense: "uitgave", income: "inkomsten", transfer: "overboeking" };
+  const own = cats.filter((c) => c.own);
+  const renamed = (S.data.settings.renamed_categories || []);
+  const cards = (S.data.sections || []).map((g) => {
+    const items = cats.filter((c) => c.section === g.name);
+    if (!items.length) return "";
+    return `<div class="groupcard">
+      <h4><span class="dot" style="background:${g.color}"></span>${esc(g.name)}<span class="tag">${kindShort[g.kind]}</span></h4>
+      <ul>${items.map((c) => `<li><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</li>`).join("")}</ul>
+    </div>`;
+  }).join("");
   return `
     <div class="panel">
-      <h2>Categorie toevoegen</h2>
-      <div class="row">
-        <input type="text" id="c-name" placeholder="Naam">
-        <select id="c-kind"><option value="expense">Uitgave</option><option value="income">Inkomsten</option><option value="transfer">Overboeking (telt niet mee)</option></select>
-        <button data-addcat="1">Toevoegen</button>
-      </div>
+      <h2>Indeling</h2>
+      <p class="muted" style="font-size:13px;margin:0 0 14px">FinApp gebruikt een vaste indeling in hoofdgroepen. Een uitgave die nergens bij past, komt in <em>Overig</em>, een bijschrijving in <em>Overige inkomsten</em>.
+        Mis je een categorie? <a href="https://github.com/RobTolboom/FinApp/issues/new/choose" target="_blank" rel="noopener noreferrer">Vraag hem aan met een issue</a>.</p>
+      <div class="groupcards">${cards}</div>
+      ${own.length ? `<h3>Eigen categorieën</h3>
+      <p class="muted" style="font-size:13px;margin:0 0 8px">Deze categorieën heb je in een eerdere versie zelf toegevoegd. Ze blijven werken en staan onder de hoofdgroep van hun soort.</p>
+      <ul class="ownlist">${own.map((c) => `<li>${esc(c.name)} <span class="muted">· ${kindLabel[c.kind]}, onder ${esc(c.section)}</span></li>`).join("")}</ul>` : ""}
+      ${renamed.length ? `<p class="muted" style="font-size:13px">Hernoemd bij de overstap naar de hoofdgroepen, omdat er een standaardcategorie met dezelfde naam maar een andere soort bij kwam:
+        ${renamed.map(([a, b]) => `<em>${esc(a)}</em> heet nu <em>${esc(b)}</em>`).join("; ")}.</p>` : ""}
       <h3>Herkenningsregels</h3>
       <p class="muted" style="font-size:13px;margin-bottom:0">De standaardregels staan in <span class="mono">rules.py</span>. Wijzigingen die je hier in de app maakt (per transactie of per tegenpartij) gaan altijd voor.</p>
     </div>`;
@@ -1294,7 +1352,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
     else if (b.dataset.settab) { S.settingsTab = b.dataset.settab; renderSettings(); }
     else if (b.dataset.cat) {
-      Object.assign(S.txFilter, { cat: b.dataset.cat, q: "", source: "", flow: "", fixedOnly: false, limit: 300 });
+      Object.assign(S.txFilter, { cat: b.dataset.cat, q: "", source: "", flow: "", fixedOnly: false, label: "", limit: 300 });
       S.tab = "tx"; render();
     }
     else if (b.dataset.more) { S.txFilter.limit += 500; renderTx(); }
@@ -1425,10 +1483,6 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.savemsettings) {
       await api("/api/mortgage", { action: "settings", split: $("#m-split").checked, match: $("#m-match").value });
       toast("Instelling opgeslagen"); await reload();
-    }
-    else if (b.dataset.addcat) {
-      await api("/api/categories", { name: $("#c-name").value, kind: $("#c-kind").value });
-      toast("Categorie toegevoegd"); await reload();
     }
   } catch (err) { toast(err.message); }
 });
