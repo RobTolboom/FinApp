@@ -59,7 +59,7 @@ class TargetsTest(unittest.TestCase):
 
     def test_other_tag_forms_are_ignored(self):
         got = doelen([rel("v1.0.0"), rel("1.1.0"), rel("v1.2"), rel("v1.3.0-rc1"),
-                      rel("v1.4.0 "), {"tag_name": None}])
+                      rel("v1.4.0 "), rel("dev"), {"tag_name": None}])
         self.assertEqual(got, {"1": "1.0.0", "1.0": "1.0.0", "latest": "1.0.0"})
 
 

@@ -1230,16 +1230,40 @@ function networkText() {
   return "De app verstuurt niets naar internet, maar is zonder wachtwoord bereikbaar vanaf je thuisnetwerk: iedereen op je netwerk kan bij je gegevens.";
 }
 
+// Versie, of bij een image dat geen release is: "Ontwikkelversie (abc1234)"
+// met een link naar die commit (de app haalt zelf niets op).
+function versionHtml() {
+  const b = S.data.build || {};
+  if (!b.dev) return `Versie <strong>${esc(S.data.version)}</strong>`;
+  if (!b.commit) return "<strong>Ontwikkelversie</strong>";
+  return `<strong>Ontwikkelversie</strong> (<a class="mono" href="https://github.com/RobTolboom/FinApp/commit/${esc(b.commit)}" target="_blank" rel="noopener noreferrer">${esc(b.commit.slice(0, 7))}</a>)`;
+}
+
+// Wat er veranderd is: bij een release de pagina Releases, bij een
+// ontwikkelversie de geschiedenis tot die commit (of van main).
+function changesLink() {
+  const b = S.data.build || {};
+  const repo = "https://github.com/RobTolboom/FinApp";
+  let href = `${repo}/releases`, text = "Wat is er veranderd?";
+  if (b.dev) {
+    href = b.commit ? `${repo}/commits/${b.commit}` : `${repo}/commits/main`;
+    text = b.commit ? "Wijzigingen tot deze versie" : "Wijzigingen op main";
+  }
+  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+}
+
 function settingsStorage() {
+  const dev = (S.data.build || {}).dev;
   return `
     <div class="panel">
       <h2>Opslag</h2>
       <p class="muted" style="font-size:13px;margin-bottom:0">Database: <span class="mono">${esc(S.data.db_path)}</span><br>
         Maak hier af en toe een back-up van. ${esc(networkText())}</p>
-      <p class="muted" style="font-size:13px;margin-bottom:0">Versie <strong>${esc(S.data.version)}</strong>
+      <p class="muted" style="font-size:13px;margin-bottom:0">${versionHtml()}
         · codehash <span class="mono" title="${esc(S.data.code_hash)}">${esc(S.data.code_hash.length === 64 ? S.data.code_hash.slice(0, 12) + "…" : S.data.code_hash)}</span>
-        · <a href="https://github.com/RobTolboom/FinApp/releases" target="_blank" rel="noopener noreferrer">Wat is er veranderd?</a><br>
-        Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait.
+        · ${changesLink()}<br>
+        ${dev ? "Alleen om te testen, met een kopie van je database: een ontwikkelversie kan onaf zijn en hoort bij geen release."
+              : "Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait."}
         De hash hoort bij de code waarmee FinApp is gestart; herstart FinApp na bijwerken.</p>
     </div>`;
 }

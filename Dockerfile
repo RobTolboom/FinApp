@@ -9,7 +9,8 @@
 # Bijwerken is een bewuste wijziging in een pull request.
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
-# Gevuld door de release-workflow; lokaal bouwen kan zonder.
+# Gevuld door .github/workflows/image.yml (aangeroepen door release.yml en
+# dev.yml); lokaal bouwen kan zonder, dan is de versie 'dev'.
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="FinApp" \
@@ -23,6 +24,12 @@ ENV FINAPP_DB=/data/finapp.db \
     FINAPP_HOST=0.0.0.0 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+
+# Welke build dit is, voor de app: wijkt de versie af van app/version.py
+# (zoals 'dev' bij het image :dev of bij zelf bouwen), dan toont de app
+# "ontwikkelversie" met de commit. Telt niet mee in de codehash.
+ENV FINAPP_BUILD_VERSION="${VERSION}" \
+    FINAPP_BUILD_REVISION="${REVISION}"
 
 # Een gewone gebruiker (UID/GID 1000). Met `user:` in docker-compose.yml kies
 # je een andere, bijvoorbeeld je eigen gebruiker op een Synology. /data is

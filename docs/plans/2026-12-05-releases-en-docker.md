@@ -2,7 +2,7 @@
 
 Datum: 2026-12-05
 Branch: `docs/plan-releases-docker` (dit plan); uitvoering in drie PR's, zie *Takenlijst*
-Status: deel A (#83), B (#84) en C (#85) gemerged; deel D (ontwikkelimage `:dev`) toegevoegd op 2026-12-06, nog uit te voeren
+Status: deel A (#83), B (#84) en C (#85) gemerged; deel D (ontwikkelimage `:dev`) in #90
 Issues: #73 (deel 2: versienummer), #25 (kant-en-klaar image), #43 (niet als root, healthcheck)
 
 Dit plan neemt het deel over versies uit

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bepaalt waar de verplaatsbare tags van het Docker-image naartoe moeten.
-Gebruikt door .github/workflows/release.yml; zie
+Gebruikt door .github/workflows/release.yml en, via tools/ghcr.sh, door
+image.yml; zie
 docs/plans/2026-12-05-releases-en-docker.md.
 
     python3 tools/release_tags.py doelen < releases.json

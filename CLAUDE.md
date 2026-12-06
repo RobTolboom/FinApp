@@ -199,7 +199,10 @@ internet.
 - `Dockerfile` en `docker-compose.yml`: het image `ghcr.io/robtolboom/finapp`
   (`python:3.12-slim` plus `app/`, niet als root, alleen `/data`
   schrijfbaar). De workflow `release.yml` bouwt het bij elke release; de
-  compose gebruikt standaard de tag `1`. Bijwerken op de NAS gaat met
+  compose gebruikt standaard de tag `1`. `dev.yml` bouwt `:dev` bij elke
+  wijziging in `main` die de code raakt (alleen om te testen; de app toont
+  dan "ontwikkelversie"). Het bouwen voor beide staat in `image.yml`, de
+  gedeelde shell in `tools/ghcr.sh`. Bijwerken op de NAS gaat met
   `docker compose pull` en `docker compose up -d`. Zie `docs/release.md`.
 - Poorten: de app luistert in de container op 8765; `FINAPP_PORT` zet je
   in de compose niet, de poort op de NAS kies je met `ports:`. Op de NAS:

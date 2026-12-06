@@ -175,7 +175,9 @@ Bij elke gepubliceerde release bouwt de workflow *Release*
 voor amd64 en arm64, ieder op een eigen runner. Eerst controleert hij dat de
 tag de vorm `vX.Y.Z` heeft en gelijk is aan `VERSION` in `app/version.py`,
 dat `tools/privacy_check.py` slaagt en dat `tools/docker_check.sh` op elk
-platform slaagt. Zijn log toont de codehash van de getagde code.
+platform slaagt. Zijn log toont de codehash van de getagde code. Het bouwen
+zelf staat in `.github/workflows/image.yml`, dat ook het ontwikkelimage
+`:dev` maakt (zie hieronder); de gedeelde shell staat in `tools/ghcr.sh`.
 
 | Tag | Waar hij naar wijst | Wanneer |
 |---|---|---|
@@ -216,6 +218,19 @@ rood en zijn de tags niet verplaatst. Wat dan:
   voor `released` na 30 minuten rood worden terwijl die voor `published`
   de tags daarna toch verplaatst. Is de run voor `published` groen, dan is
   er niets mis.
+
+**Ontwikkelimage `:dev`.** Bij elke wijziging in `main` die de code of het
+image raakt, bouwt de workflow *Ontwikkelversie* (`.github/workflows/dev.yml`)
+`ghcr.io/robtolboom/finapp:dev`, ook met de hand te starten (alleen vanaf
+`main`). Het heeft niets met releases te maken: `:dev` wordt elke keer
+overschreven, *Tags verplaatsen* kijkt er niet naar, en `1`, `X.Y` en
+`latest` wijzen er nooit naar. De app toont *Ontwikkelversie (abc1234)*.
+Alleen om te testen, op een kopie van de database; zie de README. Een
+oude run die opnieuw wordt gedraaid, zet `:dev` niet terug: de tag gaat
+alleen naar een nieuwere commit. Elke build laat de vorige `:dev` zonder
+tag achter op GHCR; die blijven voorlopig staan (een openbaar package kost
+geen opslag) en zijn met de hand op te ruimen via de pagina van het
+package.
 
 **Basisimage bijwerken.** Het `Dockerfile` zet `python:3.12-slim` vast op een
 digest, zodat een release niet ongemerkt een ander basisimage krijgt. Kijk
