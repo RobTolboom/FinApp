@@ -101,8 +101,9 @@ werkwijze met het ontwerpcanvas) blijft daar.
   `X.Y.Z-dev`: volgens SemVer komt dat vóór `X.Y.Z`, terwijl het nieuwere
   code is. Ook niet "na X.Y.Z" met de versie uit `app/version.py`: die is
   op `main` niet altijd een uitgebrachte release.
-- **Vaste poorten** (besloten 2026-12-06): in de container altijd 8765;
-  op de NAS kies je de poort met `ports: "<poort>:8765"`.
+- **Vaste poorten** (besloten 2026-12-06): de app luistert in de container
+  op 8765; `FINAPP_PORT` zet je in de compose niet. De poort op de NAS kies
+  je met `ports: "<poort>:8765"`.
 
   | Poort | Wat | Containernaam | Map op de NAS |
   |---|---|---|---|
@@ -112,7 +113,10 @@ werkwijze met het ontwerpcanvas) blijft daar.
 
   8766 is op de Mac ook de poort voor de app uit de broncode met een
   wegwerpdatabase (`CLAUDE.md`): 8766 betekent overal "ontwikkelversie,
-  niet je echte gegevens".
+  niet je productiedatabase". Let op: `:dev` draait op een **kopie** van
+  je echte database, dus wel met echte gegevens. De app uit de broncode
+  toont geen *ontwikkelversie* (zonder Docker ontbreekt
+  `FINAPP_BUILD_VERSION`).
 
 ## Omvang
 
@@ -340,26 +344,43 @@ release, zonder zelf te bouwen. Alleen voor testen, nooit voor dagelijks
 gebruik.
 
 - **Eén herbruikbare workflow voor het image**:
-  `.github/workflows/image.yml` met `on: workflow_call` (invoer: de tag en
-  het versielabel). Daarin wat in deel C voor `release.yml` is gebouwd en
-  gehard: per platform op een eigen runner (`ubuntu-24.04`,
-  `ubuntu-24.04-arm`) eerst `tools/docker_check.sh`, dan bouwen en pushen
-  als `<tag>-amd64` en `<tag>-arm64`, en samenvoegen tot `<tag>` met de
-  controle dat beide images van deze commit zijn (`image_label`).
-  `release.yml` en `dev.yml` roepen hem allebei aan; zo staat die logica op
-  één plek. Bij de uitvoering controleren dat `local_only` een
-  herbruikbare workflow uit dezelfde repository toestaat; zo niet, dan
-  eerst terug naar de eigenaar.
+  `.github/workflows/image.yml` met `on: workflow_call`. Invoer: de tag,
+  het versielabel en `vast` (waar of niet waar). Daarin wat in deel C voor
+  `release.yml` is gebouwd en gehard: per platform op een eigen runner
+  (`ubuntu-24.04`, `ubuntu-24.04-arm`) eerst `tools/docker_check.sh`, dan
+  bouwen en pushen als `<tag>-amd64` en `<tag>-arm64`, en samenvoegen tot
+  `<tag>` met de controle dat beide images van deze commit zijn.
+  `release.yml` en `dev.yml` roepen hem allebei aan.
+  - **`vast: true`** (releases): een bestaande tag met een andere commit
+    wordt geweigerd, en bestaat de tag al met deze commit, dan worden
+    bouwen en samenvoegen overgeslagen (zoals nu in `release.yml`).
+    **`vast: false`** (`dev`): de tag wordt elke keer overschreven; alleen
+    de controle dat beide platforms van dezelfde commit zijn, blijft.
+  - **Concurrency-groepen** in `image.yml` op basis van `inputs.tag` (niet
+    `github.event.release.tag_name`, dat bij een push leeg is), met een
+    eigen naam die niet gelijk is aan een groep in de aanroeper; anders
+    kunnen aanroeper en aangeroepen workflow op elkaar wachten.
+  - **Echt op één plek**: `env:` op workflowniveau gaat niet mee naar een
+    herbruikbare workflow, en `release.yml` heeft dezelfde shell nodig voor
+    *Wachten* en *Tags verplaatsen*. Daarom komen `CHECKOUT`, `LOGIN` en
+    `image_label` in een script `tools/ghcr.sh`, dat elke stap na
+    *Code ophalen* inleest (`source tools/ghcr.sh`); het ophalen van de
+    code zelf blijft een korte regel per workflow.
+  - Bij de uitvoering controleren dat `local_only` een herbruikbare
+    workflow uit dezelfde repository toestaat; zo niet, dan eerst terug
+    naar de eigenaar.
 - **`.github/workflows/dev.yml`** (nieuw), `on: push: branches: [main]` en
-  `workflow_dispatch`, alleen in deze repository
-  (`if: github.repository == 'RobTolboom/FinApp'`), met
+  `workflow_dispatch`, alleen in deze repository en alleen vanaf `main`
+  (`if: github.repository == 'RobTolboom/FinApp' && github.ref ==
+  'refs/heads/main'`; met de hand starten vanaf een andere branch zou code
+  zonder review onder `:dev` zetten), met
   `permissions: contents: read, packages: write`. Code ophalen zoals in
   `controle.yml`, `tools/privacy_check.py`, dan `image.yml` met tag `dev`
-  en versielabel `dev`.
+  en versielabel `dev`, `vast: false`.
   - Alleen bouwen als er iets verandert in `app/`, `Dockerfile`,
-    `.dockerignore`, `LICENSE`, `tools/docker_check.sh` of de
-    workflowbestanden zelf (`paths:`); met `workflow_dispatch` kan het
-    altijd.
+    `.dockerignore`, `LICENSE`, `tools/docker_check.sh`,
+    `tools/release_tags.py`, `tools/ghcr.sh` of de workflowbestanden zelf
+    (`paths:`); met `workflow_dispatch` kan het altijd (vanaf `main`).
   - `concurrency: dev-image` met `cancel-in-progress: true`: alleen de
     nieuwste `main` telt. Een afgebroken run laat geen mengsel achter:
     samenvoegen controleert dat beide platforms van dezelfde commit zijn.
@@ -372,7 +393,10 @@ gebruik.
     (abc1234)* in plaats van het versienummer: in de startregel, in
     `/api/data` en onder *Instellingen → Opslag*, met de codehash zoals
     altijd. De commit is daar een gewone link naar die commit op GitHub
-    (nieuw tabblad; de app haalt niets op). Zonder Docker, of met een
+    (nieuw tabblad; de app haalt niets op). Korte hash en link alleen als
+    `FINAPP_BUILD_REVISION` een echte commit-hash is (40 hextekens); anders,
+    zoals bij een zelf gebouwd image (`REVISION=unknown`), alleen
+    *ontwikkelversie*. Zonder Docker, of met een
     release-image, blijft alles zoals nu. Ook een zelf gebouwd image
     (`docker build` zonder build-args, versie `dev`) toont zo
     *ontwikkelversie*;
@@ -418,8 +442,12 @@ gebruik.
    `1.0.0`. Concept voor de releasetekst met `tools/release.py`.
 6. Eigenaar publiceert `v1.0.0` als prerelease, test `1.0.0` op de NAS en
    maakt de release daarna gewoon; package openbaar maken.
-7. Eigenaar stapt op de NAS over naar het image; bijwerken doet Watchtower
-   (of een geplande taak).
+7. Eigenaar stapt op de NAS over naar het image; bijwerken doet voorlopig
+   Watchtower (of een geplande taak). Let op: Watchtower heeft de
+   Docker-socket nodig (rechten gelijk aan root op de NAS) en de repository
+   `containrrr/watchtower` is sinds december 2025 gearchiveerd (laatste
+   release v1.7.1, november 2023). Een alternatief zoeken is een los
+   project van de eigenaar; de geplande taak in de README werkt zonder.
 8. Andere gebruikers van een bestaande installatie informeren over de
    overstap.
 9. **Docs-PR** `docs/plan-dev-image`: deel D en de vaste poorten in dit

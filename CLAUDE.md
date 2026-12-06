@@ -201,10 +201,11 @@ internet.
   schrijfbaar). De workflow `release.yml` bouwt het bij elke release; de
   compose gebruikt standaard de tag `1`. Bijwerken op de NAS gaat met
   `docker compose pull` en `docker compose up -d`. Zie `docs/release.md`.
-- Poorten: in de container altijd 8765. Op de NAS: 8765 productie
-  (`finapp`), 8766 ontwikkelversie `:dev` (`finapp-dev`), 8767 een
-  tijdelijke test van een branch (`finapp-test`), ieder in een eigen map
-  onder `/volume1/docker/`. Op de Mac is 8766 de app uit de broncode met
+- Poorten: de app luistert in de container op 8765; `FINAPP_PORT` zet je
+  in de compose niet, de poort op de NAS kies je met `ports:`. Op de NAS:
+  8765 productie (`finapp`), 8766 ontwikkelversie `:dev` (`finapp-dev`),
+  8767 een tijdelijke test van een branch (`finapp-test`), ieder in een
+  eigen map onder `/volume1/docker/`. Op de Mac is 8766 de app uit de broncode met
   een wegwerpdatabase (zie *Na een codewijziging*).
 
 ### Valkuilen
