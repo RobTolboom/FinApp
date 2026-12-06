@@ -4,9 +4,9 @@
 Start:  python3 app.py        (opent automatisch je browser)
 Opties: python3 app.py --port 8765 --db /pad/naar/finapp.db --no-browser
 
-Alles draait op je eigen computer. De server luistert alleen op 127.0.0.1
-en er wordt niets naar internet verstuurd. Alleen Python 3.9+ (standaard
-op macOS) is nodig; er zijn geen extra pakketten.
+Alles draait op je eigen computer. De server luistert standaard alleen op
+127.0.0.1 en er wordt niets naar internet verstuurd. Alleen Python 3.9+
+(standaard op macOS) is nodig; er zijn geen extra pakketten.
 """
 import argparse
 import base64
@@ -999,7 +999,10 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 return
             path = urlparse(self.path).path
             if path == "/api/data":
-                return self._send(200, store.data())
+                d = store.data()
+                # hoe de app bereikbaar is, voor de tekst onder Instellingen → Opslag
+                d["network"] = {"lan": lan, "login": auth is not None}
+                return self._send(200, d)
             if path in ("/", "/index.html"):
                 path = "/static/index.html"
             if path.startswith("/static/"):
@@ -1062,6 +1065,19 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
     return H
 
 
+def address_lines(lan, port, in_container):
+    """De regels bij het starten over waar FinApp te openen is. In een
+    container weet de app niet welke poort op de NAS of computer is
+    gekoppeld (ports: in docker-compose.yml); dan noemt ze die niet als
+    vaststaand adres."""
+    if lan and in_container:
+        return ["FinApp luistert in de container op poort %d." % port,
+                "Open http://<ip-van-dit-apparaat>:<poort>/ met de poort die je bij "
+                "ports: hebt gekoppeld (standaard %d)." % port]
+    host = "<ip-van-dit-apparaat>" if lan else "127.0.0.1"
+    return ["FinApp draait op http://%s:%d/" % (host, port)]
+
+
 def main():
     ap = argparse.ArgumentParser(description="FinApp, lokaal financieel overzicht")
     ap.add_argument("--port", type=int, default=8765)
@@ -1105,7 +1121,8 @@ def main():
         print("Inlog: %s" % ("aan" if auth else
                              "uit (FINAPP_NO_PASSWORD=1): iedereen op het thuisnetwerk kan bij je gegevens"))
     print("FinApp %s, codehash %s" % (app_version.VERSION, _code_hash()))
-    print("FinApp draait op %s" % url)
+    for line in address_lines(lan, port, _in_container()):
+        print(line)
     print("Database: %s" % a.db)
     print("Sluit dit venster of druk op Ctrl+C om te stoppen.")
     if not a.no_browser and not lan:
