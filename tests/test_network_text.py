@@ -35,10 +35,19 @@ class AddressLinesTest(unittest.TestCase):
         self.assertIn("ports:", text)
         self.assertNotIn("draait op http://<ip-van-dit-apparaat>:8765/", text)
 
-    def test_local_in_container_keeps_the_plain_line(self):
-        # zonder thuisnetwerkmodus is 127.0.0.1 het enige adres
-        self.assertEqual(app.address_lines(False, 8765, True),
-                         ["FinApp draait op http://127.0.0.1:8765/"])
+    def test_container_default_is_the_compose_port(self):
+        # de standaard in docker-compose.yml is 8765, ook als de poort in de
+        # container anders is ingesteld
+        text = " ".join(app.address_lines(True, 9000, True))
+        self.assertIn("in de container op poort 9000", text)
+        self.assertIn("standaard 8765", text)
+
+    def test_local_in_container_is_not_reachable_from_outside(self):
+        # zonder thuisnetwerkmodus is 127.0.0.1 het adres binnen de container
+        text = " ".join(app.address_lines(False, 8765, True))
+        self.assertIn("alleen binnen de container", text)
+        self.assertIn("FINAPP_HOST=0.0.0.0", text)
+        self.assertNotIn("draait op", text)
 
 
 def _free_port():

@@ -1222,9 +1222,11 @@ function settingsCategories() {
 
 // Hoe de app bereikbaar is; S.data.network komt van de server (/api/data).
 function networkText() {
-  const n = S.data.network || {};
+  const n = S.data.network;
+  // zonder gegevens van de server geen bewering over wie erbij kan
+  if (!n) return "De app verstuurt niets naar internet.";
   if (!n.lan) return "De app verstuurt niets naar internet en is alleen op deze computer bereikbaar.";
-  if (n.login) return "De app verstuurt niets naar internet. Ze is bereikbaar vanaf je thuisnetwerk (alleen privé-adressen) en vraagt een wachtwoord.";
+  if (n.login) return "De app verstuurt niets naar internet. Ze is bereikbaar vanaf je thuisnetwerk en vraagt een wachtwoord.";
   return "De app verstuurt niets naar internet, maar is zonder wachtwoord bereikbaar vanaf je thuisnetwerk: iedereen op je netwerk kan bij je gegevens.";
 }
 

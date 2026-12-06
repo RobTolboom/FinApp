@@ -1069,11 +1069,15 @@ def address_lines(lan, port, in_container):
     """De regels bij het starten over waar FinApp te openen is. In een
     container weet de app niet welke poort op de NAS of computer is
     gekoppeld (ports: in docker-compose.yml); dan noemt ze die niet als
-    vaststaand adres."""
-    if lan and in_container:
+    vaststaand adres. Zonder thuisnetwerkmodus is een container van buiten
+    niet bereikbaar: 127.0.0.1 is dan het adres binnen de container."""
+    if in_container and lan:
         return ["FinApp luistert in de container op poort %d." % port,
                 "Open http://<ip-van-dit-apparaat>:<poort>/ met de poort die je bij "
-                "ports: hebt gekoppeld (standaard %d)." % port]
+                "ports: hebt gekoppeld (in docker-compose.yml standaard 8765)."]
+    if in_container:
+        return ["FinApp luistert alleen binnen de container (127.0.0.1:%d)." % port,
+                "Zet FINAPP_HOST=0.0.0.0 om haar bereikbaar te maken."]
     host = "<ip-van-dit-apparaat>" if lan else "127.0.0.1"
     return ["FinApp draait op http://%s:%d/" % (host, port)]
 
