@@ -1,0 +1,67 @@
+# Bouwt de ontwikkelversie van FinApp als ghcr.io/robtolboom/finapp:dev, bij
+# elke wijziging in main die de code of het image raakt. Alleen om te testen
+# vóór een release, op een kopie van de database; nooit voor dagelijks
+# gebruik. De app toont dan "ontwikkelversie (abc1234)". Zie README.md en
+# docs/release.md.
+#
+# Raakt de releases niet: Tags verplaatsen in release.yml maakt alleen tags
+# uit de gewone releases op GitHub, dus 1, X.Y en latest krijgen nooit een
+# ontwikkelversie.
+name: Ontwikkelversie
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - Dockerfile
+      - .dockerignore
+      - LICENSE
+      - tools/docker_check.sh
+      - tools/release_tags.py
+      - tools/ghcr.sh
+      - .github/workflows/dev.yml
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# alleen de nieuwste main telt: een oudere run wordt afgebroken
+concurrency:
+  group: dev-image
+  cancel-in-progress: true
+
+env:
+  # zelfde stappen als in controle.yml
+  CHECKOUT: |
+    git config --global --add safe.directory "$GITHUB_WORKSPACE"
+    git init -q .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    git fetch -q --depth 1 origin "$GITHUB_SHA"
+    git checkout -q FETCH_HEAD
+
+jobs:
+  controle:
+    name: Controle
+    # alleen in deze repository en alleen vanaf main, ook bij met de hand
+    # starten: anders kwam code zonder review onder :dev
+    if: github.repository == 'RobTolboom/FinApp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: Geen persoonlijke gegevens
+        run: python3 -B tools/privacy_check.py
+
+  image:
+    name: Image
+    needs: controle
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: dev
+      version: dev
+      vast: false
