@@ -1220,12 +1220,22 @@ function settingsCategories() {
     </div>`;
 }
 
+// Hoe de app bereikbaar is; S.data.network komt van de server (/api/data).
+function networkText() {
+  const n = S.data.network;
+  // zonder gegevens van de server geen bewering over wie erbij kan
+  if (!n) return "De app verstuurt niets naar internet.";
+  if (!n.lan) return "De app verstuurt niets naar internet en is alleen op deze computer bereikbaar.";
+  if (n.login) return "De app verstuurt niets naar internet. Ze is bereikbaar vanaf je thuisnetwerk en vraagt een wachtwoord.";
+  return "De app verstuurt niets naar internet, maar is zonder wachtwoord bereikbaar vanaf je thuisnetwerk: iedereen op je netwerk kan bij je gegevens.";
+}
+
 function settingsStorage() {
   return `
     <div class="panel">
       <h2>Opslag</h2>
       <p class="muted" style="font-size:13px;margin-bottom:0">Database: <span class="mono">${esc(S.data.db_path)}</span><br>
-        Maak hier af en toe een back-up van. De app verstuurt niets naar internet en luistert alleen op je eigen computer.</p>
+        Maak hier af en toe een back-up van. ${esc(networkText())}</p>
       <p class="muted" style="font-size:13px;margin-bottom:0">Versie <strong>${esc(S.data.version)}</strong>
         · codehash <span class="mono" title="${esc(S.data.code_hash)}">${esc(S.data.code_hash.length === 64 ? S.data.code_hash.slice(0, 12) + "…" : S.data.code_hash)}</span>
         · <a href="https://github.com/RobTolboom/FinApp/releases" target="_blank" rel="noopener noreferrer">Wat is er veranderd?</a><br>
