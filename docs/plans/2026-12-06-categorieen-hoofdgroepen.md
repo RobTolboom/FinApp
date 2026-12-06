@@ -9,7 +9,7 @@ Ontwerp: voorstel *#95* op het ontwerpcanvas *FinApp – Schermen* (volgt)
 ## Doel
 
 De 38 categorieën staan nu in één platte lijst. Na dit plan horen ze bij
-12 hoofdgroepen, met 54 categorieën. Het overzicht, de grafieken en de
+12 hoofdgroepen, met 53 categorieën. Het overzicht, de grafieken en de
 keuzelijsten tonen standaard de hoofdgroepen; daaronder kun je uitklappen.
 
 Besloten met de eigenaar op 2026-12-06:
@@ -26,6 +26,8 @@ Besloten met de eigenaar op 2026-12-06:
   omzetting in `MIGRATIONS`, niet via `RENAMES`. Handmatige keuzes en
   tegenpartij-regels worden daarbij omgezet, niet weggegooid.
 - **Rente & dividend** komt erbij, zonder herkenningsregel.
+- **Eén categorie voor creditcards**: de ongespecificeerde uitgaven van
+  ICS en Amex komen samen in *Creditcard (ongespecificeerd)*.
 
 ## Indeling
 
@@ -42,7 +44,7 @@ Besloten met de eigenaar op 2026-12-06:
 | Vakantie | uitgave | Reizen ✂ · Overnachtingen ✂ · Uitgaven op vakantie (→ *Reizen & vakantie*) |
 | Financieel | uitgave | Verzekeringen · Leningen & studieschuld · Belastingen & overheid · Bank- & kaartkosten |
 | Overige uitgaven | uitgave | Winkelen · Cadeaus & attenties · Goede doelen (→ *Loterijen & goede doelen*) · Loterijen ✂ · Beroep & lidmaatschappen |
-| Niet ingedeeld | uitgave | Overig · Betalingen aan personen · Contant geld · Creditcard ICS (ongespecificeerd) · Creditcard Amex (ongespecificeerd) |
+| Niet ingedeeld | uitgave | Overig · Betalingen aan personen · Contant geld · Creditcard (ongespecificeerd) (→ *Creditcard ICS* en *Creditcard Amex (ongespecificeerd)*) |
 | Inkomsten | inkomsten | Salaris · Belastingdienst & toeslagen ✂ · Rente & dividend · Terugbetalingen (Tikkie e.d.) · Schenkingen & giften · Overige inkomsten |
 | Overboekingen | overboeking | Interne overboeking · Creditcard aflossing · Sparen & beleggen (→ *Vermogen & beleggen*) · Aflossing hypotheek |
 
@@ -77,8 +79,8 @@ Daarvoor is geen nieuwe kolom nodig.
 
 Eén keer, met de automatische back-up vooraf:
 
-1. In `tx_overrides` en `merchant_rules` de elf oude namen omzetten naar
-   hun nieuwe naam (de tabel hieronder).
+1. In `tx_overrides` en `merchant_rules` de dertien oude namen omzetten
+   naar hun nieuwe naam (de tabel hieronder).
 2. Uit `categories` alle 38 oude standaardcategorieën verwijderen, en ook
    rijen met de naam van een nieuwe standaardcategorie (die komt voortaan
    uit de code). Wat overblijft zijn de zelf toegevoegde categorieën.
@@ -100,6 +102,8 @@ veranderen.
 | Reizen & vakantie | Uitgaven op vakantie |
 | Loterijen & goede doelen | Goede doelen |
 | Vermogen & beleggen | Sparen & beleggen |
+| Creditcard ICS (ongespecificeerd) | Creditcard (ongespecificeerd) |
+| Creditcard Amex (ongespecificeerd) | Creditcard (ongespecificeerd) |
 
 Voor een nieuwe database verandert er niets: die krijgt meteen de laatste
 versie en de standaardcategorieën uit de code.
@@ -121,6 +125,7 @@ patronen bij. Waar de volgorde ertoe doet, komt de nauwere regel eerst.
 | Horeca & uit eten | *Bezorging & afhaal* (bezorgdiensten) vóór *Uit eten & drinken* |
 | Reizen & vakantie | *Reizen* (vervoer, reisorganisaties); *Overnachtingen* (hotels, verhuurplatforms) |
 | Loterijen & goede doelen | *Loterijen*; de rest en het vangnet voor stichtingen *Goede doelen* |
+| Creditcard ICS (ongespecificeerd) | *Creditcard (ongespecificeerd)* |
 | Belastingdienst, bijgeschreven | *Belastingdienst & toeslagen* in plaats van *Overige inkomsten* |
 | overige | alleen de nieuwe naam |
 
@@ -131,7 +136,10 @@ verkoopt) gaan naar de bredere categorie en worden daar genoemd.
 ### Namen die vast in de code staan
 
 - `app/app.py`: de hypotheeksplitsing zoekt op *Wonen* → *Huur & hypotheek*,
-  ook in de docstring.
+  ook in de docstring. Amex-aflossingen zonder Amex-gegevens gaan naar
+  *Creditcard (ongespecificeerd)* in plaats van *Creditcard Amex
+  (ongespecificeerd)*; de reden "geen Amex-gegevens voor deze periode"
+  blijft, zodat je nog ziet om welke kaart het gaat.
 - `app/engine.py`: `travel_cat` wordt *Uitgaven op vakantie*.
   `VACATION_CATS` krijgt de nieuwe namen met dezelfde betekenis: Overig,
   Uit eten & drinken, Boodschappen, Cultuur & uitjes, Openbaar vervoer &
