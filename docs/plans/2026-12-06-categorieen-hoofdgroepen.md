@@ -192,11 +192,14 @@ Eerst als voorstel op het canvas, daarna bouwen. Uitgangspunten:
 - **Kleur van overschot en vaste lasten** (gekozen op 2026-12-06): de KPI
   *Vaste lasten per maand* verliest het accentgroen (`kpi accent`); dat
   hoorde bij de groene staafdelen voor vaste lasten, die in B2 verdwijnen.
-  Een overschot krijgt `--pos` met "+", een tekort `--neg` met "−" en het
-  woord "tekort", met een eigen klasse (niet `.neg`, want die geldt ook
-  voor gewone afschrijvingen bij Transacties). Dit geldt voor de KPI op het
-  Overzicht, de jaartabel op het Overzicht en de KPI bij Trends
-  (`app.js:250`, `:307`, `:461`). Beide kleuren hebben al een variant in
+  In de KPI's staat een overschot als bedrag in `--pos`, zonder teken. Bij
+  een tekort wordt het label *Gem. tekort per maand* (Overzicht) of
+  *Tekort* (Trends) en staat het bedrag zonder minteken in `--neg`; zo
+  hangt de betekenis niet alleen aan de kleur. In de jaartabel op het
+  Overzicht, waar de kolomkop vast is, staat een tekort als "−bedrag" in
+  `--neg`. Dit gaat met een eigen klasse (niet `.neg`, want die geldt ook
+  voor gewone afschrijvingen bij Transacties), op `app.js:250`, `:307` en
+  `:461`. Beide kleuren hebben al een variant in
   het donkere thema. Het accentgroen bij Vermogen en Vaste lasten blijft.
 - **Trends**: in de keuzelijst de hoofdgroepen als `optgroup`, en een
   hoofdgroep zelf ook te kiezen.
