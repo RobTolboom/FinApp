@@ -24,6 +24,12 @@ ENV FINAPP_DB=/data/finapp.db \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# Welke build dit is, voor de app: wijkt de versie af van app/version.py
+# (zoals 'dev' bij het image :dev of bij zelf bouwen), dan toont de app
+# "ontwikkelversie" met de commit. Telt niet mee in de codehash.
+ENV FINAPP_BUILD_VERSION="${VERSION}" \
+    FINAPP_BUILD_REVISION="${REVISION}"
+
 # Een gewone gebruiker (UID/GID 1000). Met `user:` in docker-compose.yml kies
 # je een andere, bijvoorbeeld je eigen gebruiker op een Synology. /data is
 # van finapp, zodat ook een container zonder gekoppelde map kan schrijven.

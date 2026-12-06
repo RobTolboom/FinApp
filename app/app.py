@@ -52,6 +52,32 @@ def _code_hash():
 
 _CODE_HASH = None
 
+_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def build_info(env=None):
+    """Is dit een ontwikkelversie? Het Dockerfile zet FINAPP_BUILD_VERSION en
+    FINAPP_BUILD_REVISION. Wijkt de versie af van app/version.py (zoals 'dev'
+    bij het image :dev of bij zelf bouwen), dan is het geen release. De
+    commit alleen als het een echte commit-hash is (niet 'unknown').
+    Zonder Docker ontbreken de variabelen: dan geen ontwikkelversie."""
+    env = os.environ if env is None else env
+    built = (env.get("FINAPP_BUILD_VERSION") or "").strip()
+    rev = (env.get("FINAPP_BUILD_REVISION") or "").strip().lower()
+    dev = bool(built) and built != app_version.VERSION
+    commit = rev if dev and _COMMIT_RE.fullmatch(rev) else None
+    return {"dev": dev, "commit": commit}
+
+
+def version_lines(build, code_hash):
+    """De regels bij het starten over versie en codehash."""
+    if not build["dev"]:
+        return ["FinApp %s, codehash %s" % (app_version.VERSION, code_hash)]
+    name = "ontwikkelversie (%s)" % build["commit"][:7] if build["commit"] else "ontwikkelversie"
+    return ["FinApp %s, codehash %s" % (name, code_hash),
+            "Alleen om te testen, met een kopie van je database: een ontwikkelversie "
+            "kan onaf zijn en hoort bij geen release."]
+
 
 def default_db_path():
     if sys.platform == "darwin":
@@ -462,7 +488,7 @@ class Store:
             "imports": imports, "sources": sources, "end_date": end_date,
             "accounts": [accounts[k] for k in sorted(accounts)],
             "db_path": str(self.path), "vacations": vacations, "home": home,
-            "version": app_version.VERSION, "code_hash": _code_hash(),
+            "version": app_version.VERSION, "code_hash": _code_hash(), "build": build_info(),
             "labels": labels, "networth": self._networth(txs, balances, assets, vals),
             "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"]},
         }
@@ -1124,7 +1150,8 @@ def main():
         print("Thuisnetwerkmodus: alleen verzoeken van privé-IP-adressen worden geaccepteerd.")
         print("Inlog: %s" % ("aan" if auth else
                              "uit (FINAPP_NO_PASSWORD=1): iedereen op het thuisnetwerk kan bij je gegevens"))
-    print("FinApp %s, codehash %s" % (app_version.VERSION, _code_hash()))
+    for line in version_lines(build_info(), _code_hash()):
+        print(line)
     for line in address_lines(lan, port, _in_container()):
         print(line)
     print("Database: %s" % a.db)
