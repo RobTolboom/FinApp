@@ -1,24 +1,33 @@
-# FinApp op een Synology NAS (Container Manager)
+# FinApp in Docker, bijvoorbeeld op een Synology NAS (Container Manager).
+# Zie het hoofdstuk Docker in README.md.
 #
-# Mappenstructuur op de NAS (bijvoorbeeld in de gedeelde map 'docker'):
+# Mappen op de NAS (bijvoorbeeld in de gedeelde map 'docker'):
 #   /volume1/docker/finapp/docker-compose.yml   <- dit bestand
-#   /volume1/docker/finapp/.env                 <- je wachtwoord (kopie van .env.example)
-#   /volume1/docker/finapp/app/                 <- de programmabestanden (app.py, static/, ...)
-#   /volume1/docker/finapp/data/finapp.db       <- je database (van de Mac overzetten)
+#   /volume1/docker/finapp/.env                 <- je instellingen (kopie van .env.example)
+#   /volume1/docker/finapp/data/                <- je database en de back-ups
 #
-# Starten: Container Manager > Project > Aanmaken > pad /docker/finapp > dit bestand gebruiken.
-# Openen:  http://<ip-van-je-nas>:8765  of  http://<nasnaam>.local:8765
+# Starten:   Container Manager > Project > Aanmaken > pad /docker/finapp > dit bestand
+#            gebruiken, of in die map: docker compose up -d
+# Bijwerken: docker compose pull && docker compose up -d
+# Openen:    http://<ip-van-je-nas>:8765  of  http://<nasnaam>.local:8765
+#
+# Het image komt van GitHub: ghcr.io/robtolboom/finapp:1 is steeds de nieuwste
+# versie 1.x. Een vaste versie, of een image dat je zelf bouwt met
+# `docker build -t finapp .`, kies je in .env met FINAPP_IMAGE.
 
 services:
   finapp:
-    image: python:3.12-slim
+    image: ${FINAPP_IMAGE:-ghcr.io/robtolboom/finapp:1}
     container_name: finapp
-    working_dir: /app
-    command: ["python", "app.py", "--host", "0.0.0.0", "--no-browser"]
+    # De container draait niet als root, maar als deze gebruiker; data/ moet
+    # voor hem schrijfbaar zijn. Op een Synology: je eigen DSM-gebruiker, zie
+    # .env.example.
+    user: "${FINAPP_UID:-1000}:${FINAPP_GID:-1000}"
+    # De app schrijft alleen in /data; de rest van de container is alleen-lezen.
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
-      - FINAPP_DB=/data/finapp.db
-      - PYTHONDONTWRITEBYTECODE=1
-      - PYTHONUNBUFFERED=1
       # Het wachtwoord staat niet in dit bestand, maar in .env in dezelfde map.
       # Kopieer .env.example naar .env en vul daar FINAPP_PASSWORD in. Zonder
       # wachtwoord start FinApp niet.
@@ -28,8 +37,8 @@ services:
       # Optioneel: extra toegestane hostnamen, bijv. een eigen naam in je router-DNS.
       # - FINAPP_ALLOWED_HOSTS=finapp.thuis
     volumes:
-      - ./app:/app:ro
       - ./data:/data
+      # Anders staan datums en de namen van back-ups in UTC.
       - /etc/localtime:/etc/localtime:ro
     ports:
       - "8765:8765"

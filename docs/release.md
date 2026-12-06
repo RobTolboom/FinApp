@@ -27,6 +27,17 @@ Een omzetting van de database is een minor-versie: ze voegt alleen toe,
 heeft een test, de app maakt vooraf vanzelf een back-up en start niet als
 het omzetten mislukt. Zie *Bijwerken en back-ups* in de `README.md`.
 
+### Een nieuwe hoofdversie
+
+Wie het Docker-image gebruikt, staat standaard op de tag `1`: steeds de
+nieuwste versie 1.x, maar nooit vanzelf 2.0 (zie *Docker-image*). De app
+kijkt niet op internet, dus zonder meer merkt zo iemand niet dat er een
+versie 2 is. Daarom geldt: **bij een release `2.0.0` komt er ook een laatste
+patch `1.x.y`**, met in de app een melding dat versie 2 er is en wat je moet
+doen om over te stappen (of een verwijzing naar die uitleg op de pagina
+*Releases*). De melding zit in de code zelf; de app haalt niets op. Zo gaat
+het ook bij elke volgende hoofdversie.
+
 ### Versie van de app en schemaversie van de database
 
 Dat zijn twee verschillende nummers:
@@ -114,19 +125,102 @@ gecommit is, zodat de codehash die van de getagde code is.
 
    Versie en codehash moeten gelijk zijn aan die in de tekst uit stap 1.
 
-3. **Release op GitHub**: *Releases → Draft a new release*, tag `vX.Y.Z`,
-   als *Target* **de commit van de release-PR** (niet zomaar de nieuwste
-   `main`: is er na de release-PR nog iets in `app/` gemerged, dan klopt de
-   codehash in de releasetekst anders niet), titel `FinApp X.Y.Z`, en de
-   herschreven releasetekst.
+3. **Release op GitHub als prerelease**: *Releases → Draft a new release*,
+   tag `vX.Y.Z`, als *Target* **de commit van de release-PR** (niet zomaar
+   de nieuwste `main`: is er na de release-PR nog iets in `app/` gemerged,
+   dan klopt de codehash in de releasetekst anders niet), titel
+   `FinApp X.Y.Z`, de herschreven releasetekst, en **Set as a pre-release**
+   aangevinkt. De workflow *Release* bouwt dan het image `X.Y.Z` (zie
+   *Docker-image*); controleer dat die run groen is en dat de codehash in
+   zijn log gelijk is aan die in de releasetekst.
 
-4. **Controleren** op de computer of NAS waar FinApp draait: na bijwerken en
-   herstarten moeten versie en codehash in de app gelijk zijn aan die in de
-   release.
+   **De eerste keer**: maak daarna op GitHub het package `finapp`
+   **openbaar** (*Packages → finapp → Package settings → Change
+   visibility*). GHCR maakt een nieuw package eerst privé, en dan kan de NAS
+   het niet ophalen zonder in te loggen. Dat hoeft maar één keer; zolang de
+   release een prerelease is, bestaat alleen de tag `X.Y.Z`.
+
+4. **Testen** op je eigen NAS met de vaste tag. Zet in `.env`
+
+   ```
+   FINAPP_IMAGE=ghcr.io/robtolboom/finapp:X.Y.Z
+   ```
+
+   en draai `docker compose pull && docker compose up -d`. Versie en
+   codehash in de app moeten gelijk zijn aan die in de release. **Laat
+   `FINAPP_IMAGE` staan tot na stap 5**: `1` wijst nog naar de vorige
+   versie, en heeft de nieuwe versie de database omgezet, dan weigert die
+   vorige versie haar. Met de regel erin werkt ook de geplande taak gewoon
+   met `X.Y.Z`.
+
+5. **De release gewoon maken**: *Edit release*, **Set as a pre-release** uit,
+   *Update release*. De workflow verplaatst dan de tags `X`, `X.Y` en
+   `latest`, en pas dan krijgen gebruikers op `1` de nieuwe versie.
+   Controleer dat ook die run groen is. Haal daarna de regel
+   `FINAPP_IMAGE` op je NAS weer weg; `1` wijst nu naar `X.Y.Z`.
 
 **De eerste release (`1.0.0`)** heeft geen release-PR: `app/version.py`
 staat al op `1.0.0`. Draai `python3 tools/release.py` op de commit die de
 release wordt, en zet de tag in stap 3 op diezelfde commit.
 
-Het publiceren van een Docker-image bij een release volgt in een volgende
-stap; zie `docs/plans/2026-12-05-releases-en-docker.md`.
+## Docker-image
+
+Bij elke gepubliceerde release bouwt de workflow *Release*
+(`.github/workflows/release.yml`) het image op `ghcr.io/robtolboom/finapp`,
+voor amd64 en arm64, ieder op een eigen runner. Eerst controleert hij dat de
+tag de vorm `vX.Y.Z` heeft en gelijk is aan `VERSION` in `app/version.py`,
+dat `tools/privacy_check.py` slaagt en dat `tools/docker_check.sh` op elk
+platform slaagt. Zijn log toont de codehash van de getagde code.
+
+| Tag | Waar hij naar wijst | Wanneer |
+|---|---|---|
+| `X.Y.Z` | Precies die versie | Bij elke release, ook een prerelease |
+| `X.Y` | De hoogste gewone release in `X.Y.*` | Zodra de release gewoon is |
+| `X` | De hoogste gewone release in `X.*` | Zodra de release gewoon is |
+| `latest` | De hoogste gewone release | Zodra de release gewoon is |
+
+Een tag gaat **nooit naar een lagere versie**. Een patch op een oudere lijn,
+bijvoorbeeld `1.0.1` na `1.1.0`, krijgt alleen `1.0.1` en `1.0`; `1` en
+`latest` blijven op `1.1.0`. Anders zou een NAS die automatisch bijwerkt een
+versie krijgen die een al omgezette database weigert. Prereleases en
+concepten tellen niet mee. `tools/release_tags.py` rekent dit uit, met tests
+in `tests/test_release_tags.py`.
+
+Een vaste versie verandert nooit meer: bestaat `X.Y.Z` al met een andere
+commit, bijvoorbeeld omdat een release opnieuw is gemaakt met de tag op
+andere code, dan weigert de workflow. Maak in dat geval een nieuwe
+patch-versie. Bestaat `X.Y.Z` al met dezelfde commit, bijvoorbeeld bij het
+opnieuw draaien van een run, dan wordt het niet opnieuw gebouwd; alleen de
+tags worden dan nog verplaatst.
+
+Wordt een release gewoon gemaakt terwijl de build nog loopt, dan wacht de
+workflow hoogstens 30 minuten op het image `X.Y.Z`. Komt het er niet,
+bijvoorbeeld omdat de build van de prerelease mislukte, dan wordt die run
+rood en zijn de tags niet verplaatst. Wat dan:
+
+- **Een tijdelijke storing** (runner, netwerk, GHCR): draai eerst de
+  mislukte run voor `published` opnieuw (*Re-run failed jobs*), daarna die
+  voor `released`.
+- **Een fout in de code of het `Dockerfile`**: opnieuw draaien helpt niet,
+  want een run gebruikt altijd de commit van de tag. Los de fout op en maak
+  een nieuwe patch-versie. Zolang die er niet is, blijven `X`, `X.Y` en
+  `latest` op de vorige versie met een image staan; ze gaan niet naar een
+  lagere versie die wel een image heeft. De nieuwe patch neemt ze mee.
+- **Direct een gewone release** (zonder prerelease) geeft twee runs
+  tegelijk. Staat de runner voor arm64 lang in de wachtrij, dan kan de run
+  voor `released` na 30 minuten rood worden terwijl die voor `published`
+  de tags daarna toch verplaatst. Is de run voor `published` groen, dan is
+  er niets mis.
+
+**Basisimage bijwerken.** Het `Dockerfile` zet `python:3.12-slim` vast op een
+digest, zodat een release niet ongemerkt een ander basisimage krijgt. Kijk
+bij elke release of er een nieuwere is:
+
+```bash
+docker buildx imagetools inspect python:3.12-slim
+```
+
+Neem de digest van de index voor alle platforms (bovenaan, *Digest*), niet
+die van één platform. Is hij anders dan in het `Dockerfile`, werk hem dan
+bij in een pull request vóór de release-PR. Beveiligingsupdates in het
+basisimage zijn een reden voor een patch-release.

@@ -196,8 +196,11 @@ internet.
   eerste match wint, van boven naar beneden).
 - `app/static/`: één `index.html`, één `app.js` (zonder framework, eigen
   SVG-grafieken) en één `style.css`.
-- `docker-compose.yml`: `python:3.12-slim` met `app/` read-only gemount.
-  Na een codewijziging op de NAS is `docker compose restart` nodig.
+- `Dockerfile` en `docker-compose.yml`: het image `ghcr.io/robtolboom/finapp`
+  (`python:3.12-slim` plus `app/`, niet als root, alleen `/data`
+  schrijfbaar). De workflow `release.yml` bouwt het bij elke release; de
+  compose gebruikt standaard de tag `1`. Bijwerken op de NAS gaat met
+  `docker compose pull` en `docker compose up -d`. Zie `docs/release.md`.
 
 ### Valkuilen
 - Alle bedragen zijn integers in centen (`_cents` in app.py, `eur` in

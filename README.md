@@ -59,35 +59,139 @@ de code. De app meldt dat bij het starten; werk dan de code bij.
 
 ## Draaien in Docker (bijvoorbeeld op een Synology NAS)
 
-De meegeleverde `docker-compose.yml` gebruikt het standaard `python:3.12-slim`
-image en mount de map `app/` en `data/`.
+Bij elke release verschijnt een kant-en-klaar image op
+`ghcr.io/robtolboom/finapp`, voor amd64 (zoals een Synology DS920+) en arm64
+(ARM-NAS'en, een Raspberry Pi). Je hebt alleen `docker-compose.yml` en
+`.env.example` uit deze repository nodig; git is niet nodig. De container
+draait niet als root, schrijft alleen in de map `data/` en heeft een
+healthcheck. Het image is er vanaf release 1.0.0; zie de pagina
+[Releases](https://github.com/RobTolboom/FinApp/releases).
 
-Kopieer eerst `.env.example` naar `.env` en vul daar een wachtwoord in bij
-`FINAPP_PASSWORD`. Het bestand `.env` staat in `.gitignore` en komt dus niet
-op GitHub. Zodra FinApp vanaf het thuisnetwerk bereikbaar is, start het niet
-zonder wachtwoord; de melding daarover staat in `docker compose logs`. Wie
-bewust zonder wachtwoord wil draaien, zet in `.env` `FINAPP_NO_PASSWORD=1`.
-Start daarna:
+### Installeren
+
+1. Maak een map voor FinApp met daarin een map `data/`, bijvoorbeeld
+   `/volume1/docker/finapp/data` (op een Synology met File Station in de
+   gedeelde map `docker`).
+2. Zet `docker-compose.yml` in die map en kopieer `.env.example` naar `.env`.
+   Via SSH:
+
+   ```bash
+   cd /volume1/docker/finapp
+   curl -LO https://raw.githubusercontent.com/RobTolboom/FinApp/main/docker-compose.yml
+   curl -L -o .env https://raw.githubusercontent.com/RobTolboom/FinApp/main/.env.example
+   ```
+
+3. Vul in `.env` een wachtwoord in bij `FINAPP_PASSWORD`. Zodra FinApp vanaf
+   het thuisnetwerk bereikbaar is, start het niet zonder wachtwoord. Wie
+   bewust zonder wachtwoord wil draaien, zet `FINAPP_NO_PASSWORD=1`.
+4. Kies in `.env` als welke gebruiker de container draait, met `FINAPP_UID`
+   en `FINAPP_GID` (standaard 1000). Op een Synology is dat je eigen
+   DSM-gebruiker: typ `id` in een SSH-sessie, meestal is het `uid=1026` en
+   `gid=100`. De database en de back-ups in `data/` zijn dan gewoon van jou.
+   De map `data/` moet voor die gebruiker schrijfbaar zijn; een map die je
+   zelf in File Station maakt, is dat al.
+5. Heb je al een database, bijvoorbeeld van je Mac
+   (`~/Library/Application Support/FinApp/finapp.db`), zet die dan als
+   `data/finapp.db` neer.
+6. Start FinApp: `docker compose up -d` in die map, of in Container Manager
+   via *Project → Aanmaken* met die map en dit `docker-compose.yml`.
+
+Open daarna `http://<ip-van-je-nas>:8765`. Start FinApp niet, kijk dan in
+`docker compose logs`: een ontbrekend wachtwoord of een map `data/` zonder
+schrijfrechten staat daar met wat je moet doen.
+
+### Overstappen van een installatie met de map `app/`
+
+Met de oude `docker-compose.yml` zette je de programmabestanden zelf in een
+map `app/` naast `data/`, en draaide de container als root. Overstappen naar
+het image:
+
+1. Stop FinApp: `docker compose down` (of het project stoppen in Container
+   Manager).
+2. Vervang `docker-compose.yml` door de nieuwe en zet `FINAPP_UID` en
+   `FINAPP_GID` in je `.env` (zie *Installeren*, stap 4). Je wachtwoord in
+   `.env` blijft staan.
+3. Maak de map `data/` van die gebruiker; de oude container schreef als root.
+   Bijvoorbeeld voor uid 1026 en gid 100:
+
+   ```bash
+   cd /volume1/docker/finapp
+   sudo chown -R 1026:100 data
+   ```
+
+4. Start FinApp: `docker compose up -d`. De map `app/` is daarna niet meer
+   nodig; haal hem weg als alles werkt.
+
+### Bijwerken
+
+Met de hand, in de map van FinApp:
 
 ```bash
-cp .env.example .env    # vul daarna je wachtwoord in
-docker compose up -d
+docker compose pull && docker compose up -d
 ```
 
-Open daarna `http://<ip-van-je-nas>:8765`. Zie de toelichting bovenin
-`docker-compose.yml` voor de mappenstructuur in Container Manager.
+**Automatisch**: maak in DSM een geplande taak (*Configuratiescherm →
+Taakplanner → Maken → Geplande taak → Door gebruiker gedefinieerd script*),
+als gebruiker `root`, bijvoorbeeld wekelijks, met als script:
+
+```bash
+cd /volume1/docker/finapp && docker compose pull && docker compose up -d
+```
+
+Een tool van anderen die containers bijwerkt kan ook; FinApp hangt er niet
+van af. Vraagt een nieuwe versie om een omzetting van de database, dan maakt
+de app vooraf vanzelf een back-up (zie *Bijwerken en back-ups*).
+
+### Welke versie
+
+| Tag in `FINAPP_IMAGE` | Wat je krijgt |
+|---|---|
+| `ghcr.io/robtolboom/finapp:1` (standaard) | Steeds de nieuwste versie 1.x. Veilig om automatisch bij te werken. |
+| `ghcr.io/robtolboom/finapp:1.2.3` | Precies die versie; bijwerken doe je zelf door de tag te veranderen. |
+| `ghcr.io/robtolboom/finapp:latest` | Afgeraden: gaat ook mee naar een nieuwe hoofdversie (2.0), waarbij je zelf iets moet doen. |
+
+Komt er een versie 2, dan verschijnt er ook nog een laatste versie 1.x. Die
+meldt in de app dat versie 2 er is en wat je moet doen om over te stappen.
+
+### Teruggaan naar een vorige versie
+
+1. Zet in `.env` de vorige versie vast, bijvoorbeeld
+   `FINAPP_IMAGE=ghcr.io/robtolboom/finapp:1.0.0`.
+2. Heeft de nieuwe versie de database omgezet (de releasetekst zegt het
+   onder **Let op**), stop FinApp dan eerst en zet de back-up van vóór het
+   omzetten terug: hernoem `data/finapp.db` en geef de back-up
+   (`data/finapp.backup-v<n>-<datum>-<tijd>.db`) de naam `finapp.db`.
+   Wat je na het bijwerken hebt ingevoerd, zit niet in die back-up.
+3. Start FinApp: `docker compose up -d`.
+
+### Controleren wat er draait
+
+De versie en de codehash staan in de app onder *Instellingen → Opslag* en in
+de eerste regel van `docker compose logs`. Zijn ze gelijk aan die bij de
+release op GitHub, dan draait er precies de code van die release. Wat er in
+een versie veranderd is, staat op de pagina
+[Releases](https://github.com/RobTolboom/FinApp/releases), met **Let op** als
+je zelf iets moet doen. Zie ook `docs/release.md`.
+
+### Zelf bouwen
+
+Vanuit een kloon van deze repository: `docker build -t finapp .`, en dan in
+`.env` `FINAPP_IMAGE=finapp` en `docker compose up -d`. Bijwerken gaat dan
+niet met `docker compose pull`, maar door opnieuw te bouwen.
 
 ### Omgevingsvariabelen
 
 | Variabele              | Betekenis                                                     |
 |------------------------|---------------------------------------------------------------|
-| `FINAPP_DB`            | Pad naar de SQLite-database                                   |
+| `FINAPP_DB`            | Pad naar de SQLite-database (`/data/finapp.db` in Docker)     |
 | `FINAPP_HOST`          | Adres om op te luisteren (`0.0.0.0` in Docker)                |
 | `FINAPP_PORT`          | Poort (standaard 8765)                                        |
 | `FINAPP_PASSWORD`      | Wachtwoord voor inloggen; verplicht op het thuisnetwerk       |
 | `FINAPP_NO_PASSWORD`   | `1`: bewust zonder wachtwoord draaien op het thuisnetwerk     |
 | `FINAPP_USER`          | Gebruikersnaam bij `FINAPP_PASSWORD` (standaard `finapp`)     |
 | `FINAPP_ALLOWED_HOSTS` | Extra toegestane hostnamen, kommagescheiden                   |
+| `FINAPP_UID`, `FINAPP_GID` | Alleen in `docker-compose.yml`: als welke gebruiker de container draait (standaard 1000) |
+| `FINAPP_IMAGE`         | Alleen in `docker-compose.yml`: welk image (standaard `ghcr.io/robtolboom/finapp:1`) |
 
 ## Projectstructuur
 
@@ -100,6 +204,7 @@ app/
   rules.py      standaardcategorieën en herkenningsregels
   static/       frontend (index.html, app.js, style.css)
 data/           je database (staat in .gitignore)
+Dockerfile      het image op ghcr.io/robtolboom/finapp
 docker-compose.yml
 ```
 

@@ -1,0 +1,313 @@
+# Bouwt bij een release het Docker-image van FinApp en zet het op GitHub
+# Container Registry (ghcr.io/robtolboom/finapp), voor amd64 en arm64. Zie
+# docs/release.md en docs/plans/2026-12-05-releases-en-docker.md.
+#
+# - published (een prerelease of een gewone release): controleren, per
+#   platform bouwen, samenvoegen tot X.Y.Z, en bij een gewone release de
+#   tags verplaatsen.
+# - released (een gewone release, of een prerelease die gewoon wordt):
+#   wachten tot X.Y.Z er is (hoogstens 30 minuten, anders rood) en de tags
+#   verplaatsen.
+#
+# Tags verplaatsen (X, X.Y, latest) gaat alleen naar een hogere versie en
+# alleen naar gewone releases; tools/release_tags.py rekent het uit. Het is
+# idempotent: twee keer uitvoeren geeft hetzelfde resultaat.
+#
+# Net als controle.yml: geen actions van buiten deze repository, alleen git,
+# docker, gh en python3 van de runner en het ingebouwde token.
+name: Release
+
+on:
+  release:
+    types: [published, released]
+
+permissions:
+  contents: read
+
+env:
+  # in kleine letters: GHCR weigert een imagenaam met hoofdletters
+  IMAGE: ghcr.io/robtolboom/finapp
+  # via env en niet rechtstreeks in een script: een tag is invoer van buiten
+  TAG: ${{ github.event.release.tag_name }}
+  # zelfde stappen als in controle.yml; GITHUB_SHA is bij een release de
+  # commit van de tag
+  CHECKOUT: |
+    git config --global --add safe.directory "$GITHUB_WORKSPACE"
+    git init -q .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    git fetch -q --depth 1 origin "$GITHUB_SHA"
+    git checkout -q FETCH_HEAD
+  LOGIN: |
+    echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+  # de versie uit de tag, alleen als de tag de vorm vX.Y.Z heeft
+  VERSION_FROM_TAG: |
+    if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "::error::Tag '$TAG' heeft niet de vorm vX.Y.Z"
+      exit 1
+    fi
+    VERSION="${TAG#v}"
+  # image_label REF LABEL [toegang]: leest een label van een image op
+  # ghcr.io in $label (code 0). Code 1 als het image er niet is, maar alleen
+  # bij een melding die dat echt zegt; met 'toegang' tellen ook meldingen
+  # over toegang mee, want bij de eerste release bestaat het package nog
+  # niet (zonder leesrecht kan de workflow ook niet pushen). Elke andere
+  # fout, zoals een storing bij GHCR: ::error:: en de run stopt.
+  # Gebruikt tools/release_tags.py, dus alleen na 'Code ophalen'.
+  IMAGE_LABEL: |
+    image_label() {
+      local ref="$1" name="$2" absent=": not found|manifest unknown|name unknown"
+      [ "${3:-}" = toegang ] && absent="$absent|denied|unauthorized|forbidden"
+      label=""
+      # stderr apart: een waarschuwing van imagetools hoort niet in de JSON
+      if docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
+          > "$RUNNER_TEMP/image.json" 2> "$RUNNER_TEMP/inspect.err"; then
+        if ! label="$(python3 -B tools/release_tags.py label "$name" < "$RUNNER_TEMP/image.json")"; then
+          echo "::error::$ref bestaat, maar het label $name is niet te lezen"
+          exit 1
+        fi
+        return 0
+      fi
+      if grep -qiE "$absent" "$RUNNER_TEMP/inspect.err"; then
+        return 1
+      fi
+      echo "::error::Kan $ref niet lezen: $(tail -n 1 "$RUNNER_TEMP/inspect.err")"
+      cat "$RUNNER_TEMP/inspect.err"
+      exit 1
+    }
+
+jobs:
+  controle:
+    name: Controle
+    if: github.event.action == 'published'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      version: ${{ steps.versie.outputs.version }}
+      bestaat: ${{ steps.bestaat.outputs.bestaat }}
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: Tag gelijk aan de versie in app/version.py
+        id: versie
+        run: |
+          eval "$VERSION_FROM_TAG"
+          in_code="$(python3 -B -c "import sys; sys.path.insert(0, 'app'); import version; print(version.VERSION)")"
+          if [ "$in_code" != "$VERSION" ]; then
+            echo "::error::Tag $TAG hoort bij versie $VERSION, maar app/version.py zegt $in_code"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Geen persoonlijke gegevens
+        run: python3 -B tools/privacy_check.py
+      - name: Versie nog niet met andere code gepubliceerd
+        # een vaste versie verandert nooit meer: wie X.Y.Z vastzet (ook om
+        # terug te gaan), moet altijd dezelfde code krijgen. Bestaat X.Y.Z
+        # al met deze commit (een re-run), dan worden bouwen en samenvoegen
+        # overgeslagen: opnieuw bouwen gaf een andere digest.
+        id: bestaat
+        env:
+          VERSION: ${{ steps.versie.outputs.version }}
+        run: |
+          eval "$LOGIN"
+          eval "$IMAGE_LABEL"
+          if image_label "$IMAGE:$VERSION" org.opencontainers.image.revision toegang; then
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer: maak een nieuwe patch-versie."
+              exit 1
+            fi
+            echo "$IMAGE:$VERSION bestaat al met deze commit; bouwen en samenvoegen worden overgeslagen"
+            echo "bestaat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$IMAGE:$VERSION bestaat nog niet"
+            echo "bestaat=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Codehash van de getagde code
+        # ter controle: gelijk aan de hash in de releasetekst
+        run: |
+          hash="$(python3 -B -c "import sys; sys.path.insert(0, 'app'); import version; print(version.code_hash())")"
+          echo "FinApp ${{ steps.versie.outputs.version }}, codehash $hash (commit $GITHUB_SHA)"
+          echo "FinApp ${{ steps.versie.outputs.version }}, codehash \`$hash\`, commit \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+  bouwen:
+    name: Bouwen (${{ matrix.platform }})
+    needs: controle
+    if: needs.controle.outputs.bestaat == 'false'
+    strategy:
+      matrix:
+        include:
+          - platform: amd64
+            runner: ubuntu-24.04
+          - platform: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: release-bouwen-${{ github.event.release.tag_name }}-${{ matrix.platform }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.controle.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: Image controleren op dit platform
+        # dezelfde controle als bij elke pull request; arm64 komt hier voor
+        # het eerst langs
+        run: bash tools/docker_check.sh
+      - name: Image bouwen
+        run: |
+          docker build --platform "linux/$PLATFORM" \
+            --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+            --tag "$IMAGE:$VERSION-$PLATFORM" .
+      - name: Naar ghcr.io
+        run: |
+          eval "$LOGIN"
+          docker push "$IMAGE:$VERSION-$PLATFORM"
+
+  samenvoegen:
+    name: Samenvoegen tot één versie
+    needs: [controle, bouwen]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: release-samenvoegen-${{ github.event.release.tag_name }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.controle.outputs.version }}
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: X.Y.Z voor amd64 en arm64
+        # vlak voor het samenvoegen opnieuw controleren: een tweede run voor
+        # dezelfde versie met een andere commit (release snel opnieuw
+        # gemaakt) kan de images per platform intussen hebben overschreven.
+        # Door de concurrency-groep ziet de tweede run wat de eerste maakte.
+        run: |
+          eval "$LOGIN"
+          eval "$IMAGE_LABEL"
+          for p in amd64 arm64; do
+            if ! image_label "$IMAGE:$VERSION-$p" org.opencontainers.image.revision; then
+              echo "::error::$IMAGE:$VERSION-$p staat niet op ghcr.io"
+              exit 1
+            fi
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION-$p is van commit $label, niet $GITHUB_SHA: een andere run voor dezelfde versie?"
+              exit 1
+            fi
+          done
+          if image_label "$IMAGE:$VERSION" org.opencontainers.image.revision; then
+            if [ "$label" != "$GITHUB_SHA" ]; then
+              echo "::error::$IMAGE:$VERSION bestaat al met commit $label, niet $GITHUB_SHA. Een versie verandert nooit meer."
+              exit 1
+            fi
+            echo "$IMAGE:$VERSION bestaat al met deze commit; niet opnieuw gemaakt"
+          else
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" \
+              "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          fi
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  wachten:
+    name: Wachten op het image
+    if: github.event.action == 'released'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Wachten tot X.Y.Z op ghcr.io staat (hoogstens 30 minuten)
+        # bij een gewone release bouwt de run voor 'published' het intussen;
+        # komt het niet, bijvoorbeeld omdat de build van een prerelease
+        # mislukte, dan wordt deze run rood en blijft niemand ongemerkt op
+        # een oude versie
+        run: |
+          eval "$VERSION_FROM_TAG"
+          eval "$LOGIN"
+          for i in $(seq 1 60); do
+            if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+              echo "$IMAGE:$VERSION staat klaar"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::$IMAGE:$VERSION staat na 30 minuten nog niet op ghcr.io; de tags zijn niet verplaatst"
+          exit 1
+
+  tags:
+    name: Tags verplaatsen
+    needs: [controle, samenvoegen, wachten]
+    # na 'published' alleen bij een gewone release, zodra X.Y.Z er is (net
+    # gemaakt, of bij een re-run al aanwezig); na 'released' altijd, zodra
+    # het image er is
+    if: >-
+      always() && !cancelled() && (
+        (github.event.action == 'published' && !github.event.release.prerelease
+          && (needs.samenvoegen.result == 'success'
+              || (needs.controle.result == 'success' && needs.controle.outputs.bestaat == 'true'))) ||
+        (github.event.action == 'released' && needs.wachten.result == 'success'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    # één groep voor de hele repository: ook twee releases kort na elkaar
+    # verplaatsen hun tags na elkaar. GitHub houdt per groep maar één
+    # wachtende run en annuleert een oudere; dat geeft niet, want elke run
+    # berekent alle tags opnieuw uit de volledige lijst.
+    concurrency:
+      group: release-tags
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Code ophalen
+        run: eval "$CHECKOUT"
+      - name: X, X.Y en latest naar de hoogste gewone release
+        run: |
+          eval "$LOGIN"
+          eval "$IMAGE_LABEL"
+          # de lijst pas hier ophalen, binnen de concurrency-groep
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
+          doelen="$(python3 -B tools/release_tags.py doelen < "$RUNNER_TEMP/releases.json")"
+          echo "Doelen volgens de gewone releases:"
+          echo "$doelen"
+
+          while read -r tag ver; do
+            [ -n "$tag" ] || continue
+            if ! image_label "$IMAGE:$ver" org.opencontainers.image.version; then
+              echo "::warning::$IMAGE:$ver staat niet op ghcr.io; tag $tag blijft staan"
+              continue
+            fi
+            if [ "$label" != "$ver" ]; then
+              echo "::error::$IMAGE:$ver heeft het versielabel $label"
+              exit 1
+            fi
+            # de versie waar de tag nu naar wijst; leeg als hij nog niet bestaat
+            current=""
+            if image_label "$IMAGE:$tag" org.opencontainers.image.version; then
+              current="$label"
+            fi
+            rc=0
+            python3 -B tools/release_tags.py hoger "$ver" "$current" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "$tag: ${current:-nog niet} -> $ver"
+              docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE:$ver"
+            elif [ "$rc" -eq 1 ]; then
+              echo "$tag: blijft op $current"
+            else
+              echo "::error::Tag $tag: versie '$current' of '$ver' niet te vergelijken"
+              exit 1
+            fi
+          done <<< "$doelen"

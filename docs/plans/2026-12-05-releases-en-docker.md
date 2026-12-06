@@ -2,7 +2,7 @@
 
 Datum: 2026-12-05
 Branch: `docs/plan-releases-docker` (dit plan); uitvoering in drie PR's, zie *Takenlijst*
-Status: alle besluiten van 2026-12-05 verwerkt; deel A in PR #83
+Status: alle besluiten van 2026-12-05 verwerkt; deel A gemerged (#83), deel B gemerged (#84), deel C op `feat/release-workflow`
 Issues: #73 (deel 2: versienummer), #25 (kant-en-klaar image), #43 (niet als root, healthcheck)
 
 Dit plan neemt het deel over versies uit
@@ -74,6 +74,13 @@ werkwijze met het ontwerpcanvas) blijft daar.
   in gebruik en de database heeft al versiebeheer; met `1.0.0` betekent de
   tag `1` voor automatisch bijwerken wat je verwacht. Binnen 0.x mag volgens
   SemVer elke minor brekend zijn.
+- **Standaard de tag `1`, niet `latest`** (besloten bij deel C): een
+  major-versie vraagt per definitie handwerk, en met `latest` haalt een NAS
+  die automatisch bijwerkt zo'n versie ongemerkt binnen. Nadeel van `1`: de
+  app kijkt niet op internet, dus wie op `1` staat merkt een versie 2 niet.
+  Daarom komt er **bij een release `2.0.0` ook een laatste patch `1.x.y`**
+  met een melding in de app dat versie 2 er is, met instructies; zo ook bij
+  elke volgende major. Vastgelegd in `docs/release.md`.
 - **Changelog = de releases op GitHub.** Bij elke release hoort een
   releasetekst; die ís de changelog. `tools/release.py` maakt een concept
   uit de commits, maar de tekst wordt herschreven in gewone taal voor
@@ -186,6 +193,23 @@ werkwijze met het ontwerpcanvas) blijft daar.
   `docker build -t finapp .` en `docker run`.
 
 ### Deel C: release-workflow, compose en uitleg (#25)
+
+Bij de uitvoering goedgekeurd (2026-12-05), naast wat hieronder staat:
+- *tags verplaatsen* berekent bij elke run **alle** verplaatsbare tags
+  opnieuw uit de volledige lijst met gewone releases, en verplaatst een tag
+  alleen naar een hogere versie dan waar hij nu naar wijst (het label
+  `org.opencontainers.image.version` van het image). GitHub houdt per
+  `concurrency`-groep maar één wachtende run en annuleert een oudere; met
+  alleen de eigen versie zou een geannuleerde run zijn tags nooit krijgen;
+- die rekenlogica staat in `tools/release_tags.py`, met tests in
+  `tests/test_release_tags.py`;
+- het image is instelbaar met `FINAPP_IMAGE` in `.env`
+  (`image: ${FINAPP_IMAGE:-ghcr.io/robtolboom/finapp:1}`): een vaste versie
+  kiezen of een zelf gebouwd image testen zonder de compose te wijzigen;
+- `docs/release.md`: de stappen met de prerelease, een hoofdstuk over het
+  image en de controle van de digest van het basisimage;
+- de workflow draait vóór het bouwen `tools/docker_check.sh` op elk
+  platform, zodat arm64 ook gecontroleerd wordt.
 
 - **`docker-compose.yml`**: `image: ghcr.io/robtolboom/finapp:1` in plaats
   van een gekoppelde map; `user:` uit `.env` (zie *Besluiten*);
