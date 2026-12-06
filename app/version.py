@@ -18,7 +18,7 @@ APP_DIR = Path(__file__).resolve().parent
 
 # Alleen deze bestanden zijn code. Losse bestanden in een werkmap of op een
 # NAS (.orig, een kopie van de database) tellen zo niet mee.
-CODE_SUFFIXES = (".py", ".html", ".js", ".css")
+CODE_SUFFIXES = (".py", ".html", ".js", ".css", ".svg")
 
 UNKNOWN = "onbekend"
 

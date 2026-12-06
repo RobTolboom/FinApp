@@ -51,6 +51,12 @@ class CodeHashTest(unittest.TestCase):
         (self.dir / "static" / "app.js").write_text("// js, aangepast\n")
         self.assertNotEqual(version.code_hash(self.dir), before)
 
+    def test_changes_when_the_logo_changes(self):
+        (self.dir / "static" / "logo.svg").write_text("<svg/>")
+        before = version.code_hash(self.dir)
+        (self.dir / "static" / "logo.svg").write_text("<svg></svg>")
+        self.assertNotEqual(version.code_hash(self.dir), before)
+
     def test_changes_when_a_code_file_is_added_or_renamed(self):
         before = version.code_hash(self.dir)
         (self.dir / "extra.py").write_text("")

@@ -923,6 +923,16 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
+def static_name(path, dev):
+    """Het bestand onder static/ voor een verzoek naar /static/... Een
+    ontwikkelversie krijgt het oranje logo, zodat je aan het tabblad en de
+    kop ziet dat het geen release is."""
+    name = path[len("/static/"):]
+    if dev and name == "logo.svg":
+        return "logo-dev.svg"
+    return name
+
+
 LAN_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
 
 
@@ -966,6 +976,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
     Dat blokkeert DNS-rebinding en verzoeken van buitenaf.
     auth=(gebruiker, wachtwoord): optionele extra inlog (HTTP Basic)."""
     allowed_hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+    dev = build_info()["dev"]
     extra = {h.strip().lower() for h in extra_hosts if h.strip()}
 
     def host_ok(header):
@@ -1032,7 +1043,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
             if path in ("/", "/index.html"):
                 path = "/static/index.html"
             if path.startswith("/static/"):
-                f = (STATIC / path[len("/static/"):]).resolve()
+                f = (STATIC / static_name(path, dev)).resolve()
                 if STATIC in f.parents and f.is_file():
                     return self._send(200, f.read_bytes(), MIME.get(f.suffix, "application/octet-stream"))
             self._send(404, {"error": "Niet gevonden"})

@@ -84,5 +84,23 @@ class ApiDataTest(unittest.TestCase):
                 self.assertEqual(store.data()["build"], {"dev": True, "commit": COMMIT})
 
 
+
+class LogoTest(unittest.TestCase):
+    """Een ontwikkelversie krijgt het oranje logo (#92)."""
+
+    def test_release_gets_the_green_logo(self):
+        self.assertEqual(app.static_name("/static/logo.svg", False), "logo.svg")
+
+    def test_development_version_gets_the_orange_logo(self):
+        self.assertEqual(app.static_name("/static/logo.svg", True), "logo-dev.svg")
+
+    def test_other_files_stay_the_same(self):
+        self.assertEqual(app.static_name("/static/app.js", True), "app.js")
+
+    def test_both_logos_exist(self):
+        for name in ("logo.svg", "logo-dev.svg"):
+            self.assertTrue((app.STATIC / name).is_file(), name)
+
+
 if __name__ == "__main__":
     unittest.main()

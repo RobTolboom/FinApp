@@ -54,10 +54,7 @@ a { color: var(--accent); }
   padding: 18px 28px 10px; max-width: 1240px; margin: 0 auto;
 }
 .brand { display: flex; align-items: center; gap: 12px; }
-.logo {
-  width: 36px; height: 36px; border-radius: 9px; background: var(--accent); color: #fff;
-  display: grid; place-items: center; font-weight: 700; font-size: 18px;
-}
+.logo { width: 36px; height: 36px; flex: none; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
 .period { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 
