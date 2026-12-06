@@ -3,7 +3,7 @@
 Datum: 2026-12-06, herzien na de review op dezelfde dag
 Branches: `feat/categorieen-indeling` (pull request 1),
 `feat/categorieen-hoofdgroepen` (pull request 2)
-Status: voorstel, nog niet goedgekeurd
+Status: goedgekeurd op 2026-12-06, inclusief omzetting 2
 Issue: #95 (zie ook #41, #50 en #96)
 Ontwerp: voorstel *#95* op het ontwerpcanvas *FinApp – Schermen*, pagina
 Voorstellen (B2 met palet Diep fjord)
