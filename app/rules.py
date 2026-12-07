@@ -80,6 +80,7 @@ CATEGORIES = [
     ("Goede doelen",                     "Overige uitgaven"),
     ("Loterijen",                        "Overige uitgaven"),
     ("Beroep & lidmaatschappen",         "Overige uitgaven"),
+    ("Declaraties werkgever",            "Overige uitgaven"),  # zelf toekennen (#101)
     ("Overig",                           "Niet ingedeeld"),
     ("Betalingen aan personen",          "Niet ingedeeld"),
     ("Contant geld",                     "Niet ingedeeld"),

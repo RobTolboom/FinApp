@@ -219,7 +219,7 @@ class CatalogTest(unittest.TestCase):
         groups = {g[0] for g in rules.GROUPS}
         names = [c[0] for c in rules.CATEGORIES]
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(names), 53)
+        self.assertEqual(len(names), 54)
         for name, section in rules.CATEGORIES:
             self.assertIn(section, groups, name)
         self.assertFalse(groups & set(names), "een hoofdgroep heet als een categorie")
@@ -231,8 +231,15 @@ class CatalogTest(unittest.TestCase):
             self.assertRegex(c["color"], r"^#[0-9a-f]{6}$")
         self.assertEqual(set(rules.OWN_SECTION), {"expense", "income", "transfer"})
 
+    # Vaste categorieën die na omzetting 2 zijn toegevoegd zonder eigen
+    # omzetting. Dat kan alleen als niemand een eigen categorie met dezelfde
+    # naam en een andere soort heeft; anders gaat die stil anders meetellen
+    # (zie _migrate_2). Bewust zo besloten bij #101.
+    ADDED_AFTER_V2 = {"Declaraties werkgever": "expense"}
+
     def test_frozen_v2_list_matches_the_code(self):
-        self.assertEqual({c["name"]: c["kind"] for c in rules.catalog()}, app._V2_KINDS)
+        self.assertEqual({c["name"]: c["kind"] for c in rules.catalog()},
+                         dict(app._V2_KINDS, **self.ADDED_AFTER_V2))
 
     def test_rules_compile_and_point_to_categories(self):
         names = {c[0] for c in rules.CATEGORIES}
@@ -391,6 +398,19 @@ class VacationTest(unittest.TestCase):
         cz = engine.Categorizer(cats, {}, {}, [], [], vac)
         cz.prepare([tx])
         self.assertEqual(cz.categorize(tx), (engine.TRAVEL_CAT, "vakantie: Zomer"))
+
+    def test_own_choice_beats_vacation(self):
+        # Een betaling die je bij je werkgever declareert, kies je zelf (#101);
+        # die keuze blijft staan, ook tijdens een vakantie.
+        cats = rules.catalog()
+        vac = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
+        tx = {"uid": "w1", "source": "bank", "tx_type": "pin", "date": "2026-07-10", "amount": -14900,
+              "counterparty": "Hotel Voorbeeld", "counterparty_iban": "", "merchant_key": "HOTEL VOORBEELD",
+              "description": "Hotel Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00", "country": ""}
+        cz = engine.Categorizer(cats, {"w1": "Declaraties werkgever"}, {}, [], [], vac)
+        cz.prepare([tx])
+        self.assertEqual(cz.categorize(tx), ("Declaraties werkgever", "handmatig"))
+        self.assertIn("Declaraties werkgever", {c["name"] for c in cats if c["section"] == "Overige uitgaven"})
 
 
 def _free_port():
