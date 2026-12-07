@@ -219,7 +219,7 @@ class CatalogTest(unittest.TestCase):
         groups = {g[0] for g in rules.GROUPS}
         names = [c[0] for c in rules.CATEGORIES]
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(names), 53)
+        self.assertEqual(len(names), 54)
         for name, section in rules.CATEGORIES:
             self.assertIn(section, groups, name)
         self.assertFalse(groups & set(names), "een hoofdgroep heet als een categorie")
@@ -231,8 +231,18 @@ class CatalogTest(unittest.TestCase):
             self.assertRegex(c["color"], r"^#[0-9a-f]{6}$")
         self.assertEqual(set(rules.OWN_SECTION), {"expense", "income", "transfer"})
 
+    # Vaste categorieën die na omzetting 2 zijn toegevoegd zonder eigen
+    # omzetting. Dat kan alleen als niemand een eigen categorie met dezelfde
+    # naam en een andere soort heeft; anders gaat die stil anders meetellen
+    # (zie _migrate_2). Bewust zo besloten bij #101.
+    ADDED_AFTER_V2 = {"Declaraties werkgever": "expense"}
+
     def test_frozen_v2_list_matches_the_code(self):
-        self.assertEqual({c["name"]: c["kind"] for c in rules.catalog()}, app._V2_KINDS)
+        # een toevoeging mag niet ook in de bevroren lijst staan: dan zou
+        # _migrate_2 een gelijknamige eigen categorie stil verwijderen
+        self.assertFalse(set(self.ADDED_AFTER_V2) & set(app._V2_KINDS))
+        self.assertEqual({c["name"]: c["kind"] for c in rules.catalog()},
+                         dict(app._V2_KINDS, **self.ADDED_AFTER_V2))
 
     def test_rules_compile_and_point_to_categories(self):
         names = {c[0] for c in rules.CATEGORIES}
@@ -392,6 +402,24 @@ class VacationTest(unittest.TestCase):
         cz.prepare([tx])
         self.assertEqual(cz.categorize(tx), (engine.TRAVEL_CAT, "vakantie: Zomer"))
 
+    def test_own_choice_beats_vacation(self):
+        # Een betaling die je bij je werkgever declareert, kies je zelf (#101);
+        # die keuze blijft staan, ook tijdens een vakantie. Zonder eigen keuze
+        # valt deze betaling (geen bekende winkel) onder de vakantie.
+        cats = rules.catalog()
+        vac = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
+        tx = {"uid": "w1", "source": "bank", "tx_type": "pin", "date": "2026-07-10", "amount": -14900,
+              "counterparty": "Zaalverhuur Voorbeeld", "counterparty_iban": "", "merchant_key": "ZAALVERHUUR VOORBEELD",
+              "description": "Zaalverhuur Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00", "country": ""}
+        for own, merchant, expect in (
+                ({}, {}, (engine.TRAVEL_CAT, "vakantie: Zomer")),
+                ({"w1": "Declaraties werkgever"}, {}, ("Declaraties werkgever", "handmatig")),
+                ({"w1": "Declaraties werkgever"}, {"ZAALVERHUUR VOORBEELD": "Overig"}, ("Declaraties werkgever", "handmatig"))):
+            cz = engine.Categorizer(cats, own, merchant, [], [], vac)
+            cz.prepare([tx])
+            self.assertEqual(cz.categorize(tx), expect)
+        self.assertIn("Declaraties werkgever", {c["name"] for c in cats if c["section"] == "Overige uitgaven"})
+
 
 def _free_port():
     with socket.socket() as s:
@@ -454,6 +482,17 @@ class StoreTest(unittest.TestCase):
         self.store.categorize("t1", "Boodschappen", "tx")
         self.store.categorize("t1", None, "tx")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM tx_overrides"), [(0,)])
+
+    def test_tx_only_category_never_becomes_a_merchant_rule(self):
+        # #101: ook met "voor de hele tegenpartij" geldt Declaraties werkgever
+        # alleen voor deze ene transactie; een bestaande regel blijft staan.
+        add_tx(self.db, "t1", "2026-03-01", -14900, "Hotel Voorbeeld", "overnachting")
+        self.store.categorize("t1", "Winkelen", "merchant")
+        r = self.store.categorize("t1", "Declaraties werkgever", "merchant")
+        self.assertEqual(r["scope"], "tx")
+        self.assertEqual(self.sql("SELECT category FROM tx_overrides WHERE uid='t1'"), [("Declaraties werkgever",)])
+        self.assertEqual(self.sql("SELECT category FROM merchant_rules"), [("Winkelen",)])
+        self.assertEqual(self.store.categorize("t1", "Overnachtingen", "merchant")["scope"], "merchant")
 
     def test_clearing_a_merchant_rule(self):
         add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")

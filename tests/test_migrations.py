@@ -349,7 +349,7 @@ class CategoryMigrationTest(unittest.TestCase):
     def test_new_database_has_full_catalog(self):
         store = app.Store(self.db)
         self.assertEqual(rows(self.db, "SELECT COUNT(*) FROM categories"), [(0,)])
-        self.assertEqual(len(store.catalog()), 53)
+        self.assertEqual(len(store.catalog()), 54)
 
 
 if __name__ == "__main__":

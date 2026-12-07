@@ -885,13 +885,17 @@ class Store:
     def categorize(self, uid, category, scope):
         """Legt een categorie vast voor één transactie of voor alle transacties
         van de tegenpartij. Leeg ("", null of niet meegestuurd) wist de keuze;
-        alleen namen uit de catalogus zijn toegestaan."""
+        alleen namen uit de catalogus zijn toegestaan. Een categorie uit
+        TX_ONLY geldt altijd alleen voor deze transactie. Geeft de gebruikte
+        reikwijdte terug."""
         if category == "":
             category = None
         with self.lock, self.conn() as c:
             if category is not None and (not isinstance(category, str)
                                          or category not in {x["name"] for x in self.catalog(c)}):
                 raise ValueError("Onbekende categorie")
+            if category in default_rules.TX_ONLY:
+                scope = "tx"
             if scope == "merchant":
                 row = c.execute("SELECT merchant_key FROM transactions WHERE uid=?", (uid,)).fetchone()
                 if not row:
@@ -908,7 +912,7 @@ class Store:
                     c.execute("INSERT OR REPLACE INTO tx_overrides VALUES (?,?)", (uid, category))
                 else:
                     c.execute("DELETE FROM tx_overrides WHERE uid=?", (uid,))
-        return {"ok": True}
+        return {"ok": True, "scope": "merchant" if scope == "merchant" else "tx"}
 
     def set_exclude(self, uid, exclude):
         with self.lock, self.conn() as c:
