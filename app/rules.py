@@ -1,9 +1,12 @@
 """Standaardcategorieën, hoofdgroepen en herkenningsregels.
 
 De categorieën liggen vast: ze zijn niet bewerkbaar in de app. Mis je een
-categorie, vraag die dan aan met een issue. Een nieuwe of hernoemde
-categorie vraagt naast een wijziging hier ook een omzetting in
-`MIGRATIONS` (app.py) voor bestaande keuzes in de database.
+categorie, vraag die dan aan met een issue. Een hernoemde categorie vraagt
+naast een wijziging hier ook een omzetting in `MIGRATIONS` (app.py) voor
+bestaande keuzes in de database. Een nieuwe categorie kan zonder omzetting,
+mits niemand een eigen categorie met dezelfde naam en een andere soort heeft
+(die zou anders stil anders gaan meetellen); noem haar dan in
+`ADDED_AFTER_V2` in tests/test_categories.py.
 
 Regels worden van boven naar beneden getoetst; de eerste match wint. Een
 patroon is een reguliere expressie die wordt toegepast op 'tegenpartij +
@@ -80,7 +83,7 @@ CATEGORIES = [
     ("Goede doelen",                     "Overige uitgaven"),
     ("Loterijen",                        "Overige uitgaven"),
     ("Beroep & lidmaatschappen",         "Overige uitgaven"),
-    ("Declaraties werkgever",            "Overige uitgaven"),  # zelf toekennen (#101)
+    ("Declaraties werkgever",            "Overige uitgaven"),  # zelf toekennen, zie TX_ONLY
     ("Overig",                           "Niet ingedeeld"),
     ("Betalingen aan personen",          "Niet ingedeeld"),
     ("Contant geld",                     "Niet ingedeeld"),
@@ -107,6 +110,12 @@ def tint(color, share):
     r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     mix = lambda v: round(v + (255 - v) * share)  # noqa: E731
     return "#%02x%02x%02x" % (mix(r), mix(g), mix(b))
+
+
+# Categorieën die alleen voor één transactie gelden, nooit als regel voor de
+# hele tegenpartij: een hotel of vlucht voor je werk ziet er hetzelfde uit als
+# een privéreis bij dezelfde partij (#101).
+TX_ONLY = {"Declaraties werkgever"}
 
 
 def catalog():

@@ -1617,8 +1617,10 @@ document.addEventListener("change", async (e) => {
     else if (el.dataset.sel) { el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); renderTx(); }
     else if (el.id === "f-apply") { S.applyToMerchant = el.checked; }
     else if (el.dataset.uid) {
-      await api("/api/categorize", { uid: el.dataset.uid, category: el.value, scope: S.applyToMerchant ? "merchant" : "tx" });
-      toast(S.applyToMerchant ? "Categorie aangepast voor deze tegenpartij" : "Categorie aangepast");
+      const r = await api("/api/categorize", { uid: el.dataset.uid, category: el.value, scope: S.applyToMerchant ? "merchant" : "tx" });
+      // sommige categorieën gelden altijd alleen voor deze transactie (#101)
+      toast(r.scope === "merchant" ? "Categorie aangepast voor deze tegenpartij"
+        : S.applyToMerchant ? "Categorie aangepast, alleen voor deze transactie" : "Categorie aangepast");
       await reload();
     }
   } catch (err) { toast(err.message); }
