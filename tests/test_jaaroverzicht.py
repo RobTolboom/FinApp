@@ -622,7 +622,7 @@ class Hypotheekpatroon(JSTestCase):
     PART = {"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 3.5, "rates": [],
             "corrections": [], "kind": "annuitair", "start": "2023-06-01", "term_months": 360,
             "end_month": "2053-05", "balance_now": 19500000}
-    NOTE = "Dit patroon zoekt letterlijk"
+    NOTE = "Het hypotheekpatroon zoekt nu letterlijk"
 
     def test_tekens(self):
         special = list(".*+?^${}()[]\\")
@@ -644,8 +644,10 @@ class Hypotheekpatroon(JSTestCase):
         html = self.render({"mortgage_split": True, "mortgage_match": "HYPOTHE.*BANK"})
         self.assertIn(self.NOTE, html)
         self.assertIn('value="HYPOTHE.*BANK"', html)
-        self.assertIn("meerdere zoekteksten scheid je met |", html)
+        self.assertIn("width:24ch;max-width:100%", html)
+        self.assertIn("meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.", html)
         self.assertIn("Tekens als . * ( ) [ ] en \\ zijn gewone tekens", html)
+        self.assertIn("pas het patroon zo nodig aan", html)
 
     def test_geen_melding(self):
         for st in ({"mortgage_split": True, "mortgage_match": "HYPOTHE|LENING"},
