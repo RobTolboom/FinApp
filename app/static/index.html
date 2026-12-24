@@ -16,15 +16,17 @@
       <p class="sub" id="coverage">Lokaal overzicht van je uitgaven</p>
     </div>
   </div>
-  <div class="period">
+  <div class="period" id="period-box">
     <label for="period">Periode</label>
     <select id="period"></select>
   </div>
+  <div class="period" id="tabctl" hidden></div>
 </header>
 
 <nav class="tabs" role="tablist">
   <button data-tab="overview" class="active">Overzicht</button>
   <button data-tab="trends">Trends</button>
+  <button data-tab="year">Jaaroverzicht</button>
   <button data-tab="projects">Projecten</button>
   <button data-tab="networth">Vermogen</button>
   <button data-tab="fixed">Vaste lasten</button>
@@ -36,6 +38,7 @@
 <main>
   <section id="tab-overview" class="tab active"></section>
   <section id="tab-trends" class="tab"></section>
+  <section id="tab-year" class="tab"></section>
   <section id="tab-projects" class="tab"></section>
   <section id="tab-networth" class="tab"></section>
   <section id="tab-fixed" class="tab"></section>
