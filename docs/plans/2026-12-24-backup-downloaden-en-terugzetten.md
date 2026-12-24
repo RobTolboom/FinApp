@@ -1,724 +1,527 @@
 # Plan: back-up downloaden en terugzetten (#17)
 
-Datum: 2026-12-24. Concept, bijgewerkt na de review door Codex (zie
-*Review*). Codex en de orchestrator zijn het eens met deze versie; de
-eigenaar keurt plan en canvas goed voordat er gebouwd wordt.
+Datum: 2026-12-24. Concept, twee keer beoordeeld door Codex (zie *Review*).
+De eigenaar keurt plan en canvas goed voordat er gebouwd wordt.
 
 ## Doel
 
-Alle transacties, correcties, regels en instellingen staan in één
-databasebestand op de eigen computer of NAS. Wie dat bestand kwijtraakt,
-raakt al dat werk kwijt. Voortaan:
+Alle gegevens van FinApp staan in één databasebestand. Voortaan:
 
-1. download je met één knop onder *Instellingen › Opslag* een consistente
-   kopie van de database, `finapp-backup-JJJJ-MM-DD-UUMM.db`;
-2. zet je zo'n bestand op dezelfde plek terug, met een controle van het
-   bestand, een samenvatting vóór het overschrijven en een automatische
-   kopie van de huidige gegevens vlak daarvoor.
+1. download je onder *Instellingen › Opslag* met één knop een consistente
+   kopie, `finapp-backup-JJJJ-MM-DD-UUMM.db`;
+2. zet je zo'n bestand op dezelfde plek terug: na een controle, met een
+   samenvatting vóór het overschrijven en een automatische kopie van de
+   huidige gegevens vlak daarvoor.
 
-## Besluiten van de eigenaar
+## Besluiten
 
-Op 2026-12-24:
+Van de eigenaar (2026-12-24): downloaden én terugzetten; vóór terugzetten
+een automatische kopie, een controle van het bestand (geen FinApp-database
+of beschadigd: weigeren; nieuwere `user_version`: weigeren; oudere: omzetten
+met `MIGRATIONS`) en bevestigen na een samenvatting. Niet opnieuw om het
+wachtwoord vragen. Eerst plan en canvas.
 
-- Downloaden **en** terugzetten in deze ronde.
-- Veiligheden bij terugzetten:
-  1. **Eerst een automatische kopie.** Vlak voor het overschrijven maakt de
-     app zelf een kopie van de huidige database, zoals `Store._backup` nu
-     vóór een omzetting doet.
-  2. **Controle van het bestand.** Geen geldige FinApp-database of een
-     mislukte integriteitscontrole: weigeren. Een nieuwere databaseversie
-     (`PRAGMA user_version` hoger dan de app kent): weigeren. Een oudere:
-     omzetten met de bestaande `MIGRATIONS`.
-  3. **Bevestigen met een samenvatting.** Vóór het overschrijven toont de
-     app wat er in het bestand zit en vraagt om bevestiging.
-- Niet gekozen: bij het terugzetten opnieuw om het wachtwoord vragen.
-- Eerst dit plan en een voorstel op het canvas, dan bouwen.
+Overgenomen door orchestrator en Codex (de eigenaar kan ze omdraaien): het
+foutenlog (#65) komt na terugzetten uit de back-up; automatische kopieën
+worden nooit automatisch verwijderd, de app toont pad en grootte.
 
-Na de review, door de orchestrator en Codex overgenomen uit de open keuzes
-(de eigenaar kan ze nog omdraaien):
+Nog te beslissen door de eigenaar: zie *Open keuzes*.
 
-- Het foutenlog (#65) komt na terugzetten uit de back-up, net als alle
-  andere gegevens.
-- De automatische kopieën worden niet automatisch verwijderd; de app toont
-  na terugzetten pad en grootte, de README legt uit hoe je ze opruimt.
+## Twee pull requests
+
+- **PR 1, downloaden**, op `feat/backup-downloaden-1` (met `git switch -c`
+  vanaf `main`, omdat hij #17 maar gedeeltelijk oplost), met `Zie #17`.
+  Inhoud: §1, §2, de knop en de waarschuwing, de README over downloaden, de
+  tests van PR 1, en dit plan.
+- **PR 2, terugzetten**, op `feat/backup-downloaden` (aangemaakt vanuit
+  #17), met `Closes #17`. Pas na PR 2 van #65, zodat het terugzetten wordt
+  getest met de echte tabel `error_log`, `Store.restoring` en
+  `store.errors.wait_idle()`.
+- Volgorde van mergen: #17 PR 1 en #65 PR 1 (onderling vrij), dan #65 PR 2,
+  dan #17 PR 2. Een latere PR haalt `main` binnen met `git merge origin/main`.
 
 ## Wat er nu is
 
-- `Store._backup(c, version)` (`app/app.py`) maakt vóór een omzetting met
-  `Connection.backup()` een kopie naast de database
-  (`finapp.backup-v<n>-<JJJJMMDD-uummss>.db`), doet een
-  `PRAGMA integrity_check` op de kopie, geeft haar dezelfde rechten als de
-  database en ruimt een halve kopie op.
-- `Store._migrate()` leest `PRAGMA user_version`, weigert een nieuwere
-  versie, maakt bij een oudere eerst een back-up, past `SCHEMA` toe en
-  draait daarna elke omzetting in `MIGRATIONS` in een eigen transactie.
-  Nu zijn er twee (`_migrate_1`, `_migrate_2`); de app kent versie 2.
-- Alle wijzigingen lopen via `POST /api/...` onder `Store.lock`. `do_POST`
-  controleert host, inlog (`_guard`) en de kop `X-FinApp: 1`, en maakt na
-  elk `POST` dat door die controles komt het bewaarde antwoord van
-  `/api/data` ongeldig (`DataCache.invalidate()`), vóórdat het antwoord
-  teruggaat.
-- Een `POST` leest de hele inhoud in het geheugen (`rfile.read`), tot
-  50 MB; `/api/rules` controleert `Content-Length` streng.
-- `GET`-routes kennen alleen `_guard`, geen `X-FinApp`. `_guard` vraagt
-  het wachtwoord alleen als het is ingesteld (`FINAPP_PASSWORD`); zonder
-  wachtwoord is de app alleen op deze computer bereikbaar, of op het
-  thuisnetwerk met `FINAPP_NO_PASSWORD=1`.
-- De app zet zelf geen WAL-modus aan, maar een database kan in WAL-modus
-  staan (bijvoorbeeld na bewerken met een ander programma); `DataCache`
-  houdt daar al rekening mee.
-- In Docker is het bestandssysteem alleen-lezen (`read_only: true`), op
-  `/data` (de map van de database) en een `tmpfs` op `/tmp` na. `/tmp` staat
-  dus in het geheugen van de NAS.
-- **Het wachtwoord staat niet in de database.** `FINAPP_PASSWORD`,
-  `FINAPP_USER`, de thuisnetwerkmodus en de toegestane hosts komen uit
-  omgevingsvariabelen. Wel in de database (tabel `settings`): eigen
-  rekeningen (`own_ibans`), eigen namen (`own_names`), afgesloten
-  rekeningen, de hypotheeksplitsing en het zoekwoord, het woongebied,
-  `never_learn` en `renamed_categories`.
-- *Instellingen › Opslag* toont het pad van de database, "Maak hier af en
-  toe een back-up van.", hoe de app bereikbaar is, en versie en codehash.
-- README, *Bijwerken en back-ups*: terugzetten kan alleen met de hand, met
-  FinApp gestopt.
+- `Store._backup(c, version)` maakt vóór een omzetting met
+  `Connection.backup()` een kopie `finapp.backup-v<n>-<JJJJMMDD-uummss>.db`
+  (met volgnummer als de naam bestaat), controleert haar en geeft haar de
+  rechten van de database. `Store._migrate()` weigert een nieuwere versie,
+  maakt bij een oudere eerst die back-up, past `SCHEMA` toe en draait de
+  omzettingen (nu twee; de app kent versie 2).
+- Wijzigingen lopen via `POST` onder `Store.lock`; `do_POST` controleert
+  host, inlog (`_guard`, alleen als er een wachtwoord is ingesteld) en
+  `X-FinApp: 1`, en maakt daarna het bewaarde antwoord van `/api/data`
+  ongeldig. `GET` kent geen `X-FinApp`.
+- Het wachtwoord, de gebruiker, de thuisnetwerkmodus en de toegestane hosts
+  staan in omgevingsvariabelen, **niet** in de database. In `settings` staan
+  wel eigen rekeningen en namen, afgesloten rekeningen, de
+  hypotheeksplitsing, het woongebied, `never_learn` en
+  `renamed_categories`.
+- In Docker is alleen `/data` schrijfbaar; `/tmp` is een `tmpfs` (geheugen).
 
 ### Uitgeprobeerd
 
-Met de Python 3.9 van macOS (SQLite 3.54), in een wegwerpmap:
+Python 3.9 van macOS, SQLite 3.54, wegwerpbestanden:
 
-- Een bestand in WAL-modus dat met `Connection.backup()` in een live
-  database zonder WAL wordt gekopieerd, zet die live database ook in
-  WAL-modus. Een live database in WAL-modus met een andere paginagrootte
-  weigert zo'n kopie ("attempt to write a readonly database"). Een verse
-  database met `journal_mode=DELETE` en de paginagrootte van de live
-  database heeft beide problemen niet; de live database houdt haar eigen
-  modus.
-- Openen met `file:…?mode=ro&immutable=1` maakt geen `-wal` of `-shm`
-  aan, ook niet bij een bestand met WAL in de kop; `PRAGMA trusted_schema=OFF`
-  werkt (leest daarna 0); een authorizer die `SQLITE_ATTACH` weigert,
-  geeft "not authorized"; `user_version` kan negatief zijn (−3 gelezen).
-- `backup()` in stappen (`pages=100`) met een `progress`-callback die een
-  uitzondering geeft: de kopie stopt en de doeldatabase is ongewijzigd
-  (één transactie). De callback wordt ook aangeroepen terwijl het doel
-  bezet is (status `SQLITE_BUSY`), dus een deadline werkt ook als een
-  andere verbinding een slot vasthoudt; zonder deadline wacht `backup()`
-  oneindig. Een lezer met een open leestransactie op het doel houdt de
-  kopie ook tegen.
+- `backup()` van een bestand in WAL-modus zet een live database zonder WAL
+  ook in WAL-modus; in een live database in WAL-modus met een andere
+  paginagrootte mislukt het. Een verse database met `journal_mode=DELETE` en
+  de paginagrootte van de live database heeft geen van beide problemen.
+- `file:…?mode=ro&immutable=1` maakt geen `-wal` of `-shm` aan;
+  `trusted_schema=OFF` leest daarna 0; een authorizer weigert `ATTACH`;
+  `user_version` kan negatief zijn.
+- `backup()` in stappen met een `progress`-callback die een uitzondering
+  geeft, breekt af en laat het doel ongewijzigd. De callback komt ook als het
+  doel of de bron bezet is (`SQLITE_BUSY`); zonder deadline wacht `backup()`
+  oneindig, ook op een open leestransactie.
 
 ## Ontwerp
 
-### 1. Gedeelde bouwstenen
+### 1. Bouwstenen (PR 1)
 
-- **Tijdelijke bestanden** staan in de map van de database (niet in
-  `/tmp`, dat in Docker in het geheugen staat) en heten
-  `<naam>.tmp-<doel>-<willekeurig>`, bijvoorbeeld
-  `finapp.tmp-upload-k3j9x2`, met `doel` een van `upload`, `work`, `new`,
-  `download`, `backup`. Aangemaakt met `tempfile.mkstemp` (rechten 0600);
-  de descriptor wordt direct gesloten (`os.close`), daarna opent alleen
-  `sqlite3` het bestand. Opruimen verwijdert steeds ook `-wal`, `-shm` en
-  `-journal` ernaast.
-- **`copy_db(src, dst, deadline)`**: kopiëren met `Connection.backup()`
-  in stappen van 256 pagina's, tussen een bron- en een doelverbinding die
-  alleen hiervoor worden geopend en in een `finally` worden gesloten. Beide
-  met een korte busy-timeout (200 ms); de `progress`-callback geeft een
-  `TimeoutError` zodra `time.monotonic()` de deadline passeert
-  (`COPY_DEADLINE` = 120 s, in de tests korter). Een afgebroken kopie laat
-  het doel zoals het was. Gebruikt voor de download, de werkkopie, de
-  automatische kopie en de vervanging. `_backup` bij het starten blijft
-  zoals het is: dan draait er nog niets anders.
-- **De klok** (`time.monotonic` en `datetime.now`) is in de `Store` te
-  vervangen, voor de tests van verlopen en deadlines.
-- **Beveiligingskoppen**: één helper voor `Cache-Control: no-store`,
-  `X-Content-Type-Options` en de CSP, gebruikt door `_send()` en door het
-  versturen van een bestand.
-- **Samenvatting**: één functie `summary(c)` die een verbinding meekrijgt
-  en zelf geen slot neemt. Gebruikt voor de verse database en, onder
-  `Store.lock`, voor de live database.
-- **Schijfruimte**: `shutil.disk_usage()` op de map van de database, met
-  een marge van 10% plus 50 MiB (zie §4 en §5).
+- **Tijdelijke bestanden** in de map van de database (niet in `/tmp`):
+  `<naam>.tmp-<doel>-<8 tekens van mkstemp>`, `doel` een van `download`
+  (PR 1), `upload`, `work`, `new`, `backup` (PR 2); rechten 0600, de
+  descriptor van `mkstemp` direct gesloten. Opruimen neemt `-wal`, `-shm` en
+  `-journal` mee.
+- **Opruimen bij het starten**: `main()` verwijdert vóór het eerste verzoek
+  alleen bestanden die precies passen op
+  `^<naam>\.tmp-(download|upload|work|new|backup)-[a-z0-9_]{8}(-wal|-shm|-journal)?$`
+  (PR 1 alleen `download`). Migratieback-ups en automatische kopieën worden
+  nooit automatisch opgeruimd.
+- **`copy_db(src, dst, deadline)`**: `backup()` in stappen van 256
+  pagina's, met een eigen bron- en doelverbinding (busy-timeout 200 ms) die
+  in `finally` sluiten. De `progress`-callback geeft een `TimeoutError` als
+  de monotone klok de deadline (`COPY_DEADLINE`, 120 s) passeert, **behalve
+  bij `remaining == 0`**: dan is de laatste stap gedaan en wordt er nooit
+  meer afgebroken. `copy_db` houdt bij of die callback is gezien; dat is het
+  commitmoment (gebruikt in §4).
+- **Klok** (`time.monotonic`, `datetime.now`) vervangbaar in de `Store`,
+  voor tests.
+- **Beveiligingskoppen**: één helper (`no-store`, `nosniff`, CSP) voor
+  `_send()` en voor het versturen van een bestand.
 
-### 2. Downloaden: `GET /api/backup`
+### 2. Downloaden (PR 1)
 
-- Achter `_guard` en precies één kop `X-FinApp: 1`
-  (`headers.get_all("X-FinApp") == ["1"]`), ook al is het een `GET`. Zo kan
-  een andere website geen download laten starten: een eigen kop kan alleen
-  een script van FinApp zelf meesturen. De knop haalt het bestand met
-  `fetch()` op en biedt het aan via een `blob:`-adres. Geen `POST`, omdat
-  elk `POST` het bewaarde antwoord van `/api/data` ongeldig maakt; een test
-  borgt dat de download dat niet doet.
-- Werkwijze:
-  1. Een tijdelijk bestand `finapp.tmp-download-…`.
-  2. Onder `Store.lock`: `copy_db` van de live database daarheen. Zo valt
-     een download nooit midden in een terugzetting. Het slot geldt alleen
-     voor het kopiëren, niet voor het versturen.
-  3. In de kopie `PRAGMA journal_mode=DELETE` (één losstaand bestand, ook
-     als de live database in WAL-modus staat) en `PRAGMA integrity_check`.
-     Verder verandert er niets: de download is een exacte kopie.
-  4. Versturen in blokken van 1 MiB (`shutil.copyfileobj`), met
-     `Content-Type: application/octet-stream`,
-     `Content-Disposition: attachment; filename="finapp-backup-2026-12-24-1405.db"`
-     (datum en tijd van de server, zie keuze 2), `Content-Length` en de
-     beveiligingskoppen.
-  5. Het tijdelijke bestand weg in een `finally`, ook als de browser de
-     verbinding verbreekt.
-- Fout bij het maken (schijf vol, geen rechten, kopie beschadigd, slot niet
-  op tijd vrij): `500` met een melding en geen tijdelijk bestand achter.
+`GET /api/backup`, achter `_guard` en precies één `X-FinApp: 1`. Zo kan een
+andere website geen download starten. Geen `POST`, want dat maakt het
+bewaarde antwoord van `/api/data` ongeldig.
 
-### 3. Terugzetten, stap 1: `POST /api/restore/check`
+1. Onder `Store.lock`: `copy_db` van de live database naar
+   `finapp.tmp-download-…`. Het slot alleen voor het kopiëren.
+2. In de kopie `journal_mode=DELETE` en `integrity_check`. De download is
+   een **logische** kopie: dezelfde tabellen, rijen en `user_version`, niet
+   per se dezelfde bytes.
+3. Versturen in blokken van 1 MiB met `Content-Disposition: attachment;
+   filename="finapp-backup-2026-12-24-1405.db"` (tijd van de server),
+   `Content-Length` en de beveiligingskoppen.
+4. Het tijdelijke bestand weg in `finally`, ook als de browser afbreekt.
 
-De inhoud is het bestand zelf (zoals bij `/api/import`), de naam in
-`X-Filename`. `do_POST` behandelt dit pad **vóór** de algemene lezer van de
-inhoud.
+Fout (ruimte, rechten, beschadigd, slot niet op tijd vrij): `500` met een
+melding, geen tijdelijk bestand achter.
 
-**Ontvangen.**
+### 3. Terugzetten, controle: `POST /api/restore/check` (PR 2)
 
-1. Precies één `Content-Length`, alleen ASCII-cijfers, hooguit 9, en
-   hooguit `RESTORE_MAX_BYTES` (200 MiB). Ontbreekt hij, staat hij er
-   dubbel, is hij ongeldig (ook negatief), of staat er een
-   `Transfer-Encoding`: weigeren zonder de inhoud te lezen en de verbinding
-   sluiten (`close_connection`), zodat ongelezen inhoud niet als volgend
-   verzoek wordt gelezen. Te groot: `413` met de melding over 200 MiB. Leeg:
-   `400`.
-2. `restore_lock` **zonder wachten** nemen, vóór er iets gelezen wordt.
-   Lukt dat niet: `409` ("Er wordt al een back-up gecontroleerd of
-   teruggezet …") en de verbinding sluiten.
-3. Ruimtecontrole vooraf: vrij moet zijn de upload, twee werkbestanden van
-   die grootte (werkkopie en verse database), en later de automatische kopie
-   en het journaal bij de vervanging (elk zo groot als de live database),
-   plus de marge. Anders weigeren (`400`) met de melding over
-   schijfruimte, en de verbinding sluiten.
-4. Lezen in blokken van 1 MiB naar `finapp.tmp-upload-…`, met een
-   time-out per blok op de socket (30 s) en een totale deadline (10
-   minuten). Komen er minder bytes dan aangekondigd of verloopt een
-   time-out: bestand weg, `400`, verbinding sluiten. Daarna wordt het
-   bestand gesloten en niet meer geschreven.
+**Ontvangen** (vóór de algemene lezer in `do_POST`). Voor beide
+restore-routes: precies één `Content-Length`, alleen ASCII-cijfers, hooguit
+9; een `Transfer-Encoding` of een ongeldige lengte: weigeren en de
+verbinding sluiten. Voor de upload hooguit 200 MiB (`413`), voor het
+JSON-verzoek van §4 hooguit 4 KiB. Daarna `restore_lock` **zonder wachten**
+(anders `409`, `reason: restore_busy`), de ruimtecontrole (§5) en lezen naar
+`finapp.tmp-upload-…` met `rfile.read1()` en vóór elke leesactie een
+socket-time-out van min(30 s, resterende tijd van 10 minuten). Te weinig
+bytes, stilvallen of te traag: bestand weg, `400`, verbinding dicht.
 
-**Controleren** (stoppen bij de eerste weigering; elk tijdelijk bestand gaat
-dan direct weg):
+**Het bestand lezen** (stoppen bij de eerste weigering; tijdelijke bestanden
+direct weg):
 
-5. De eerste 16 bytes zijn `SQLite format 3\0`.
-6. Openen met `file:<pad>?mode=ro&immutable=1` (URI met
-   `pathlib.Path.as_uri()`), direct `PRAGMA trusted_schema=OFF` (en
-   controleren dat het 0 leest) en een authorizer die onder meer
-   `SQLITE_ATTACH`, `SQLITE_DETACH` en schrijfacties weigert.
-7. `sqlite_master`: alleen `table` en `index`; geen `trigger`, `view` of
-   virtuele tabel (`sql` begint, zonder hoofdletterverschil en witruimte
-   vooraan, met `CREATE VIRTUAL`). Dan `PRAGMA integrity_check` = `ok`.
-   Dan `PRAGMA user_version`: niet negatief en niet hoger dan
+1. De kop is `SQLite format 3\0`.
+2. Openen met `file:<pad>?mode=ro&immutable=1`, `trusted_schema=OFF` en
+   nalezen dat het 0 is (anders weigeren: te oude SQLite), plus de
+   authorizer van fase *lezen* (zie hieronder).
+3. Objecten via `PRAGMA table_list` (SQLite 3.37+; anders `sqlite_master`):
+   alleen gewone tabellen en indexen, geen triggers, views, virtuele of
+   schaduwtabellen. Dan `integrity_check`, dan `user_version`: 0 tot en met
    `len(MIGRATIONS)`.
-8. De verplichte tabellen voor die versie (`REQUIRED_TABLES`, per
-   historische versie vastgelegd):
-   - versie 0: `transactions`. De rest maakt `SCHEMA` aan; zo werkt een
-     heel oude database met alleen transacties;
-   - versie 1 en 2: de 17 tabellen die `SCHEMA` sinds de eerste versie
-     heeft (`transactions`, `imports`, `tx_overrides`, `merchant_rules`,
-     `recurring_overrides`, `categories`, `settings`, `tx_flags`,
-     `vacations`, `balances`, `assets`, `valuations`, `labels`,
-     `tx_labels`, `mortgage_parts`, `mortgage_rates`,
-     `mortgage_corrections`). Een database van versie 1 of 2 is altijd
-     door een FinApp gemaakt die bij elke start `SCHEMA` toepast.
-     `own_rules` is later zonder nieuwe versie bijgekomen en dus niet
-     verplicht.
-   Een nieuwe omzetting voegt hier een regel toe; dat staat als opmerking
-   bij `MIGRATIONS`.
-   Alle SQL in deze stappen is vast; namen van tabellen en kolommen komen
-   alleen uit de eigen `SCHEMA` of uit deze lijst, nooit uit het bestand.
+4. Verplichte tabellen per versie (`REQUIRED_TABLES`): versie 0
+   `transactions`; versie 1 en 2 de 17 tabellen die `SCHEMA` sinds de eerste
+   versie heeft. `own_rules` en later toegevoegde tabellen zijn niet
+   verplicht. Een nieuwe omzetting voegt hier een regel toe (opmerking bij
+   `MIGRATIONS`).
 
-**Omzetten op een werkkopie.**
+**Authorizer per fase:**
 
-9. `copy_db` van de upload naar `finapp.tmp-work-…`. Daarop een eigen
-   schrijfverbinding, opnieuw met `trusted_schema=OFF` en de authorizer
-   (nu zonder het verbod op schrijven), `SCHEMA` en de omzettingen vanaf
-   de versie van het bestand. Daarvoor wordt `Store._migrate()`
-   opgesplitst in `apply_migrations(c, version)` (SCHEMA en de
-   omzettingen, zonder back-up) en `_migrate()` dat zoals nu eerst de
-   versie controleert en de back-up maakt; geen gedragsverandering bij het
-   starten. Mislukt het omzetten: weigeren, live database ongemoeid.
+| Fase | Toegestaan | Geweigerd |
+|---|---|---|
+| lezen (upload) | `SELECT`, lezen, een vaste lijst `PRAGMA`'s (`table_list`, `table_info`, `index_list`, `integrity_check`, `user_version`, `trusted_schema`) en functies (`count`, `min`, `max`, `typeof`, `length`) | al het andere, ook `ATTACH`, `DETACH`, schrijven |
+| werkkopie | daarbij schrijven, `CREATE TABLE`/`INDEX`, `ALTER TABLE`, transacties, `PRAGMA user_version` zetten | `ATTACH`, `DETACH`, triggers, views, virtuele tabellen, andere `PRAGMA`'s |
+| verse database | geen authorizer op de eigen verse database; de leesverbinding op de werkkopie houdt die van *werkkopie* | |
 
-**Een verse database opbouwen.**
+**Werkkopie.** `copy_db` van de upload naar `finapp.tmp-work-…`; een eigen
+schrijfverbinding met `trusted_schema=OFF` en de authorizer; `SCHEMA` en de
+omzettingen vanaf de versie van het bestand via `apply_migrations(c,
+version)`, dat uit `_migrate()` wordt gehaald zonder gedragsverandering bij
+het starten.
 
-10. `finapp.tmp-new-…`: `PRAGMA page_size` gelijk aan die van de live
-    database, `journal_mode=DELETE`, de eigen `SCHEMA`, `user_version` =
-    `len(MIGRATIONS)`.
-11. Per tabel uit de eigen `SCHEMA` (de namen gelezen uit `sqlite_master`
-    van de verse database, dus vertrouwd): de kolommen die zowel in de
-    verse als in de werkkopie staan, met
-    `SELECT "<kol>", … FROM "<tabel>"` op de werkkopie en `executemany` in
-    blokken van 1000 rijen in de verse database. Geen `ATTACH`. Kolommen
-    die alleen in de werkkopie staan en tabellen die de eigen `SCHEMA` niet
-    kent, vallen weg; dat mag, want een nieuwere versie wordt al
-    geweigerd. Het foutenlog uit #65 staat in `SCHEMA` en gaat dus vanzelf
-    mee zodra #65 gemerged is.
-12. **Instellingen**: elke waarde in `settings` is geldige JSON, en bekende
-    sleutels hebben het juiste type: `own_ibans`, `own_names`,
-    `home_places`, `never_learn` een lijst van tekst;
-    `closed_accounts` en `renamed_categories` een lijst van paren tekst;
-    `mortgage_split` en `home_learn` waar/onwaar; `mortgage_match` tekst.
-    Onbekende sleutels met geldige JSON blijven staan. Anders weigeren.
-13. **Leesproef**: `PRAGMA integrity_check` op de verse database, en
-    `Store(<vers>).data()`: precies wat de app straks met die gegevens
-    doet. Een fout (bijvoorbeeld een bedrag dat geen getal is) betekent
-    weigeren.
-14. De werkkopie en de upload weg; alleen de verse database blijft staan.
+**Kolommen**, per tabel uit de eigen `SCHEMA`, met `PRAGMA table_info` van de
+verse database als referentie: elke verwachte kolom staat in de werkkopie,
+met een verenigbaar type (dezelfde affiniteit) en dezelfde primaire
+sleutel. Extra kolommen mogen en vallen weg. Afwijkingen die historisch
+voorkomen, staan uitdrukkelijk in `HISTORICAL_COLUMN_EXCEPTIONS`; die lijst
+wordt bij het bouwen getoetst aan elke versie van `SCHEMA` in de
+git-geschiedenis.
 
-**Samenvatting en token.**
+**Verse database** `finapp.tmp-new-…`: `page_size` van de live database,
+`journal_mode=DELETE`, de eigen `SCHEMA`, `user_version` = nieuwste.
 
-15. `summary()` van de verse database, met de versie van het
-    oorspronkelijke bestand, en onder `Store.lock` `summary()` van de live
-    database ("Nu in FinApp"). Een token (`secrets.token_urlsafe(16)`),
-    15 minuten geldig. Er staat hooguit één terugzetting klaar; een nieuwe
-    controle vervangt de vorige en verwijdert háár verse database.
-16. `restore_lock` los.
+- Per tabel uit de eigen `SCHEMA`, behalve alle `sqlite_*`: de gedeelde
+  kolommen met vaste SQL (namen uit de eigen `SCHEMA`, nooit uit het
+  bestand), `executemany` in blokken van 1000, zonder `ATTACH`. Onbekende
+  tabellen vallen weg; `error_log` staat in `SCHEMA` en komt mee.
+- `sqlite_sequence`: per tabel met `AUTOINCREMENT` de teller op
+  max(teller in de werkkopie, hoogste id).
+- **Waarden**, op de verse database (dus na de typeconversie van SQLite):
+  bedragen (`transactions.amount`, `balances.amount`, `valuations.value`,
+  `mortgage_parts.principal`, `mortgage_corrections.balance`) en id's zijn
+  `integer`; verplichte sleutels (zoals `transactions.uid`) niet `NULL`;
+  datums in het formaat dat de app schrijft (`JJJJ-MM-DD`, per kolom
+  vastgelegd) en binnen een redelijk bereik; tekstkolommen bevatten tekst
+  (geen BLOB).
+- **Instellingen**: elke waarde geldige JSON; bekende sleutels met het
+  juiste type (`own_ibans`, `own_names`, `home_places`, `never_learn`: lijst
+  van tekst; `closed_accounts`, `renamed_categories`: lijst van paren tekst;
+  `mortgage_split`, `home_learn`: waar/onwaar; `mortgage_match`: tekst).
+  Onbekende sleutels met geldige JSON blijven.
+- **Leesproef**: `Store(<vers>)` (de versie is al de nieuwste, dus geen
+  migratieback-up), `data()`, en het resultaat door dezelfde codeerfunctie
+  als `DataCache` en daarnaast `json.dumps(..., allow_nan=False)` en
+  UTF-8. Daarna de verwijzingen weg, zodat de verbindingen sluiten.
+- Werkkopie en upload weg.
 
-Antwoord (voorbeeld, verzonnen waarden):
+**Samenvatting en token.** Eén functie `summary(c)` (zonder slot):
+transacties, periode, imports en laatste import, eigen regels, versie. Van
+de verse database (met de versie van het oorspronkelijke bestand) en, onder
+`Store.lock`, van de live database ("Nu in FinApp"), samen met een
+momentopname van de revisie (§5). Een token (`secrets.token_urlsafe(16)`),
+15 minuten; hooguit één klaarstaande terugzetting; een nieuwe controle
+vervangt de vorige en verwijdert háár bestand. Timers en annuleren werken
+alleen op hun eigen token.
 
-```json
-{"token": "…", "expires_in": 900,
- "file": {"name": "finapp-backup-2026-11-30-2114.db", "size": 9437184,
-          "version": 2, "migrates_to": null,
-          "transactions": 4812, "date_from": "2017-01-03", "date_to": "2026-11-28",
-          "imports": 118, "last_import": "2026-11-29T20:02:11", "own_rules": 12},
- "current": {"version": 2, "transactions": 5032, "date_from": "2017-01-03",
-             "date_to": "2026-12-23", "imports": 121, "last_import": "2026-12-23T19:40:00",
-             "own_rules": 14}}
-```
+### 4. Terugzetten, bevestigen: `POST /api/restore` (PR 2)
 
-### 4. Terugzetten, stap 2: `POST /api/restore`
+`{"action": "confirm" | "cancel", "token": …}`; `restore_lock` zonder wachten.
+`cancel` verwijdert alleen de verse database van dat token. `confirm`:
 
-JSON `{"action": "confirm", "token": …}` of `{"action": "cancel", "token": …}`,
-met een eigen lage grens (`RESTORE_JSON_MAX` = 4 KiB, `Content-Length`
-streng zoals bij `/api/rules`). Ook hier `restore_lock` zonder wachten, anders
-`409`.
+1. Token onbekend of verlopen: `400`.
+2. Onder `Store.lock`: is de revisie veranderd (§5), dan `409`,
+   `reason: restore_changed`, met een nieuwe samenvatting en momentopname.
+3. Ruimtecontrole (§5).
+4. `store.restoring.set()`.
+5. `store.errors.wait_idle(timeout=5)`: een lopende schrijfactie van het
+   foutenlog is klaar, een nieuwe gaat alleen naar stderr. Lukt dat niet op
+   tijd: mislukt vóór de vervanging.
+6. **Automatische kopie**: `copy_db` naar `finapp.tmp-backup-…`,
+   `integrity_check`, sluiten, rechten van de database, en dan onder de naam
+   `finapp.backup-v2-20261224-140512-voor-terugzetten.db`. Naam en
+   volgnummer met dezelfde helper als `_backup()`; het hernoemen overschrijft
+   nooit (`os.link` en dan het tijdelijke bestand weg; waar harde links niet
+   kunnen, `os.rename` na een controle op bestaan, onder `restore_lock`).
+7. **Vervangen**: `copy_db` van de verse database naar de live database, als
+   laatste handeling op de database. Geen bestanden verwisselen: naam,
+   eigenaar, rechten, ACL's en journaalmodus van de live database blijven.
+8. **Nacontrole** op een nieuwe verbinding: `quick_check`, `user_version`.
+9. `finally`: `store.restoring.clear()`; verse database weg; een regel in de
+   uitvoer ("Back-up teruggezet uit …; kopie van daarvoor: … (12,3 MB)").
 
-- `cancel`: alleen als het token het klaarstaande token is, gaat de verse
-  database weg. Een onbekend token verwijdert nooit het bestand van een
-  andere controle.
-- `confirm`:
-  1. Token onbekend of verlopen: `400`.
-  2. Onder `Store.lock`: `summary()` van de live database opnieuw. Wijkt
-     die af van wat getoond werd: weigeren (`409`) met de nieuwe
-     samenvatting; het scherm toont die en vraagt opnieuw om bevestiging
-     (de verse database en het token blijven, met een nieuwe kolom "Nu in
-     FinApp"). Niet `DataCache._gen` gebruiken: die gaat bij elk `POST`
-     omhoog, ook als er niets veranderd is.
-  3. Ruimtecontrole opnieuw: de automatische kopie (grootte van de live
-     database), het journaal bij de vervanging (idem) en de verse database,
-     plus de marge. Past dat niet: weigeren, niets veranderd.
-  4. De vlag `Store.restoring` (een `threading.Event`) aan; zie §6.
-  5. **Automatische kopie**: `copy_db` van de live database naar
-     `finapp.tmp-backup-…` (0600), `integrity_check`, verbinding sluiten,
-     rechten gelijk aan die van de database, en pas dan hernoemen
-     (`os.replace`) naar
-     `finapp.backup-v2-20261224-140512-voor-terugzetten.db`. Mislukt iets:
-     niets teruggezet.
-  6. **Vervangen**: `copy_db` van de verse database naar de live database.
-     Dat is de laatste handeling op de database en één transactie: lukt
-     het niet, dan blijft de live database zoals hij was. Geen bestanden
-     verwisselen: de live database houdt haar naam, eigenaar, rechten en
-     ACL's (op een Synology belangrijk) en haar journaalmodus; `-wal` en
-     `-shm` beheert SQLite zelf.
-  7. **Nacontrole** op een nieuwe verbinding: `PRAGMA quick_check` en
-     `user_version` = `len(MIGRATIONS)`.
-  8. Vlag uit (in een `finally`), verse database weg, token vervalt, een
-     regel in de uitvoer (`docker compose logs`): "Back-up teruggezet uit
-     finapp-backup-2026-11-30-2114.db; kopie van daarvoor: … (12,3 MB)".
-     Zonder inhoud van gegevens.
-- **Drie uitkomsten**, elk met een eigen melding:
-  - *mislukt vóór de vervanging* (stap 1 tot en met 6): gegevens
-    ongewijzigd;
-  - *teruggezet*: `{"ok": true, "backup_path": "…", "backup_size": …,
-    "migrated_from": 1 of null}`;
-  - *vervangen, maar de nacontrole mislukte* (stap 7): de gegevens zijn
-    vervangen, met het pad en de grootte van de automatische kopie. Die
-    kopie is zelf een geldige back-up en kan via hetzelfde scherm worden
-    teruggezet.
-- `do_POST` maakt daarna zoals altijd het bewaarde antwoord van
-  `/api/data` ongeldig. Een berekening die tijdens het terugzetten liep,
-  wordt door de bestaande generatiecontrole niet bewaard.
+**Drie uitkomsten:**
 
-### 5. Gelijktijdigheid, ruimte, opruimen en crashes
+- *mislukt vóór de vervanging* (stap 1 tot en met 6, of 7 vóór het
+  commitmoment uit §1): gegevens ongewijzigd;
+- *teruggezet*: `{"ok": true, "backup_path", "backup_size", "migrated_from"}`;
+- *vervangen, nacontrole mislukt* (`500`, `reason:
+  restore_replaced_check_failed`, met `backup_path` en `backup_size`). Ook
+  elke fout na het commitmoment, en elke fout in stap 7 waarbij het
+  commitmoment niet zeker is uitgebleven: na dat moment meldt de app nooit
+  meer "ongewijzigd".
 
-**Sloten.** `restore_lock` beschermt het klaarstaande token en zorgt dat er
-één controle of terugzetting tegelijk loopt; het wordt altijd zonder wachten
-genomen (anders `409`). De controle houdt `Store.lock` niet vast, behalve
-kort voor `summary()` van de live database. Volgorde altijd eerst
-`restore_lock`, dan `Store.lock`; geen methode met `Store.lock` neemt
-`restore_lock`. Timers en annuleren werken alleen op hun eigen token.
+Daarna maakt `do_POST` zoals altijd het bewaarde antwoord van `/api/data`
+ongeldig.
 
-**Schijfruimte.** Conservatief geschat met `shutil.disk_usage()`, vóór het
-lezen van de upload en opnieuw vóór de bevestiging (zie §3 en §4). Liever een
-keer te vaak weigeren dan zonder veiligheidskopie terugzetten.
+### 5. Revisie, ruimte en crashes (PR 2)
 
-**Tijdelijke bestanden van SQLite zelf.** SQLite zet tijdelijke bestanden
-(statement-journalen, sorteerbestanden, een `VACUUM`) in de systeemmap, in
-Docker dus in de `tmpfs` op `/tmp`. Dit ontwerp gebruikt geen `VACUUM`,
-`backup()` maakt geen tijdelijke bestanden, het journaal van de live
-database staat naast de database, en het overnemen van rijen is een gewone
-`INSERT` zonder sorteren. Wat er overblijft, is klein en begrensd door de
-upload (hooguit 200 MiB). Tijdens het bouwen wordt dat gemeten: een
-terugzetting van 40 jaar demogegevens met `SQLITE_TMPDIR` naar een eigen,
-lege map. Blijkt het toch veel, dan krijgen de verbindingen van het
-terugzetten `PRAGMA temp_store=MEMORY` of gaat het tijdelijke werk naar de
-datamap; dat meld ik dan.
+**Revisie.** `Store.revision` en `Store.writes_in_flight`, onder een klein
+eigen slot. `do_POST` verhoogt voor elk `POST` behalve `/api/errors` en
+`/api/restore*` eerst `writes_in_flight`, voert het uit, en verhoogt in
+`finally` `revision` en verlaagt `writes_in_flight`. Een momentopname is
+`(revision, writes_in_flight == 0)`, genomen onder `Store.lock`. Bevestigen
+gaat alleen door als de momentopname schoon was, er nu niets loopt en de
+revisie gelijk is; anders `restore_changed`. Zo telt ook een wijziging die
+vlak voor de samenvatting begon. Geen bestandskenmerk (schrijfacties van het
+foutenlog tellen daar mee) en geen `DataCache._gen`.
 
-**Opruimen.** Een tijdelijk bestand gaat weg bij een weigering, bij
-annuleren, na het terugzetten, bij een nieuwe controle, na verlopen (een
-`threading.Timer` als daemon, die alleen zijn eigen token opruimt, plus een
-controle bij elk verzoek aan `/api/restore*`) en bij het starten. Bij het
-starten ruimt `main()` (niet `Store.__init__`, dat ook voor de leesproef
-wordt gebruikt) in de map van de database `<naam>.tmp-*` op dat ouder is
-dan een uur; een tweede ronde draait een uur en vijf minuten na de start
-voor wat toen nog te jong was. Bestanden van een lopende controle slaat het
-opruimen over. Alleen dit patroon, met de naam van de database als begin.
+**Ruimte** (`shutil.disk_usage()`, een voorzorg, met een marge van 10% plus
+50 MiB), per fase vanaf het meetmoment, met werkelijke groottes inclusief
+`-wal`:
+
+- vóór het lezen van de upload: upload + werkkopie + verse database (elk de
+  aangekondigde lengte);
+- vóór bevestigen (de verse database bestaat al en telt niet): automatische
+  kopie (live database met `-wal`) + journaal van de vervanging (hooguit
+  max(live, vers)).
+
+**Tijdelijke bestanden van SQLite zelf** komen in Docker in de `tmpfs`. Dit
+ontwerp gebruikt geen `VACUUM` en geen sorteerwerk, `backup()` maakt geen
+tijdelijke bestanden en het journaal staat naast de database. Bij het bouwen
+gemeten met `SQLITE_TMPDIR` naar een lege map; valt het tegen, dan meld ik
+dat.
 
 **Een crash:**
 
-- *vóór de vervanging*: de live database is ongewijzigd; tijdelijke
-  bestanden (ook een halve automatische kopie, die nog `tmp-backup` heet)
-  ruimt de volgende start op;
-- *tijdens de vervanging*: er staat een journaal naast de live database;
-  SQLite draait de onvoltooide transactie bij het volgende openen vanzelf
-  terug, dus de live database is weer zoals voor het terugzetten. De
-  automatische kopie staat er al onder haar definitieve naam;
-- *na de commit*: de live database bevat de teruggezette gegevens, die al
-  vooraf gecontroleerd zijn; de automatische kopie staat er. Alleen de
-  melding en de regel in de uitvoer ontbreken, en de nacontrole is niet
-  gedaan; de tijdelijke bestanden ruimt de volgende start op.
+- *vóór de vervanging*: live database ongewijzigd; tijdelijke bestanden
+  (ook een halve `tmp-backup`) ruimt de volgende start op;
+- *tijdens de vervanging*: zonder WAL draait SQLite bij het volgende openen
+  het hete journaal terug; in WAL-modus telt een transactie zonder
+  commitframe niet mee. In beide gevallen weer de oude gegevens; de
+  automatische kopie staat er al;
+- *na de commit*: de teruggezette (vooraf gecontroleerde) gegevens; zonder
+  WAL in het bestand, in WAL-modus in `-wal` tot het volgende checkpoint.
+  Alleen de melding en de nacontrole ontbreken.
 
-### 6. Koppelvlak met het foutenlog (#65)
+Daarom horen `-wal`, `-shm` en `-journal` altijd bij de database (zie
+README).
 
-Het foutenlog neemt geen `Store.lock`. Daarom:
+### 6. Koppelvlak met #65
 
-- `Store.restoring` is een `threading.Event`. Zolang hij staat (van vlak
-  vóór de automatische kopie tot na de vervanging), schrijft het foutenlog
-  alleen naar stderr, niet naar de database.
-- Een schrijfactie van het foutenlog die al liep toen de vlag aanging,
-  houdt hoogstens even een slot vast; `copy_db` wacht daar begrensd op.
-  Het foutenlog schrijft met een korte busy-timeout en valt bij een fout
-  terug op alleen stderr.
-- Wat het foutenlog tijdens het terugzetten naar stderr schreef, staat
-  daarna niet in de tabel: het log is dat van de back-up (besluit hierboven).
-- Een test met gelijktijdige schrijfacties van het foutenlog komt in de
-  PR die als tweede gemerged wordt (#17 of #65), omdat pas dan beide
-  bestaan.
+Uit het plan van #65 (5ae57c0 op `feat/foutenlog`): **#65 maakt**
+`Store.restoring` (`threading.Event`, standaard uit) en `store.errors`
+(`ErrorLog`) met `wait_idle(timeout)`. Staat de vlag, dan schrijft `record`
+alleen naar stderr en geven `list` en `clear` (`/api/errors`) `503` ("Er
+wordt een back-up teruggezet; probeer het zo opnieuw"), na de controles van
+host, inlog en `X-FinApp`. **#17 zet** de vlag (§4 stap 4), roept
+`wait_idle` aan (stap 5; lukt dat niet: "mislukt, je gegevens zijn niet
+veranderd", vlag weer uit) en haalt de vlag in `finally` weg. #17 gebruikt
+`ErrorLog._db_lock` niet zelf. Wat het foutenlog tijdens het terugzetten
+naar stderr schreef, staat daarna niet in de tabel.
 
 ### 7. Wat wel en niet terugkomt
 
-- **Alles in de database** komt uit de back-up: transacties, imports,
-  categorieën, handmatige keuzes, tegenpartij-regels, eigen regels, labels,
-  vakanties, vermogen, hypotheek, het foutenlog (#65) en de instellingen
-  in de app (eigen rekeningen en namen, afgesloten rekeningen,
-  hypotheeksplitsing, woongebied). Wat je na de back-up hebt ingevoerd,
-  staat daarna alleen nog in de automatische kopie.
-- **Niet:** het wachtwoord, de gebruikersnaam, de thuisnetwerkmodus en de
-  toegestane hosts. Die staan in omgevingsvariabelen; terugzetten verandert
-  dus niets aan wie erbij kan. Dit staat ook in het scherm.
-- Zet je een back-up van versie 1 terug, dan maakt `_migrate_2` zoals bij
-  het starten zo nodig `renamed_categories` aan; *Instellingen ›
-  Categorieën* toont dat al.
+Alles in de database komt uit de back-up: transacties, imports, categorieën,
+keuzes, regels, labels, vakanties, vermogen, hypotheek, het foutenlog en de
+instellingen in de app. Niet: wachtwoord, gebruiker, thuisnetwerkmodus en
+toegestane hosts (omgevingsvariabelen). Een back-up van versie 1 krijgt
+zoals bij het starten zo nodig `renamed_categories`.
 
 ### 8. Frontend
 
-In `app/static/app.js`, binnen `settingsStorage()` en de bestaande
-klik-handler; geen nieuwe bestanden.
+In `app/static/app.js` (`settingsStorage()` en de klik-handler) en
+`button.danger` in `style.css`.
 
-- **Downloaden**: `fetch("/api/backup", {headers: {"X-FinApp": "1"}})`;
-  eerst `response.ok` controleren (anders de melding uit de JSON), dan
-  `blob()`, de bestandsnaam uit `Content-Disposition` (anders
-  `finapp-backup-<nu>.db`), `URL.createObjectURL`, een tijdelijke
-  `<a download>` aanklikken, toast "Download gestart", en het adres pas na
-  een minuut vrijgeven (`setTimeout` met `revokeObjectURL`), zodat de
-  browser het bestand kan wegschrijven. Werkt dit onder de huidige CSP niet
-  in een van de browsers, dan stop ik en meld ik dat (geen CSP-wijziging
-  op eigen houtje).
-- **Terugzetten**: een verborgen
-  `<input type="file" accept=".db,.sqlite,.sqlite3">`, het bestand via
-  `api("/api/restore/check", file, {"X-Filename": encodeURIComponent(name)})`
-  (zoals bij importeren), daarna de samenvatting (zie *Scherm*). Bij
-  bevestigen `api("/api/restore", …)`, daarna `await reload()`. Mislukt
-  die reload, dan een aparte melding: teruggezet, maar het verversen is
-  mislukt. Het verversen geldt alleen voor deze pagina; een ander open
-  venster of apparaat toont de nieuwe gegevens pas na verversen, en dat
-  staat in de melding.
-- Alle tekst van de server en alle bestandsnamen en paden gaan door
-  `esc()` voordat ze in HTML komen.
-- Eén actie tegelijk in de pagina: de knoppen zijn uitgeschakeld zolang
-  een verzoek loopt (zoals `S.ruleBusy`); de server weigert een tweede met
-  `409`.
-- Nieuwe stijl: `button.danger` (rode rand en tekst) voor *Terugzetten*.
-  Waarschuwingen en fouten met de bestaande `.notice`, de melding na
-  succes met `.notice.info`.
+- **Fouten van `api()`**, achterwaarts verenigbaar: de `Error` houdt
+  `message` zoals nu en krijgt `status` en `data` (de JSON). `code` is van
+  #65 (de foutcode van een 500, pas vanaf #65 PR 2; in #65 PR 1 is er bij
+  een 500 een algemene melding zonder code). Daarom gebruiken de redenen van
+  #17 een eigen veld `reason` (`restore_busy`, `restore_changed`,
+  `restore_replaced_check_failed`; de laatste met `backup_path` en
+  `backup_size` in `data`). Code zonder `reason` valt terug op `message`, en
+  bij een 500 zonder `code` op de algemene melding. De PR die als tweede
+  merget, brengt dit samen met `toastError(err)` van #65.
+- **Downloaden** (PR 1): `fetch("/api/backup", {headers: {"X-FinApp": "1"}})`;
+  eerst `response.ok`, anders de melding uit de JSON; dan `blob()`, de naam
+  uit `Content-Disposition`, een tijdelijke `<a download>`, toast "Download
+  gestart", en `revokeObjectURL` na een minuut. Werkt dit onder de huidige
+  CSP niet in een van de browsers, dan stop ik en meld ik het.
+- **Terugzetten** (PR 2): verborgen `<input type="file"
+  accept=".db,.sqlite,.sqlite3">`; `api("/api/restore/check", file,
+  {"X-Filename": encodeURIComponent(name)})`; de samenvatting; bevestigen;
+  daarna `await reload()`, met een aparte melding als dat mislukt. Het
+  verversen geldt alleen voor deze pagina.
+- Alle tekst van de server, bestandsnamen en paden door `esc()`. Knoppen
+  uitgeschakeld zolang een verzoek loopt.
+- De HTML en het lezen van `Content-Disposition` zijn losse, zuivere
+  functies (`backupPanelHtml(state)`, `restoreSummaryHtml(summary)`,
+  `backupFileName(header, now)`, `restoreErrorText(err)`), zodat ze zonder
+  `fetch` te testen zijn.
 
 ### 9. README
 
-*Bijwerken en back-ups* bijwerken:
-
-- nieuw: downloaden en terugzetten onder *Instellingen › Opslag*: wat er in
-  het bestand zit, dat het al je gegevens bevat, wat wel en niet terugkomt
-  (wachtwoord niet), en de automatische kopie
-  `finapp.backup-v<n>-<datum>-<tijd>-voor-terugzetten.db`;
-- opruimen: de app gooit geen kopieën weg (ook niet die van vóór
-  terugzetten); hoe je ze zelf weggooit als alles goed werkt (in de map van
-  de database, op de NAS in `data/`);
-- met de hand terugzetten, voor een bestand groter dan 200 MiB of als de
-  app niet start: FinApp stoppen, `finapp.db` hernoemen, de back-up de naam
-  `finapp.db` geven, starten. De bestaande alinea over stoppen vóór
-  bewerken met een ander programma blijft;
-- *Terug naar een vorige versie* (Docker) blijft: oudere code start niet
-  met een omgezette database, dus daar is het met de hand terugzetten nog
-  nodig.
+PR 1: downloaden; het bestand bevat al je gegevens. PR 2: terugzetten, wat
+wel en niet terugkomt, de automatische kopie
+`finapp.backup-v<n>-<datum>-<tijd>-voor-terugzetten.db`, en dat de app geen
+kopieën weggooit en hoe je ze zelf opruimt. Met de hand terugzetten (groter
+dan 200 MiB, of als de app niet start): FinApp stoppen; `finapp.db` en een
+eventuele `finapp.db-wal`, `-shm` en `-journal` samen opzij zetten; de
+back-up de naam `finapp.db` geven; starten. *Terug naar een vorige versie*
+(Docker) blijft.
 
 ## Omvang
 
-Eén pull request op `feat/backup-downloaden`, aangemaakt vanuit #17, met
-`Closes #17`.
+Niet: geplande back-ups of back-ups naar een andere plek; een lijst van
+kopieën in de app; kopieën automatisch opruimen; versleutelen; een deel
+terugzetten of samenvoegen; wijzigingen aan `SCHEMA`, `MIGRATIONS`, de CSP of
+de workflows.
 
-Wel:
+## Taken
 
-- `GET /api/backup`, `POST /api/restore/check`, `POST /api/restore`;
-- controle, omzetten op een werkkopie, verse database, automatische kopie,
-  vervangen, nacontrole, opruimen;
-- het paneel *Back-up* onder *Instellingen › Opslag*, `button.danger`;
-- de vlag `Store.restoring` als koppelvlak met #65;
-- README; tests.
+PR 1:
+1. Dit plan; Codex en orchestrator eens; de eigenaar keurt plan en canvas
+   goed.
+2. Tijdelijke bestanden, opruimen bij het starten, `copy_db`, klok,
+   beveiligingskoppen.
+3. `GET /api/backup`; knop, waarschuwing, `api()`-fouten; README.
+4. Tests; controle met de hand (wegwerpdatabase op poort 8766, Chrome,
+   Safari en Firefox, met en zonder `FINAPP_PASSWORD`).
 
-Niet:
-
-- automatische of geplande back-ups, of back-ups naar een andere plek;
-- een lijst van de automatische kopieën in de app om daaruit terug te
-  zetten;
-- de automatische kopieën opruimen;
-- versleutelen van de download;
-- een deel van de gegevens terugzetten of samenvoegen;
-- wijzigingen aan `SCHEMA`, `MIGRATIONS`, de CSP of de workflows.
-
-## Takenlijst
-
-1. Dit plan; Codex beoordeelt het; de orchestrator en Codex zijn het eens;
-   de eigenaar keurt plan en canvas goed.
-2. `app/app.py`: `apply_migrations(c, version)` uit `_migrate()` halen,
-   zonder gedragsverandering (`tests/test_migrations.py` blijft groen);
-   `REQUIRED_TABLES` per versie met een opmerking bij `MIGRATIONS`.
-3. Bouwstenen: tijdelijke bestanden, `copy_db` met deadline, klok,
-   beveiligingskoppen, `summary(c)`, ruimtecontrole.
-4. Download: `GET /api/backup` met `X-FinApp`, versturen in blokken,
-   opruimen.
-5. Terugzetten: controle, werkkopie, verse database, leesproef, token met
-   verloop; bevestigen met nieuwe samenvatting, ruimte, vlag, automatische
-   kopie, vervangen, nacontrole; annuleren; opruimen bij het starten en een
-   tweede ronde; in `do_POST` `/api/restore/check` vóór de algemene lezer,
-   met strenge `Content-Length`, `Transfer-Encoding`, 200 MiB, `409` en
-   time-outs.
-6. Frontend: paneel *Back-up*, downloaden, kiezen, samenvatting,
-   bevestigen, annuleren, meldingen; `button.danger` in `style.css`.
-7. README bijwerken.
-8. Tests (zie hieronder).
-9. Controle met de hand: de app met een wegwerpdatabase
-   (`python3 app/app.py --db /tmp/finapp-test.db --port 8766 --no-browser`),
-   gevuld met `tools/demo_data.py`; downloaden, een ander bestand
-   terugzetten, de foutgevallen; in Chrome, Safari en Firefox, met en
-   zonder `FINAPP_PASSWORD`; meting van tijdelijke bestanden van SQLite
-   (§5).
-10. Canvas: het voorstel gelijk houden aan de code (door de orchestrator);
-    na de merge *Ontwikkelversie (main)* bijwerken.
+PR 2 (na #65 PR 2, met `git merge origin/main`):
+1. `apply_migrations`, `REQUIRED_TABLES`, `HISTORICAL_COLUMN_EXCEPTIONS`.
+2. Ontvangen, lezen, werkkopie, verse database, waarden, instellingen,
+   leesproef, samenvatting, token, revisie.
+3. Bevestigen met vlag, `wait_idle`, ruimte, kopie, vervangen, nacontrole,
+   drie uitkomsten.
+4. Frontend terugzetten; README.
+5. Tests; meting van piekgeheugen en doorlooptijd van de leesproef met 40
+   jaar demogegevens (`tools/demo_data.py`) en van tijdelijke bestanden van
+   SQLite, in de PR-beschrijving; controle met de hand.
+6. Canvas gelijk aan de code (orchestrator); na elke merge *Ontwikkelversie
+   (main)* bijwerken.
 
 ## Testen
 
-Nieuw: `tests/test_backup.py` (Python; `unittest discover` neemt het mee),
-met een server op een vrije poort zoals in `tests/test_laadtijd.py` en
-alleen verzonnen gegevens (zoals `NL00DEMO0000000001`). De test schrijft de
-SQLite-versie (`sqlite3.sqlite_version`) in zijn uitvoer.
+`tests/test_backup.py` (nieuw, Python), met een server op een vrije poort
+zoals in `tests/test_laadtijd.py`, alleen verzonnen gegevens, en de
+SQLite-versie in de uitvoer. Werkwijze: ruwe sockets voor afwijkende
+verzoeken; een eigen helper rond `copy_db`; een gerichte `OSError`
+(`ENOSPC`) uit één vervangen functie; deterministisch beschadigen (vaste
+bytes op een vaste plek); een ingespoten klok; `Event`/`Barrier` en elke
+`wait()` en `join()` met een bovengrens.
 
-Aanpak (overgenomen uit de review):
+PR 1:
+- download: dezelfde tabellen, rijen en `user_version` als de live database,
+  `integrity_check` ok, `journal_mode` delete, naam
+  `finapp-backup-JJJJ-MM-DD-UUMM.db`; ook vanuit WAL-modus;
+- de download maakt het bewaarde antwoord van `/api/data` niet ongeldig;
+- een geblokkeerde bron (een andere verbinding met `BEGIN IMMEDIATE` en een
+  met een open leestransactie): na de deadline een melding, niets achter;
+- `copy_db`: een geblokkeerd doel apart; de klok passeert de deadline
+  precies bij de laatste callback (`remaining == 0`): de kopie slaagt;
+- schijf vol (`ENOSPC`) en een afgebroken verbinding: niets achter;
+- opruimen bij het starten: passende `tmp-download`-bestanden weg, een
+  migratieback-up en bestanden met een net andere naam blijven;
+- zonder of met twee `X-FinApp`: `403`; toegang in drie modi (wachtwoord
+  ingesteld: `401` zonder of fout, goed werkt; zonder wachtwoord op
+  `127.0.0.1`; thuisnetwerk met `FINAPP_NO_PASSWORD=1`).
 
-| Wat | Hoe |
-|---|---|
-| Ongeldige of dubbele `Content-Length`, `Transfer-Encoding`, te weinig bytes, time-out | ruwe sockets, omdat `http.client` zulke verzoeken niet maakt |
-| Een kopie die faalt of te lang wacht | een eigen helper rond `copy_db` en een korte deadline; een andere verbinding die een slot vasthoudt (`BEGIN IMMEDIATE`, en een open leestransactie) |
-| Schijf vol, geen rechten | een gerichte `OSError` (bijvoorbeeld `ENOSPC`) uit één vervangen functie, en een vervangen `shutil.disk_usage` |
-| Een beschadigd bestand | deterministisch: vaste bytes op een vaste plek in een tabelpagina overschrijven, en een afgekapt bestand |
-| Verlopen | een ingespoten klok, geen wachttijden |
-| Gelijktijdigheid | `threading.Event` en `Barrier`, elke `wait()` en `join()` met een bovengrens |
+PR 2, controle:
+- geldig, zelfde versie: samenvatting klopt, live database ongewijzigd;
+- **hersteltest**: een database van versie 0 en van versie 1 openen met
+  `Store`, precies `store.backup_path` terugzetten; ook de automatische kopie
+  van een terugzetting terugzetten;
+- versie 0 met alleen `transactions`: werkt;
+- geweigerd: geen database, beschadigd, afgekapt, geen FinApp-tabellen,
+  trigger (niet uitgevoerd), view, virtuele tabel, een afwijkende
+  tabeldefinitie, `user_version` te hoog en negatief, `trusted_schema` niet
+  uit te zetten (vervangen), een omzetting die faalt;
+- kolommen: een ontbrekende kolom, een afwijkend type en een andere
+  primaire sleutel geweigerd; een extra kolom en een onbekende tabel vallen
+  weg;
+- waarden: een ontbrekend id, `NULL` in een verplicht veld, een bedrag als
+  tekst, een datum buiten het formaat, een BLOB in een tekstkolom:
+  geweigerd; een waarde die SQLite omzet (tekst `'1250'` naar integer):
+  zoals verwacht;
+- `sqlite_sequence`: teller blijft na het terugzetten minstens even hoog,
+  ook voor een tabel die leeg is gemaakt;
+- instellingen: verkeerd type en ongeldige JSON geweigerd; een onbekende,
+  geneste JSON-instelling blijft;
+- `Store(vers)` maakt geen migratieback-up;
+- de upload blijft zonder `-wal`/`-shm`;
+- ontvangen, voor beide routes: ontbrekende, dubbele, negatieve en
+  ongeldige lengte en `Transfer-Encoding` geweigerd, verbinding dicht; te
+  groot `413` zonder lezen; een langzame upload (over de totale deadline) en
+  een die stilvalt: `400`; een tweede tijdens de eerste: `409
+  restore_busy`; te weinig ruimte.
 
-Testbestanden voor versie 0 en 1 worden in de test opgebouwd zoals in
-`tests/test_migrations.py`: versie 0 met alleen `transactions` (en een
-variant met alle 17 tabellen), versie 1 met de 17 tabellen, oude
-categorienamen in `tx_overrides` en `merchant_rules`, een eigen categorie
-met een botsende naam, instellingen en een paar transacties.
-
-Downloaden:
-
-- een geldige SQLite-database met dezelfde rijen en `user_version` als de
-  live database, `integrity_check` ok, `journal_mode` delete; naam
-  `finapp-backup-JJJJ-MM-DD-UUMM.db` in `Content-Disposition`;
-- ook vanuit een live database in WAL-modus;
-- de download maakt het bewaarde antwoord van `/api/data` niet ongeldig
-  (`DataCache.computed` blijft gelijk);
-- een andere verbinding houdt een slot vast: na de deadline een melding,
-  geen tijdelijk bestand achter;
-- geen `finapp.tmp-*` achter, ook niet als het kopiëren faalt of de
-  verbinding halverwege wegvalt;
-- zonder `X-FinApp` of met twee `X-FinApp`-koppen: `403`.
-
-Terugzetten, controle:
-
-- een geldige back-up van dezelfde versie: samenvatting met de juiste
-  aantallen, periode en versie; de live database is ongewijzigd;
-- een kapot bestand en een afgekapt bestand: geweigerd als beschadigd;
-- een tekstbestand en een SQLite-database zonder FinApp-tabellen:
-  geweigerd als "geen back-up van FinApp";
-- een database met een trigger, een view en een virtuele tabel: geweigerd,
-  en de trigger is niet uitgevoerd;
-- `user_version` hoger dan de app en negatief: geweigerd;
-- versie 0 met alleen `transactions`, en versie 1: samenvatting met
-  "wordt omgezet naar versie 2";
-- een omzetting die faalt (vervangen `MIGRATIONS`-functie): geweigerd,
-  live database ongewijzigd;
-- een onbekende tabel en een onbekende kolom vallen weg; bekende tabellen
-  en kolommen komen volledig over;
-- een instelling met het verkeerde type (`own_ibans` als tekst) en
-  ongeldige JSON: geweigerd; een onbekende sleutel blijft staan;
-- een database die de leesproef niet doorstaat (een bedrag als tekst die
-  `Store.data()` laat falen): geweigerd;
-- de upload wordt alleen gelezen (`immutable`): er verschijnt geen `-wal`
-  of `-shm` naast de upload, ook niet bij WAL in de kop;
-- te groot (`RESTORE_MAX_BYTES` in de test verlaagd): `413`, inhoud niet
-  gelezen, verbinding dicht; ontbrekende, dubbele, negatieve of ongeldige
-  `Content-Length`, of `Transfer-Encoding`: geweigerd, verbinding dicht;
-  minder bytes dan aangekondigd en een time-out: `400`;
-- een tweede upload terwijl de eerste loopt: `409`, en de eerste gaat
-  gewoon door;
-- te weinig schijfruimte: geweigerd vóór het lezen;
-- zonder `X-FinApp`: `403`.
-
-Terugzetten, bevestigen:
-
-- de live database bevat precies de gegevens van de verse database (ook
-  `own_ibans` en de andere instellingen), `user_version` is die van de app,
-  `integrity_check` ok;
-- een oudere back-up is na het terugzetten omgezet;
-- de automatische kopie `finapp.backup-v2-…-voor-terugzetten.db` bestaat,
-  bevat de gegevens van vóór het terugzetten, heeft de rechten van de
-  database en staat er alleen als ze gecontroleerd is (een mislukte kopie
-  laat alleen een `tmp-backup` achter, dat wordt opgeruimd);
-- mislukt de automatische kopie of is er te weinig ruimte: niets
+PR 2, bevestigen:
+- de live database bevat de gegevens van de verse database, versie de
+  nieuwste, `integrity_check` ok; een oudere back-up is omgezet;
+- automatische kopie: bestaat, oude gegevens, rechten van de database; met
+  een vaste klok krijgt een tweede kopie een volgnummer en wordt niets
+  overschreven; mislukt ze (`ENOSPC`), dan niets teruggezet en alleen een
+  `tmp-backup` dat wordt opgeruimd;
+- `wait_idle` lukt niet op tijd: niets veranderd, vlag weer uit;
+- gelijktijdig schrijven van het foutenlog tijdens het terugzetten: geen
+  vastloper, de regel gaat naar stderr, `/api/errors` geeft 503;
+- een geblokkeerd doel tijdens het vervangen: na de deadline "mislukt vóór
+  de vervanging", ongewijzigd; de deadline precies bij de laatste callback:
   teruggezet;
-- een andere verbinding houdt een slot vast tijdens het vervangen: na de
-  deadline "mislukt vóór de vervanging", gegevens ongewijzigd;
-- een mislukte nacontrole (vervangen functie): de melding met het pad van
-  de automatische kopie;
-- de live gegevens veranderen tussen controle en bevestigen (een
-  transactie erbij): `409` met de nieuwe samenvatting; daarna lukt
-  bevestigen;
-- het bewaarde antwoord van `/api/data` is ongeldig: een `GET` na het
-  antwoord toont de gegevens van de back-up;
+- een mislukte nacontrole: `restore_replaced_check_failed` met pad;
+- verouderd: een categoriecorrectie en een gewijzigde instelling bij gelijke
+  aantallen geven `restore_changed`; ook een wijziging die vóór de
+  samenvatting begon en erna schreef; daarna lukt bevestigen;
 - WAL: een upload met WAL in de kop in een live database zonder WAL, en een
-  upload met een andere paginagrootte in een live database in WAL-modus;
-  de live database houdt haar modus;
-- een verlopen en een onbekend token: `400`; een onbekend token verwijdert
-  niets; annuleren verwijdert alleen het eigen bestand; een tweede
-  controle vervangt de eerste en verwijdert haar bestand; een timer van
-  een oud token raakt een nieuwe controle niet;
-- opruimen bij het starten: oude `finapp.tmp-*` weg, jonge en andere
-  bestanden blijven; de tweede ronde ruimt de jonge later op;
-- de vlag `Store.restoring` staat precies tijdens automatische kopie en
-  vervangen, ook na een fout weer uit.
+  andere paginagrootte in een live database in WAL-modus; de live database
+  houdt haar modus;
+- tokens: verlopen en onbekend `400`, een onbekend token verwijdert niets,
+  een timer of annuleren van een oud token raakt een nieuwe controle niet;
+- na terugzetten toont `GET /api/data` de back-up; het wachtwoord is gelijk;
+  nergens blijven `finapp.tmp-*` achter.
 
-Toegang, voor alle drie de routes:
-
-- met wachtwoord ingesteld: zonder of met een verkeerd wachtwoord `401`,
-  met het goede wachtwoord werkt het;
-- zonder wachtwoord op deze computer (`127.0.0.1`): werkt;
-- thuisnetwerkmodus met `FINAPP_NO_PASSWORD=1`: werkt vanaf een privé-IP,
-  en de bestaande weigering van een ongeldige host blijft;
-- het wachtwoord van de server is na terugzetten ongewijzigd.
-
-Frontend: een paar tests in `tests/test_trends.py` (dat bestand draait al
-in de job JavaScript van `.github/workflows/controle.yml`, net als de test
-voor #72), met `jsdriver.py`: het paneel met waarschuwing en knoppen; de
-samenvatting met verzonnen waarden en "wordt omgezet"; `esc()` op een
-bestandsnaam met `<`; *Terugzetten* stuurt `confirm` met het token,
-*Annuleren* `cancel`; een `409` met een nieuwe samenvatting toont die; de
-bestandsnaam uit `Content-Disposition`. Een eigen testbestand zou een
-wijziging van de workflow vragen; daarom niet.
-
-Daarnaast `python3 -m py_compile app/*.py`, alle tests, en de controle met
-de hand (taak 9).
+JavaScript: een eigen klasse `BackupUITests` in `tests/test_trends.py` (dat
+bestand draait al in de job JavaScript; een nieuw bestand vraagt een
+wijziging van de workflow). De zuivere functies uit §8: het paneel, de
+samenvatting met "wordt omgezet", `esc()` op een naam met `<`, de
+bestandsnaam uit `Content-Disposition`, en de foutteksten per `reason`, met
+en zonder `code`. Asynchrone stromen (downloaden, bevestigen, `409` met een
+nieuwe samenvatting) met de uitbreiding van `tests/jsdriver.py` uit #65 PR
+2, die eerder wordt gemerged; in PR 1 alleen de zuivere functies.
 
 ## Risico's
 
-- **Gegevens kwijt door terugzetten.** Afgevangen met de automatische kopie
-  vooraf (zonder gecontroleerde kopie geen terugzetting), de
-  ruimtecontrole, de samenvatting met "Nu in FinApp" die bij bevestigen
-  opnieuw wordt nagegaan, en een vervanging in één transactie als laatste
-  stap.
-- **Een kwaadaardig of vreemd bestand.** Het bestand komt nooit zelf in de
-  live database: de app bouwt een verse database uit de eigen `SCHEMA` en
-  neemt alleen bekende tabellen en kolommen over, met vaste SQL. Daarvoor:
-  alleen lezen (`immutable`), `trusted_schema=OFF`, een authorizer zonder
-  `ATTACH`, geen triggers, views of virtuele tabellen, integriteit, versie,
-  typen van instellingen en een leesproef. Alleen na inloggen (als dat is
-  ingesteld) en met `X-FinApp`.
-- **De download bevat alle persoonlijke gegevens.** Waarschuwing in het
-  scherm en in de README; alleen te starten door de app zelf; de tijdelijke
-  kopie staat 0600 in de map van de database en gaat direct weg.
-- **Schijfruimte.** Terugzetten vraagt tijdelijk ongeveer vier keer de
-  grootte van de database (upload en werkkopie tijdens de controle; verse
-  database, automatische kopie en journaal bij bevestigen). Vooraf
-  gecontroleerd, twee keer.
-- **Vastlopen.** Elke kopie heeft een deadline en elke verbinding een
-  korte busy-timeout; een upload heeft time-outs; er loopt één terugzetting
-  tegelijk en een tweede krijgt direct `409`.
-- **Het foutenlog (#65) schrijft tijdens het vervangen.** De vlag
-  `Store.restoring` en de begrensde kopie; het koppelvlak staat in §6 en
-  wordt in #65 overgenomen.
-- **Overblijfsels.** Tijdelijke bestanden gaan op elke route weg, en
-  anders bij verlopen, de volgende start of de tweede opruimronde; getest.
-- **Een tweede FinApp op dezelfde map.** Wordt niet ondersteund; het
-  opruimen raakt alleen het eigen patroon en alleen bestanden ouder dan een
-  uur.
+- **Gegevens kwijt.** Gecontroleerde automatische kopie vooraf, twee keer
+  een ruimtecontrole, een samenvatting die bij bevestigen opnieuw wordt
+  nagegaan, vervanging in één transactie als laatste stap.
+- **Een kwaadaardig bestand.** Komt nooit zelf in de live database: alleen
+  bekende tabellen en kolommen met gecontroleerde waarden, in een verse
+  database uit de eigen `SCHEMA`, met vaste SQL; lezen met `immutable`,
+  `trusted_schema=OFF` en een authorizer per fase.
+- **Persoonlijke gegevens in de download.** Waarschuwing in scherm en
+  README; alleen door de app zelf te starten; tijdelijk bestand 0600, direct
+  weg.
+- **Vastlopen.** Deadlines op elke kopie en op de upload, busy-timeouts, één
+  terugzetting tegelijk, `wait_idle` begrensd.
+- **Geheugen bij de leesproef.** Gemeten in PR 2; waarden en datums worden
+  vóór de berekening gecontroleerd.
+- **Een tweede FinApp op dezelfde map.** Niet ondersteund; het opruimen
+  raakt alleen het exacte patroon.
 
 ## Scherm
 
-*Instellingen › Opslag*. Het bestaande paneel *Opslag* blijft zoals het is,
-behalve dat de zin "Maak hier af en toe een back-up van." wordt: "Maak af
-en toe een back-up, hieronder." Daaronder komt een nieuw paneel
-**Back-up**. Alle voorbeeldwaarden hieronder zijn verzonnen.
+*Instellingen › Opslag*. In het bestaande paneel wordt "Maak hier af en toe
+een back-up van." "Maak af en toe een back-up, hieronder." Daaronder een
+nieuw paneel. Voorbeeldwaarden zijn verzonnen.
 
-### Paneel Back-up, begintoestand
+### Paneel Back-up
 
-Kop (h2): **Back-up**
+Kop (h2) **Back-up**. Tekst (muted): "Een back-up is een kopie van al je
+gegevens in FinApp: transacties, categorieën en regels, labels, vakanties,
+vermogen, hypotheek en instellingen. Bewaar hem op een veilige plek."
 
-Tekst (muted): "Een back-up is een kopie van al je gegevens in FinApp:
-transacties, categorieën en regels, labels, vakanties, vermogen, hypotheek
-en instellingen. Bewaar hem op een veilige plek."
+Waarschuwing (`.notice`): "Het bestand bevat al je financiële gegevens, met
+rekeningnummers en namen van tegenpartijen. Deel het niet en bewaar het niet
+onversleuteld in de cloud."
 
-Waarschuwing (`.notice`): "Het bestand bevat al je financiële gegevens,
-met rekeningnummers en namen van tegenpartijen. Deel het niet en bewaar het
-niet onversleuteld in de cloud."
+Knop (primair) **Back-up downloaden**; tijdens het maken uitgeschakeld,
+"Back-up maken…"; daarna toast "Download gestart" en de browser slaat
+`finapp-backup-2026-12-24-1405.db` op.
 
-Knop (primair): **Back-up downloaden**
-- Tijdens het maken: uitgeschakeld, tekst "Back-up maken…".
-- Daarna slaat de browser `finapp-backup-2026-12-24-1405.db` op; toast
-  "Download gestart".
-
-Tussenkop (h3): **Back-up terugzetten**
-
-Tekst (muted): "Vervangt alle gegevens in FinApp door die uit een eerder
-gedownloade back-up. Vlak daarvoor bewaart de app zelf een kopie van de
-huidige gegevens naast de database. Je wachtwoord en de manier waarop de
-app bereikbaar is, veranderen niet."
-
-Knop (gewoon): **Bestand kiezen…** (opent de bestandskiezer, `.db`)
-- Tijdens uploaden en controleren: uitgeschakeld, tekst "Bestand
-  controleren…".
+*Vanaf PR 2:* tussenkop (h3) **Back-up terugzetten**. Tekst (muted):
+"Vervangt alle gegevens in FinApp door die uit een eerder gedownloade
+back-up. Vlak daarvoor bewaart de app zelf een kopie van de huidige
+gegevens naast de database. Je wachtwoord en de manier waarop de app
+bereikbaar is, veranderen niet." Knop **Bestand kiezen…** (`.db`); tijdens
+uploaden en controleren "Bestand controleren…".
 
 ### Samenvatting vóór bevestigen
 
-Op de plek van de knop *Bestand kiezen…*, in een omlijnd vak:
-
-Kop (h3): **Dit bestand terugzetten?**
-
-Tabel met drie kolommen:
+In een omlijnd vak, kop (h3) **Dit bestand terugzetten?**
 
 | | In het bestand | Nu in FinApp |
 |---|---|---|
@@ -729,144 +532,126 @@ Tabel met drie kolommen:
 | Eigen regels | 12 | 14 |
 | Databaseversie | 2 | 2 |
 
-Varianten:
-- Een oudere back-up: *Databaseversie* "1, wordt bij terugzetten omgezet
-  naar versie 2".
-- Een lege database: *Transacties* "0", *Periode* "–", *Imports* "0".
+Varianten: oudere back-up, *Databaseversie* "1, wordt bij terugzetten
+omgezet naar versie 2"; lege database, *Transacties* "0", *Periode* "–".
 
-Waarschuwing (`.notice`) onder de tabel: "Alle gegevens die nu in FinApp
-staan, worden vervangen. Wat je na het maken van deze back-up hebt
-ingevoerd of geïmporteerd, staat daarna alleen nog in de kopie die de app
-vlak voor het terugzetten maakt."
+Waarschuwing (`.notice`): "Alle gegevens die nu in FinApp staan, worden
+vervangen. Wat je na het maken van deze back-up hebt ingevoerd of
+geïmporteerd, staat daarna alleen nog in de kopie die de app vlak voor het
+terugzetten maakt." Muted: "Eigen rekeningen, het woongebied en de andere
+instellingen in de app komen uit de back-up. Deze controle blijft 15 minuten
+geldig."
 
-Kleine tekst (muted): "Eigen rekeningen, het woongebied en de andere
-instellingen in de app komen uit de back-up. Deze controle blijft 15
-minuten geldig."
+Knoppen **Terugzetten** (`button.danger`; tijdens het terugzetten beide
+uitgeschakeld, "Terugzetten…") en **Annuleren** (terug naar het begin).
 
-Knoppen: **Terugzetten** (`button.danger`) en **Annuleren** (gewoon).
-- Tijdens terugzetten: beide uitgeschakeld, tekst "Terugzetten…".
-- *Annuleren*: terug naar de begintoestand, geen melding.
-
-**Samenvatting verouderd.** Zijn de gegevens in FinApp tussen controle en
-bevestigen veranderd, dan blijft het vak staan met de nieuwe kolom "Nu in
-FinApp" en daarboven (`.notice`): "De gegevens in FinApp zijn intussen
-veranderd. Kijk de samenvatting opnieuw na en bevestig nog een keer."
+*Verouderd* (`restore_changed`): het vak blijft, met de nieuwe kolom "Nu in
+FinApp" en erboven: "De gegevens in FinApp zijn intussen veranderd. Kijk de
+samenvatting opnieuw na en bevestig nog een keer."
 
 ### Na succes
 
-Het vak wordt een melding (`.notice.info`), die blijft staan tot je een
-ander tabblad kiest:
-
-"**Back-up teruggezet.** FinApp toont nu de gegevens uit
-finapp-backup-2026-11-30-2114.db. De gegevens van daarvoor staan in
-/data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB); de
-app gooit die kopie niet weg. Heb je FinApp nog in een ander venster of op
-een ander apparaat open, ververs dat dan."
-
-Bij een oudere back-up komt erbij: "De back-up is omgezet naar
-databaseversie 2."
-
-Daarnaast een toast: "Back-up teruggezet".
-
-Mislukt daarna het ophalen van de gegevens: "**Back-up teruggezet**, maar
-het verversen van deze pagina is mislukt. Ververs de pagina." (met de rest
-van de melding hierboven).
+`.notice.info`, tot je een ander tabblad kiest: "**Back-up teruggezet.**
+FinApp toont nu de gegevens uit finapp-backup-2026-11-30-2114.db. De
+gegevens van daarvoor staan in
+/data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB); de app
+gooit die kopie niet weg. Heb je FinApp nog in een ander venster of op een
+ander apparaat open, ververs dat dan." Bij een oudere back-up: "De back-up is
+omgezet naar databaseversie 2." Toast "Back-up teruggezet". Mislukt het
+verversen: "**Back-up teruggezet**, maar het verversen van deze pagina is
+mislukt. Ververs de pagina." met de rest van de melding.
 
 ### Foutmeldingen
 
-Onder de knop in het paneel (`.notice`); daarna weer de begintoestand,
-zodat je een ander bestand kunt kiezen. Op de plek van "(…)" staat de
-technische oorzaak, zoals bij de bestaande meldingen over de database;
-`/data` is de map van de database.
+In het paneel (`.notice`), daarna weer de begintoestand. "(…)" is de
+technische oorzaak; `/data` de map van de database.
 
 | Geval | Melding |
 |---|---|
-| Geen SQLite-bestand | "Dit is geen back-up van FinApp: het bestand is geen database. Er is niets veranderd." |
-| Integriteitscontrole faalt | "Dit bestand is beschadigd: de controle van de database is mislukt. Er is niets veranderd." |
-| Tabellen ontbreken | "Dit is geen back-up van FinApp: de tabel transactions ontbreekt. Er is niets veranderd." (met de eerste ontbrekende tabel) |
-| Triggers, views of virtuele tabellen | "Dit bestand bevat onderdelen die FinApp zelf nooit maakt en wordt daarom niet teruggezet. Er is niets veranderd." |
-| Instellingen of gegevens ongeldig (typen, leesproef) | "De gegevens in dit bestand kan FinApp niet lezen (…). Er is niets veranderd." |
+| Geen database | "Dit is geen back-up van FinApp: het bestand is geen database. Er is niets veranderd." |
+| Beschadigd | "Dit bestand is beschadigd: de controle van de database is mislukt. Er is niets veranderd." |
+| Tabellen of kolommen kloppen niet | "Dit is geen back-up van FinApp: de tabel transactions ontbreekt. Er is niets veranderd." (de eerste afwijking) |
+| Triggers, views, virtuele tabellen | "Dit bestand bevat onderdelen die FinApp zelf nooit maakt en wordt daarom niet teruggezet. Er is niets veranderd." |
+| Waarden, instellingen of leesproef | "De gegevens in dit bestand kan FinApp niet lezen (…). Er is niets veranderd." |
 | Nieuwere versie | "Deze back-up heeft databaseversie 3; deze FinApp kent versie 2. Werk FinApp eerst bij en zet de back-up daarna terug. Er is niets veranderd." |
 | Omzetten mislukt | "De back-up kon niet worden omgezet naar databaseversie 2 (…). Er is niets veranderd." |
 | Te groot | "Het bestand is groter dan 200 MiB; zo'n groot bestand kan FinApp niet terugzetten. In de README staat hoe het met de hand kan." |
 | Upload afgebroken of te traag | "Het bestand is niet helemaal aangekomen. Probeer het opnieuw." |
-| Er loopt al een controle of terugzetting (409) | "Er wordt al een back-up gecontroleerd of teruggezet, misschien in een ander venster. Wacht tot dat klaar is en probeer het opnieuw." |
-| Te weinig schijfruimte | "Er is te weinig vrije ruimte op de schijf van de database om veilig terug te zetten: nodig is ongeveer 48 MB, vrij is 31 MB. Er is niets veranderd." |
-| Controle verlopen of onbekend | "De controle van het bestand is verlopen. Kies het bestand opnieuw." |
+| `restore_busy` | "Er wordt al een back-up gecontroleerd of teruggezet, misschien in een ander venster. Wacht tot dat klaar is en probeer het opnieuw." |
+| Te weinig ruimte | "Er is te weinig vrije ruimte op de schijf van de database om veilig terug te zetten: nodig is ongeveer 48 MB, vrij is 31 MB. Er is niets veranderd." |
+| Controle verlopen | "De controle van het bestand is verlopen. Kies het bestand opnieuw." |
 | Automatische kopie mislukt | "Er kon geen kopie van de huidige gegevens worden gemaakt (…), dus er is niets teruggezet. Controleer de schijfruimte en de schrijfrechten op /data." |
-| Mislukt vóór de vervanging (ook een slot dat niet vrijkomt) | "Het terugzetten is mislukt (…). Je gegevens zijn niet veranderd." |
-| Vervangen, nacontrole mislukt | "De back-up is teruggezet, maar de controle daarna is mislukt (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB); die kopie kun je hier op dezelfde manier terugzetten." |
+| Mislukt vóór de vervanging (ook `wait_idle` of een slot) | "Het terugzetten is mislukt (…). Je gegevens zijn niet veranderd." |
+| `restore_replaced_check_failed` | "De back-up is teruggezet, maar de controle daarna is mislukt (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Is die kopie kleiner dan 200 MiB, dan erbij: "Die kopie kun je hier op dezelfde manier terugzetten." |
 | Download mislukt | "De back-up kon niet worden gemaakt (…). Controleer de schijfruimte en de schrijfrechten op /data." |
 
 ## Open keuzes voor de eigenaar
 
-1. **Tijdstip van de back-up (was keuze 2).** Aanbevolen door de
-   orchestrator en Codex: geen markering in de database (de download is dan
-   een exacte kopie), wel datum en tijd in de naam,
-   `finapp-backup-JJJJ-MM-DD-UUMM.db`. De samenvatting toont dan
-   bestandsnaam, periode, laatste import en aantallen, zonder rij "Gemaakt
-   op". Alternatief (het eerste concept): de app zet in de download een
-   instelling `backup_made_at`, zodat de samenvatting "Gemaakt op" toont,
-   ook als het bestand een andere naam heeft gekregen; de download is dan op
-   die ene rij na gelijk aan de database. Dit plan en de sectie *Scherm*
-   gaan uit van de aanbeveling.
+1. **Tijdstip in de bestandsnaam** (aanbevolen): `finapp-backup-JJJJ-MM-DD-UUMM.db`,
+   de download blijft een logische kopie zonder extra rij, en de
+   samenvatting toont bestandsnaam, periode, laatste import en aantallen.
+   Alternatief: een instelling `backup_made_at` in de download, met een rij
+   "Gemaakt op", ook als het bestand een andere naam krijgt.
+2. **Twee pull requests** (aanbevolen): downloaden eerst, terugzetten na het
+   foutenlog (#65 PR 2). Alternatief: één PR, die dan pas na #65 PR 2 kan.
 
 ## Review
 
-Codex beoordeelde het eerste concept (commit 5f467f2) op 2026-12-24:
-akkoord na verwerking van de punten hieronder. De orchestrator woog de
-bevindingen; alles is overgenomen.
+**Eerste review** (Codex, op 5f467f2; historisch), verwerkt in 34cee88:
 
-| Bevinding van Codex | Wat ermee gedaan is |
+| Bevinding | Verwerkt |
 |---|---|
-| 1, 2, 8, 11: het geüploade bestand werd na controle zelf in de live database gekopieerd; een vreemd bestand kan zo meer meebrengen dan de controle ziet | Andere kern: alleen-lezen openen met `immutable`, `trusted_schema=OFF`, authorizer zonder `ATTACH`; omzetten op een werkkopie; een verse database uit de eigen `SCHEMA` met alleen bekende tabellen en kolommen, vaste SQL, typecontrole van instellingen en een leesproef (§3). Verplichte tabellen per historische versie, zodat versie 0 met alleen `transactions` werkt. Geen `VACUUM` meer nodig. |
-| 3: wat als het na `backup()` misgaat | Drie uitkomsten met eigen meldingen; alle inhoudelijke stappen vooraf; de vervanging is de laatste handeling (§4). |
-| 4: `backup()` kan oneindig wachten | `copy_db` met eigen, gesloten verbindingen, busy-timeout en een deadline in de `progress`-callback, voor download, werkkopie, automatische kopie en vervanging; uitgeprobeerd (zie *Uitgeprobeerd*) en getest met een slot van een andere verbinding (§1). |
-| 5: het foutenlog uit #65 neemt geen `Store.lock` | Vlag `Store.restoring` als koppelvlak (§6). |
-| 6: uploads | Strenge `Content-Length` (één, ASCII, hooguit 9 cijfers, hooguit 200 MiB), `Transfer-Encoding` geweigerd, verbinding sluiten, `409` bij een tweede, time-outs, eigen grens voor het JSON-verzoek, nieuwe melding over 200 MiB en de README (§3, §4, §9). |
-| 7, 18: schijfruimte en tijdelijke bestanden van SQLite | Ruimtecontrole twee keer; onderbouwing en meting voor de tijdelijke bestanden van SQLite; pad en grootte van de automatische kopie na succes; opruimen in de README (§5, §9). |
-| 9: de samenvatting kan verouderd zijn | "Nu in FinApp" bij bevestigen opnieuw; bij verschil `409` met een nieuwe samenvatting; één `summary(c)` zonder slot; timers en annuleren alleen op het eigen token (§4, §5). |
-| 10: crash en opruimen | Automatische kopie eerst onder een tijdelijke naam, pas na controle hernoemd; tweede opruimronde; descriptors en verbindingen expliciet dicht; crash vóór, tijdens en na de commit beschreven (§5). |
-| 12: download | `GET` blijft, met precies één `X-FinApp: 1` en een gedeelde helper voor de beveiligingskoppen; test dat de download het bewaarde antwoord niet ongeldig maakt (§2). |
-| 13: volgorde in `do_POST` | `/api/restore/check` vóór de algemene lezer (§3). |
-| 14: acceptatiecriterium over het wachtwoord | Herschreven: `_guard` vraagt het alleen als het is ingesteld; tests ook zonder wachtwoord (*Testen*, *Acceptatiecriteria*). |
-| 15: frontend | `response.ok` vóór `blob()`, object-URL later vrijgeven, toast "Download gestart", `esc()` en `encodeURIComponent()`, `await reload()` met een aparte melding als dat mislukt, verversen alleen voor deze pagina (§8). |
-| Testaanpak | Tabel in *Testen* overgenomen: ruwe sockets, eigen helper voor de kopie, gerichte `OSError`, deterministisch beschadigen, ingespoten klok, `Event` en time-outs; de SQLite-versie in de testuitvoer. |
-| Open keuzes | 1 (foutenlog uit de back-up) en 3 (kopieën bewaren, grootte tonen) overgenomen; 2 als aanbeveling voor de eigenaar (zie *Open keuzes*). |
+| Geüpload bestand zelf in de live database | Alleen-lezen, werkkopie, verse database uit eigen `SCHEMA` |
+| Na `backup()` | Drie uitkomsten, vervangen als laatste stap |
+| Oneindig wachten | `copy_db` met deadline |
+| Foutenlog zonder `Store.lock` | Vlag `restoring` |
+| Uploads, ruimte, verouderde samenvatting, crashes | Strenge lengte, `409`, ruimtecontrole, nieuwe samenvatting, tijdelijke namen |
+| Download, volgorde in `do_POST`, wachtwoord, frontend | `X-FinApp` op `GET`, check vóór de lezer, drie modi, `response.ok` en `esc()` |
+
+**Hercontrole** (Codex, op 34cee88), verwerkt in deze versie:
+
+| Bevinding | Verwerkt |
+|---|---|
+| Splitsen | PR 1 downloaden, PR 2 terugzetten na #65 PR 2 |
+| Kolommen en waarden | `table_info` als referentie, `HISTORICAL_COLUMN_EXCEPTIONS`, waardecontrole (§3) |
+| `sqlite_sequence` | Buiten de lus, teller op max (§3) |
+| `SQLITE_DONE` | Nooit afbreken bij `remaining == 0`, commitmoment (§1, §4) |
+| Verouderde samenvatting | `revision` met `writes_in_flight` (§5) |
+| Fouten in de frontend | `status` en `data`, eigen veld `reason` naast `code` van #65 (§8) |
+| Unieke veiligheidskopie | Gedeelde naamgeving met `_backup()`, nooit overschrijven (§4) |
+| Leesproef | Ook JSON zonder NaN en UTF-8; `Store(vers)` zonder migratieback-up |
+| Geheugen | Meting in PR 2; waarden eerst |
+| Schema | `table_list` met terugval, authorizer per fase, `trusted_schema` nalezen |
+| Uploaddeadline | `read1` met resterende tijd, beide routes |
+| Ruimte | Per fase, werkelijke groottes, `ENOSPC`-test |
+| Tweede opruimronde | Vervallen; exact patroon bij het starten |
+| #65 | `restoring.set()`, `wait_idle`, kopie, vervangen, `clear()` in `finally`; 503 bij `/api/errors` (§6) |
+| JS-tests | Klasse `BackupUITests` in `tests/test_trends.py`; async na de jsdriver van #65 |
+| Hersteltest, WAL, README | Toegevoegd (*Testen*, §5, §9) |
 
 ## Acceptatiecriteria
 
-- *Instellingen › Opslag* heeft een paneel *Back-up* zoals onder *Scherm*
-  en op het canvas.
-- *Back-up downloaden* levert `finapp-backup-JJJJ-MM-DD-UUMM.db`: een
-  geldige, exacte en consistente kopie (test), zonder dat het bewaarde
-  antwoord van `/api/data` vervalt (test). Zonder `X-FinApp` geweigerd
-  (test).
-- Terugzetten toont eerst de samenvatting en verandert niets tot je
-  bevestigt; zijn de gegevens intussen veranderd, dan eerst een nieuwe
-  samenvatting (test).
-- Een kapot bestand, een niet-FinApp-bestand, een bestand met triggers,
-  views of virtuele tabellen, ongeldige instellingen en een te nieuwe of
-  negatieve versie worden geweigerd met de meldingen uit *Scherm*, zonder
-  iets te veranderen (test).
-- Een oudere back-up (versie 0, ook met alleen `transactions`, en versie 1)
-  wordt teruggezet en omgezet (test).
+PR 1:
+- *Back-up downloaden* levert `finapp-backup-JJJJ-MM-DD-UUMM.db`, een
+  geldige logische kopie (test), zonder het bewaarde antwoord van
+  `/api/data` ongeldig te maken (test); zonder `X-FinApp` geweigerd (test).
+- Geen kopie wacht langer dan de deadline (test); geen tijdelijk bestand
+  achter (test).
+- De route staat achter dezelfde `_guard` als de rest, getest met en zonder
+  wachtwoord en in thuisnetwerkmodus.
+- Paneel en README zoals beschreven; alle tests groen.
+
+PR 2:
+- Eerst de samenvatting; niets verandert tot je bevestigt; is er intussen
+  iets veranderd, dan eerst een nieuwe samenvatting (test).
+- Elk weigergeval uit *Testen* geeft de melding uit *Scherm* en verandert
+  niets (test); versie 0 en 1 worden teruggezet en omgezet (test).
 - In de live database komen alleen tabellen en kolommen uit de eigen
-  `SCHEMA` (test).
-- Vóór elke terugzetting staat er een gecontroleerde automatische kopie
-  naast de database; zonder die kopie of zonder genoeg ruimte geen
-  terugzetting (test). Na succes toont de app pad en grootte.
-- Geen enkele kopie wacht langer dan de deadline op een slot (test).
-- Na terugzetten toont deze pagina direct de teruggezette gegevens (test op
-  het bewaarde antwoord, en met de hand).
-- Geen tijdelijke bestanden achter na succes, fout, annuleren of verlopen;
-  overblijfsels van een crash verdwijnen bij de volgende start of de tweede
-  opruimronde (test).
-- De routes staan achter dezelfde `_guard` als de rest: met een ingesteld
-  wachtwoord alleen na inloggen, zonder wachtwoord zoals de rest van de
-  app (op deze computer, of op het thuisnetwerk met
-  `FINAPP_NO_PASSWORD=1`); getest in alle drie de modi. Terugzetten
-  verandert het wachtwoord en de toegang niet.
-- README beschrijft downloaden, terugzetten, opruimen van de kopieën en
-  terugzetten met de hand; alle bestaande tests groen,
-  `tests/test_backup.py` erbij.
+  `SCHEMA`, met gecontroleerde waarden (test).
+- Vóór elke terugzetting een gecontroleerde automatische kopie met unieke
+  naam; zonder kopie, ruimte of `wait_idle` geen terugzetting (test).
+- Na het commitmoment meldt de app nooit "ongewijzigd" (test).
+- Deze pagina toont daarna de teruggezette gegevens; wachtwoord en toegang
+  zijn ongewijzigd (test).
+- README beschrijft terugzetten, opruimen en de handmatige weg; alle tests
+  groen.
