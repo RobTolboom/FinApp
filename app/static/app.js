@@ -1397,10 +1397,13 @@ const RULE_SIGNS = [["", "Af en bij"], ["out", "Alleen af"], ["in", "Alleen bij"
 const plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 function ruleConditions(r) {
+  const sources = { bank: "alleen bank", amex: "alleen Amex" };
+  const signs = { out: "alleen af", in: "alleen bij" };
+  const tag = (known, value, bad) => (known[value] ? `<span class="tag kind">${known[value]}</span>` : `<span class="tag kind warn">${bad}</span>`);
   const tags = [];
-  if (r.source) tags.push(r.source === "amex" ? "alleen Amex" : "alleen bank");
-  if (r.sign) tags.push(r.sign === "out" ? "alleen af" : "alleen bij");
-  return tags.length ? tags.map((t) => `<span class="tag kind">${t}</span>`).join("") : '<span class="muted">–</span>';
+  if (r.source) tags.push(tag(sources, r.source, "ongeldige bron"));
+  if (r.sign) tags.push(tag(signs, r.sign, "ongeldige richting"));
+  return tags.length ? tags.join("") : '<span class="muted">–</span>';
 }
 
 // Passen = treffers + geblokkeerd; gewijzigd telt los daarvan alle
@@ -1409,9 +1412,11 @@ function ruleConditions(r) {
 function ruleTestSummary(t, html) {
   const fits = t.hits + t.blocked;
   const b = (x) => (html ? `<strong>${x}</strong>` : x);
-  const parts = [b(fits ? `${plural(fits, "transactie past", "transacties passen")} bij deze regel.` : "Geen enkele transactie past bij deze regel.")];
-  if (t.blocked) parts.push(`Bij ${t.blocked} daarvan bepaalt de regel de categorie niet, omdat iets anders voorgaat: een keuze bij de transactie,
-    een tegenpartij-regel, een eigen rekening, een vakantie of een eigen regel die hoger staat.`);
+  const parts = [b(!fits ? "Geen enkele transactie past bij deze regel."
+    : t.blocked ? `${plural(fits, "transactie past", "transacties passen")} bij deze regel; bij ${t.hits} bepaalt hij de categorie.`
+    : `${plural(fits, "transactie past", "transacties passen")} bij deze regel, en bij ${fits === 1 ? "die" : "alle"} bepaalt hij de categorie.`)];
+  if (t.blocked) parts.push(`Bij ${t.blocked} niet, omdat iets anders voorgaat: een keuze bij de transactie, een tegenpartij-regel,
+    een eigen rekening of naam, een vakantie of een eigen regel die hoger staat.`);
   parts.push(t.changed ? `Ten opzichte van nu ${t.changed === 1 ? "krijgt 1 transactie" : `krijgen ${t.changed} transacties`} een andere categorie.`
     : "Geen enkele transactie krijgt een andere categorie dan nu.");
   return parts.join(" ");
@@ -1424,8 +1429,8 @@ function ruleTestHtml(t) {
         <tr><th>Datum</th><th>Tegenpartij</th><th class="num">Bedrag</th><th>Nu</th><th>Wordt</th></tr>
         ${t.examples.map((e) => `<tr><td>${fmtDate(e.date)}</td><td>${esc(e.counterparty || "(onbekend)")}</td>
           <td class="num">${eur(e.amount)}</td>
-          <td>${esc(e.before)}${e.before_reason.startsWith("vakantie") ? `<span class="tag">${esc(e.before_reason)}</span>` : ""}</td>
-          <td>${esc(e.after)}${e.after_reason.startsWith("vakantie") ? `<span class="tag">${esc(e.after_reason)}</span>` : ""}</td></tr>`).join("")}
+          <td>${esc(e.before)}<span class="tag">${esc(e.before_reason)}</span></td>
+          <td>${esc(e.after)}<span class="tag">${esc(e.after_reason)}</span></td></tr>`).join("")}
       </table></div>
       <p class="muted" style="font-size:12.5px;margin:10px 0 0">Testen slaat niets op. Een andere categorie werkt ook door in de vaste lasten,
         de gemiddelden en de hypotheeksplitsing. Er staan hooguit 10 voorbeelden, de nieuwste eerst.</p>` : ""}
@@ -1445,7 +1450,7 @@ function ruleFormHtml(f) {
       ${f.gone ? '<div class="notice">De regel die je bewerkte, bestaat niet meer. Opslaan maakt er een nieuwe regel van.</div>' : ""}
       <div class="ruleform">
         <label>Tegenpartij of omschrijving bevat
-          <input type="text" id="rule-pattern" maxlength="100" value="${esc(f.pattern)}" placeholder="bijv. bakkerij">
+          <input type="text" id="rule-pattern" maxlength="400" value="${esc(f.pattern)}" placeholder="bijv. bakkerij">
         </label>
         <label>Categorie
           <select id="rule-cat"><option value="" ${allowed.has(f.category) ? "" : "selected"}>Kies een categorie</option>${groupedOptions(cats, f.category)}</select>
@@ -1469,8 +1474,6 @@ function ruleFormHtml(f) {
 function settingsRules() {
   const rules = S.data.own_rules || [];
   const merchants = S.data.merchant_rules || [];
-  const perKey = {};   // transacties per tegenpartij, ook als een keuze per transactie voorgaat
-  for (const t of S.data.transactions) if (!t.synthetic) perKey[t.merchant_key] = (perKey[t.merchant_key] || 0) + 1;
   const last = rules.length - 1;
   const mv = (r, i, to, label, cls, aria, off) => `<button class="${cls}" data-rulemove="${r.id}" data-to="${to}"
     aria-label="${aria || label} regel ${i + 1}" ${aria ? `title="${aria}"` : ""} ${off ? "disabled" : ""}>${label}</button>`;
@@ -1490,7 +1493,7 @@ function settingsRules() {
           <td class="actions">${mv(r, i, "up", "↑", "icon", "Omhoog", i === 0)}${mv(r, i, "down", "↓", "icon", "Omlaag", i === last)}${mv(r, i, "first", "eerste", "link small", "", i === 0)}${mv(r, i, "last", "laatste", "link small", "", i === last)}<button class="link small" data-ruleedit="${r.id}" aria-label="bewerken regel ${i + 1}">bewerken</button><button class="link small" data-ruledel="${r.id}" aria-label="verwijderen regel ${i + 1}">verwijderen</button></td>
         </tr>`).join("")}
       </table></div>
-      ${rules.some((r) => !r.valid) ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Een gemarkeerde regel doet niets. Kies een andere categorie of verwijder de regel.</p>' : ""}
+      ${rules.some((r) => !r.valid) ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Een gemarkeerde regel doet niets. Pas hem aan of verwijder hem.</p>' : ""}
       <p class="muted" style="font-size:12.5px;margin:6px 0 0"><em>Treffers</em> zijn de transacties waarvoor de regel nu de categorie bepaalt.</p>`
       : '<p class="muted" style="font-size:13px;margin:0">Je hebt nog geen eigen regels.</p>'}
       ${S.ruleForm ? "" : '<div class="formbar"><button data-ruleadd="1">Regel toevoegen</button></div>'}
@@ -1503,10 +1506,10 @@ function settingsRules() {
         <em>Treffers</em> zijn de transacties waarvoor de regel nu de categorie bepaalt.</p>
       ${merchants.length ? `<div class="scroll-x"><table>
         <tr><th>Tegenpartij</th><th>Categorie</th><th class="num">Treffers</th><th></th></tr>
-        ${merchants.map((m, i) => `<tr><td>${m.name ? esc(m.name) : `<span class="mono">${esc(m.key)}</span>`}${m.hits ? ""
-            : `<span class="tag">${perKey[m.key] ? "bepaalt nu geen categorie" : "geen transacties meer"}</span>`}</td>
+        ${merchants.map((m, i) => `<tr><td>${m.name ? esc(m.name) + (m.hits ? "" : '<span class="tag">bepaalt nu geen categorie</span>')
+            : '<span class="muted"><em>Tegenpartij zonder transacties</em></span>'}</td>
           <td>${esc(m.category)}</td><td class="num ${m.hits ? "" : "muted"}">${m.hits}</td>
-          <td class="actions"><button class="link small" data-merchantdel="${i}" aria-label="verwijderen tegenpartij-regel ${esc(m.name || m.key)}">verwijderen</button></td></tr>`).join("")}
+          <td class="actions"><button class="link small" data-merchantdel="${i}" aria-label="verwijderen tegenpartij-regel ${m.name ? esc(m.name) : "zonder transacties"}">verwijderen</button></td></tr>`).join("")}
       </table></div>` : '<p class="muted" style="font-size:13px;margin:0">Er zijn geen tegenpartij-regels.</p>'}
     </div>
     <div class="panel">
@@ -1518,7 +1521,7 @@ function settingsRules() {
       <ol class="order">
         <li>Je keuze bij één transactie</li>
         <li>Een tegenpartij-regel</li>
-        <li>Een overboeking naar of van een eigen rekening</li>
+        <li>Een overboeking naar of van een eigen rekening of een eigen rekeninghouder</li>
         <li>Een vakantie: betalingen ter plaatse buiten je woongebied, zoals uit eten, boodschappen of vervoer, gaan naar <em>Uitgaven op vakantie</em></li>
         <li>Een eigen regel, van boven naar beneden</li>
         <li>Een standaardregel</li>
@@ -1541,11 +1544,20 @@ function readRuleForm(check) {
 
 // Opslaan, verplaatsen en verwijderen van regels (zie de klik-handler).
 async function ruleChange(b) {
-  const focusAdd = () => { const add = $("[data-ruleadd]"); if (add) add.focus(); };
+  // na opslaan of verwijderen: Regel toevoegen, of het open formulier
+  const focusAdd = () => { const el = $("[data-ruleadd]") || $("#rule-pattern"); if (el) el.focus(); };
   if (b.dataset.rulesave) {
     const f = S.ruleForm, rule = readRuleForm(true);
-    if (f.id) await api("/api/rules", { action: "update", id: f.id, rule });
-    else await api("/api/rules", { action: "add", rule });
+    // tijdens het opslaan valt er niets te wijzigen, zodat er geen invoer verloren gaat
+    const ctl = [...document.querySelectorAll("#rule-form input, #rule-form select, #rule-form button")];
+    ctl.forEach((el) => { el.disabled = true; });
+    try {
+      if (f.id) await api("/api/rules", { action: "update", id: f.id, rule });
+      else await api("/api/rules", { action: "add", rule });
+    } catch (err) {
+      ctl.forEach((el) => { el.disabled = false; });
+      throw err;
+    }
     if (S.ruleForm === f) S.ruleForm = null;   // een intussen geopend ander formulier blijft open
     toast("Regel opgeslagen"); await reload();
     focusAdd();

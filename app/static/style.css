@@ -237,6 +237,7 @@ button.icon { padding: 2px 7px; font-size: 13px; line-height: 1.2; min-width: 26
 #tab-settings td.actions { white-space: nowrap; text-align: right; vertical-align: middle; }
 #tab-settings table.rules td { vertical-align: middle; }
 .tag.kind { margin-left: 0; margin-right: 6px; }
+.tag.kind.warn { background: var(--warn-soft); color: var(--warn); }
 tr.invalid td { color: var(--muted); }
 .ruleform { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 .ruleform label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); min-width: 0; }

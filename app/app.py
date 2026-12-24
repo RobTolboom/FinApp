@@ -687,6 +687,11 @@ class Store:
                 row["valid"], row["error"] = True, None
             except ValueError as e:
                 row["valid"], row["error"] = False, str(e)
+                # beschadigde waarden (bijv. bytes) veilig voor de weergave,
+                # zodat /api/data blijft werken en de regel te verwijderen is
+                for k in ("mode", "pattern", "category", "source", "sign"):
+                    if not isinstance(row[k], str):
+                        row[k] = ""
             out.append(row)
         return out
 

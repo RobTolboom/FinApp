@@ -527,7 +527,31 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(got[:3], [("2026-03-12", -511), ("2026-03-12", -400), ("2026-03-11", -510)])
         self.assertEqual(got, sorted(got, key=lambda x: x[0], reverse=True))
 
+    def test_damaged_stored_rule_keeps_data_working(self):
+        # Een BLOB in een tekstkolom ontstaat niet via de app, wel bij een
+        # beschadigde of met de hand bewerkte database
+        add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
+        self.sql("INSERT INTO own_rules (mode, pattern, category, source, sign, sort) "
+                 "VALUES ('contains', X'C3A9', X'00', 'kas', '', 0)")
+        d = self.store.data()
+        json.dumps(d)
+        r = d["own_rules"][0]
+        self.assertFalse(r["valid"])
+        self.assertEqual((r["pattern"], r["category"], r["source"]), ("", "", "kas"))
+        self.assertEqual(self.cats()["t1"][1], "geen regel")   # de regel doet niets
+        self.act(action="delete", id=r["id"])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM own_rules"), [(0,)])
+
     # ------------------------------------------------------------ tegenpartij-regels
+    def test_editor_never_shows_merchant_key(self):
+        # De sleutel kan een incassant-ID met machtigingskenmerk of een IBAN
+        # zijn: de editor gebruikt hem alleen voor de API, nooit in beeld
+        js = open(os.path.join(os.path.dirname(__file__), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        body = js[js.index("function settingsRules()"):js.index("// De velden van het open regelformulier")]
+        self.assertNotIn("esc(m.key)", body)
+        self.assertNotIn("|| m.key", body)
+        self.assertIn("key: m.key", js[js.index("async function ruleChange"):])
+
     def test_delete_merchant_keeps_manual_choice(self):
         add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
         add_tx(self.db, "t2", "2026-03-02", -500, "Winkel Voorbeeld", "aankoop")
