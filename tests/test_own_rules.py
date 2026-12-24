@@ -51,6 +51,15 @@ class OrderTest(unittest.TestCase):
                          ("Interne overboeking", "eigen naam"))
         self.assertEqual(categorizer(own).categorize(t), ("Winkelen", "eigen regel"))
 
+    def test_manual_before_merchant_before_own_account(self):
+        t = tx(iban="NL00DEMO0000000002")
+        merchant = {"VOORBEELD BV": "Huis & tuin"}
+        cz = categorizer(overrides={"t1": "Overig"}, merchant=merchant, ibans=["NL00DEMO0000000002"])
+        self.assertEqual(cz.categorize(t), ("Overig", "handmatig"))
+        self.assertIsNone(cz.decided["t1"])
+        cz = categorizer(merchant=merchant, ibans=["NL00DEMO0000000002"])
+        self.assertEqual(cz.categorize(t), ("Huis & tuin", "tegenpartij-regel"))
+
     def test_top_rule_wins(self):
         cz = categorizer([rule(7, "voorbeeld", "Winkelen"), rule(3, "voorbeeld", "Huis & tuin")])
         self.assertEqual(cz.categorize(tx()), ("Winkelen", "eigen regel"))
@@ -98,10 +107,24 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(engine.prepare_own_rules([rule(1, "  \t ", "Winkelen")]), [])
 
     def test_standard_rules_keep_the_original_text(self):
-        # SENT FROM N26 is een standaardregel met één spatie; met twee past hij niet
-        t = tx(counterparty="Overboeking", description="SENT  FROM N26")
-        self.assertNotEqual(categorizer().categorize(t)[0], "Interne overboeking")
-        self.assertEqual(categorizer().categorize(tx(description="SENT FROM N26"))[0], "Interne overboeking")
+        # SENT FROM N26 is een standaardregel met één spatie; met twee past hij
+        # niet. Dat blijft zo als er eigen regels zijn (die niet passen).
+        double = tx(counterparty="Overboeking", description="SENT  FROM N26")
+        single = tx(counterparty="Overboeking", description="SENT FROM N26")
+        for own in ((), [rule(1, "past nergens op", "Winkelen")]):
+            self.assertNotEqual(categorizer(own).categorize(double)[0], "Interne overboeking", own)
+            self.assertEqual(categorizer(own).categorize(single)[0], "Interne overboeking", own)
+
+    def test_missing_fields_are_empty_text(self):
+        # een ontbrekende tegenpartij of omschrijving is geen tekst "None"
+        own = [rule(1, "none", "Winkelen")]
+        for cp, desc in ((None, "Factuur 12"), ("Voorbeeld BV", None), (None, None)):
+            t = tx(counterparty="x", description="y")
+            t["counterparty"], t["description"] = cp, desc
+            self.assertNotEqual(categorizer(own).categorize(t)[0], "Winkelen", (cp, desc))
+        t = tx()
+        t["counterparty"] = None
+        self.assertEqual(categorizer([rule(1, "factuur", "Winkelen")]).categorize(t)[0], "Winkelen")
 
     def test_applies_ignores_order(self):
         r = engine.prepare_own_rules([rule(1, "voorbeeld", "Winkelen", source="bank", sign="out")])[0]

@@ -84,6 +84,12 @@ def direction(tx):
     return "in" if tx["amount"] > 0 else "out"
 
 
+def own_search_text(tx):
+    """De zoektekst voor eigen regels: als search_text, maar een ontbrekende
+    tegenpartij of omschrijving is lege tekst (niet het woord None)."""
+    return "%s %s" % (tx.get("counterparty") or "", tx.get("description") or "")
+
+
 def normalize_text(text):
     """Tekst voor eigen regels: zonder verschil tussen hoofd- en kleine
     letters, en elke reeks witruimte als één spatie. Alleen voor eigen
@@ -100,7 +106,7 @@ def own_rule_applies(rule, tx, norm=None):
     if rule["sign"] and rule["sign"] != direction(tx):
         return False
     if norm is None:
-        norm = normalize_text(search_text(tx))
+        norm = normalize_text(own_search_text(tx))
     return rule["norm"] in norm
 
 
@@ -233,7 +239,7 @@ class Categorizer:
         hay = search_text(tx)
         sign = direction(tx)
         if self.own_rules:
-            norm = normalize_text(hay)
+            norm = normalize_text(own_search_text(tx))
             for rule in self.own_rules:
                 if own_rule_applies(rule, tx, norm):
                     return rule["category"], "eigen regel", ("eigen", rule["id"])

@@ -142,8 +142,12 @@ class DataSnapshotTest(unittest.TestCase):
         self.assertTrue(any(r[5] for r in rows), "geen categorie buiten de gemiddelden")
         self.assertTrue(any(r[6] and not r[5] for r in rows), "geen uitgesloten transactie")
         self.assertTrue(any(r[7] for r in rows), "geen vaste lasten")
-        # de reden van een tegenpartij-regel; die tekst verandert in #50
-        self.assertTrue(reasons & {"eigen regel", "tegenpartij-regel"})
+        # een tegenpartij-regel heet sinds #50 zo; "eigen regel" is voor eigen regels
+        self.assertIn("tegenpartij-regel", reasons)
+        self.assertNotIn("eigen regel", reasons)
+        with open(SNAPSHOT, encoding="utf-8") as fh:
+            seen = json.load(fh)["home"]["seen"]
+        self.assertTrue(any(learned for _, _, learned in seen), "geen geleerde thuisplaats")
 
 
 if __name__ == "__main__":
@@ -151,9 +155,13 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             data = snapshot(build(tmp))
         os.makedirs(os.path.dirname(SNAPSHOT), exist_ok=True)
-        with open(SNAPSHOT, "w", encoding="utf-8") as fh:
+        # eerst naar een tijdelijk bestand, zodat een onderbreking de oude
+        # momentopname heel laat
+        tmp_path = SNAPSHOT + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1, sort_keys=True)
             fh.write("\n")
+        os.replace(tmp_path, SNAPSHOT)
         print("Bijgewerkt: %s (%d transacties)" % (SNAPSHOT, len(data["transactions"])))
     else:
         unittest.main()
