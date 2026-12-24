@@ -943,6 +943,10 @@ function labelStats(id) {
 }
 
 function renderProjects() {
+  const st = S.data.settings || {};
+  // De zin over gesplitste termijnen alleen als de splitsing echt iets doet:
+  // aan én minstens één leningdeel, zoals "Maandtermijn splitsen" op Vermogen (#118)
+  const splitOn = st.mortgage_split && ((S.data.mortgage || {}).parts || []).length > 0;
   const labels = S.data.labels || [];
   const meta = catMeta();
   const vacs = S.data.vacations || [];
@@ -991,7 +995,7 @@ function renderProjects() {
             <li>Een transactie kan meerdere labels hebben, en een label staat los van de categorie.</li>
           </ol>
           <p class="muted" style="font-size:12.5px">Het totaal is uitgaven min terugbetalingen (zoals Tikkies). Uitgesloten posten tellen hier wel mee, zodat bijvoorbeeld een label "Auto" ook de aankoop bevat.</p>
-          ${(S.data.settings || {}).mortgage_split ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
+          ${splitOn ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
         </div>
       </div>
     </div>`;

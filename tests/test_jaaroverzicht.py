@@ -606,10 +606,16 @@ class Projecttotalen(JSTestCase):
         whole = [tx("2026-02-01", -150000, "Huur & hypotheek", "Hypotheekbank", uid="h1", labels=[7])]
         expr = ("(() => { renderProjects(); const h = __el('#tab-projects');"
                 " return [h.includes(eur(150000, 1)), h.includes(eur(50000, 1)), h.includes('alleen het rentedeel')]; })()")
-        on = data(split, labels=LABELS, settings={"own_ibans": [], "mortgage_split": True})
-        off = data(whole, labels=LABELS, settings={"own_ibans": [], "mortgage_split": False})
-        out = self.run_js([{"data": on, "expr": expr}, {"data": off, "expr": expr}])
-        self.assertEqual(out, [[True, False, True], [True, False, False]])
+        # de zin over de splitsing staat er alleen met splitsing aan én een
+        # leningdeel (#118); welke transacties er zijn, doet er niet toe
+        on, off = {"own_ibans": [], "mortgage_split": True}, {"own_ibans": [], "mortgage_split": False}
+        mort = {"parts": [{"name": "Deel 1"}], "monthly_balance": {}, "interest_by_month": {}, "repaid_by_month": {}}
+        cases = [data(split, labels=LABELS, settings=on, mortgage=mort),    # leningdeel, splitsing aan
+                 data(whole, labels=LABELS, settings=off, mortgage=mort),   # leningdeel, splitsing uit
+                 data(whole, labels=LABELS, settings=on),                   # geen leningdelen, splitsing aan
+                 data(whole, labels=LABELS, settings=on, mortgage=mort)]    # leningdeel, alleen ongesplitste termijn
+        out = self.run_js([{"data": d, "expr": expr} for d in cases])
+        self.assertEqual(out, [[True, False, True], [True, False, False], [True, False, False], [True, False, True]])
 
 
 if __name__ == "__main__":
