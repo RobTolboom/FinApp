@@ -27,8 +27,9 @@ Overgenomen uit een ander project; zie het
   ontwerp dan in het issue.
 - Pagina's:
   - **Ontwikkelversie (main)**: alle schermen zoals ze op `main` staan, in
-    de volgorde van de tabbladen (Overzicht, Trends, Projecten, Vermogen,
-    Vaste lasten, Transacties, Importeren, Instellingen) en daarna de
+    de volgorde van de tabbladen (Overzicht, Trends, Jaaroverzicht,
+    Projecten, Vermogen, Vaste lasten, Transacties, Importeren,
+    Instellingen) en daarna de
     subtabbladen van Instellingen (Rekeningen, Vakanties, Woongebied,
     Categorieën, Regels, Opslag). Dit is dezelfde code als in het image `:dev`
     ("ontwikkelversie" in de app), niet per se wat er in een release of op
