@@ -326,11 +326,12 @@ def _amount(s):
     # alleen 0-9: isdigit() laat ook bijvoorbeeld '²' door, en dat weigert int() (#65)
     if not re.fullmatch(r"[0-9]+", digits) or not re.fullmatch(r"[0-9]*", dec):
         raise ImportFout("Bedrag '%s' is niet eenduidig te lezen; het bestand is niet geïmporteerd." % raw)
-    digits = digits.lstrip("0") or "0"  # eerst normaliseren, dan pas int()
-    # dezelfde grens als bij CAMT; zonder grens loopt een INTEGER van SQLite over (#65)
-    if len(digits) > 15 or int(digits) * 100 + int((dec + "00")[:2]) >= CENTS_MAX:
+    # eerst normaliseren: int() weigert zelf heel lange reeksen. Dezelfde grens
+    # als bij CAMT; zonder grens loopt een INTEGER van SQLite over (#65)
+    digits = digits.lstrip("0") or "0"
+    cents = int(digits) * 100 + int((dec + "00")[:2]) if len(digits) <= 15 else CENTS_MAX
+    if cents >= CENTS_MAX:
         raise ImportFout("Bedrag '%s' is te groot; het bestand is niet geïmporteerd." % raw)
-    cents = int(digits) * 100 + int((dec + "00")[:2])
     return -cents if neg else cents
 
 
@@ -361,8 +362,7 @@ def _split_amex_desc(desc):
 
 
 def parse_amex_csv(data):
-    """Een kapot CSV-bestand (bijvoorbeeld een veld dat te lang is) is een
-    ImportFout, geen fout in de app (#65)."""
+    """Een kapot CSV-bestand (zoals een te lang veld) is een ImportFout, geen fout in de app (#65)."""
     try:
         return _parse_amex_csv(data)
     except csv.Error:

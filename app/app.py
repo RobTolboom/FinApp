@@ -132,86 +132,8 @@ class DatabaseFout(Exception):
 
 
 class InvoerFout(ValueError):
-    """Invoer die de gebruiker of de browser moet aanpassen; de tekst is bedoeld
-    voor de gebruiker en gaat als 400 terug (#65). Een andere ValueError of
-    KeyError is een fout in de code en geeft een 500."""
-
-
-SQLITE_INT_MIN, SQLITE_INT_MAX = -2 ** 63, 2 ** 63 - 1
-
-
-def _field(body, name, kind, required=True):
-    """Een veld uit een verzoek: alleen of het er is en het eenvoudige type
-    heeft (#65); de controles van de inhoud blijven bij de aanroeper. kind is
-    str, bool, int, list (een lijst van tekst) of een tuple van typen. int
-    neemt ook tekst met alleen cijfers aan, zoals int() dat deed, binnen het
-    bereik van SQLite. Ontbreekt het veld of is het null, dan None of, als het
-    verplicht is, een InvoerFout."""
-    v = body.get(name)
-    if v is None:
-        if required:
-            raise InvoerFout("Ongeldig verzoek: veld %s ontbreekt of is ongeldig" % name)
-        return None
-    bad = InvoerFout("Ongeldig verzoek: veld %s ontbreekt of is ongeldig" % name)
-    if kind is int:
-        if isinstance(v, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,19}\s*", v):
-            v = int(v)
-        if isinstance(v, bool) or not isinstance(v, int) or not SQLITE_INT_MIN <= v <= SQLITE_INT_MAX:
-            raise bad
-        return v
-    if kind is list:
-        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
-            raise bad
-        return v
-    kinds = kind if isinstance(kind, tuple) else (kind,)
-    if (isinstance(v, bool) and bool not in kinds) or not isinstance(v, kinds):
-        raise bad
-    return v
-
-
-# Routes van POST, met hun naam in een foutmelding op stderr (#65): nooit het
-# pad zoals het binnenkwam.
-POST_ROUTES = ("/api/import", "/api/categorize", "/api/recurring", "/api/settings", "/api/account",
-               "/api/exclude", "/api/vacations", "/api/home", "/api/labels", "/api/tx_labels",
-               "/api/assets", "/api/mortgage", "/api/rules", "/api/delete_import")
-POST_MAX_BODY = 50 * 1024 * 1024
-
-UNEXPECTED_ERROR = ("Er ging iets mis op de server. Probeer het opnieuw; blijft het misgaan, kijk dan "
-                    "in de uitvoer van FinApp (in Docker: docker logs).")
-TRACE_MAX_FRAMES = 100
-TRACE_MAX_CHAIN = 5
-
-
-def _safe_trace(exc):
-    """De plekken van een uitzondering, zonder vrije tekst (#65): per plek
-    alleen bestandsnaam, regel en functie; geen pad, geen broncode, geen
-    lokale variabelen en geen melding. Een onderliggende uitzondering
-    (__cause__ of __context__) staat erboven als type en plekken, hooguit
-    TRACE_MAX_CHAIN niveaus en zonder cycli."""
-    chain, seen = [], set()
-    e = exc
-    while e is not None and id(e) not in seen and len(chain) < TRACE_MAX_CHAIN:
-        seen.add(id(e))
-        chain.append(e)
-        e = e.__cause__ if e.__cause__ is not None else (None if e.__suppress_context__ else e.__context__)
-    blocks = []
-    for e in reversed(chain):
-        frames = traceback.extract_tb(e.__traceback__)[-TRACE_MAX_FRAMES:]
-        lines = [type(e).__name__]
-        lines += ['  File "%s", line %d, in %s' % (os.path.basename(f.filename or "?"), f.lineno or 0, f.name)
-                  for f in frames]
-        blocks.append("\n".join(lines))
-    return "\n\nDaarvoor:\n".join(blocks) if len(blocks) > 1 else (blocks[0] if blocks else "")
-
-
-def _report_unexpected(method, route, exc):
-    """Een onverwachte fout naar stderr: methode, route, type en plekken,
-    zonder tekst van de uitzondering. Gooit zelf nooit."""
-    try:
-        label = route if route in POST_ROUTES else "(onbekend pad)"
-        print("FinApp: onverwachte fout bij %s %s\n%s" % (method, label, _safe_trace(exc)), file=sys.stderr)
-    except Exception:  # pragma: no cover - stderr is weg; dan niets
-        pass
+    """Invoer die de gebruiker moet aanpassen: een 400 met deze tekst (#65).
+    Elke andere uitzondering is een fout in de code en geeft een 500."""
 
 
 # ---------------------------------------------------------------- back-up (#17)
@@ -555,7 +477,32 @@ def _months(a, b):
     return out
 
 
+# ---------------------------------------------------------------- invoer (#65)
+SQLITE_INT_MIN, SQLITE_INT_MAX = -2 ** 63, 2 ** 63 - 1
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+def _field(body, name, kind, required=True):
+    """Een veld uit een verzoek, alleen op aanwezigheid en eenvoudig type
+    gecontroleerd; de inhoud controleert de aanroeper. kind: str, bool, int
+    (ook cijfertekst; nooit bool, en binnen het bereik van SQLite), list
+    (alleen een lijst van tekst) of een tuple van typen. Ontbreekt het veld
+    of is het null, dan None, of een InvoerFout als het verplicht is."""
+    v = body.get(name)
+    if v is None and not required:
+        return None
+    if kind is int and isinstance(v, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,19}\s*", v):
+        v = int(v)
+    if kind is int:
+        ok = isinstance(v, int) and not isinstance(v, bool) and SQLITE_INT_MIN <= v <= SQLITE_INT_MAX
+    elif kind is list:
+        ok = isinstance(v, list) and all(isinstance(x, str) for x in v)
+    else:
+        kinds = kind if isinstance(kind, tuple) else (kind,)
+        ok = isinstance(v, kinds) and (bool in kinds or not isinstance(v, bool))
+    if not ok:
+        raise InvoerFout("Ongeldig verzoek: veld %s ontbreekt of is ongeldig" % name)
+    return v
 
 
 def _valid_text(obj):
@@ -1664,6 +1611,49 @@ class Store:
 
 # ---------------------------------------------------------------- HTTP
 
+# Routes van POST; op stderr komt alleen een naam uit deze lijst, nooit het
+# pad zoals het binnenkwam.
+POST_ROUTES = ("/api/import", "/api/categorize", "/api/recurring", "/api/settings", "/api/account",
+               "/api/exclude", "/api/vacations", "/api/home", "/api/labels", "/api/tx_labels",
+               "/api/assets", "/api/mortgage", "/api/rules", "/api/delete_import")
+POST_MAX_BODY = 50 * 1024 * 1024
+
+UNEXPECTED_ERROR = ("Er ging iets mis op de server. Probeer het opnieuw; blijft het misgaan, kijk dan "
+                    "in de uitvoer van FinApp (in Docker: docker logs).")
+TRACE_MAX_FRAMES = 100
+TRACE_MAX_CHAIN = 5
+
+
+def _safe_trace(exc):
+    """Type en plekken van een uitzondering, met onderliggende uitzonderingen
+    erboven (hooguit TRACE_MAX_CHAIN, zonder cycli). Per plek alleen
+    bestandsnaam, regel en functie: de tekst van een uitzondering, broncode of
+    een pad kan ingevoerde gegevens bevatten (#65, optie B)."""
+    chain, seen = [], set()
+    e = exc
+    while e is not None and id(e) not in seen and len(chain) < TRACE_MAX_CHAIN:
+        seen.add(id(e))
+        chain.append(e)
+        e = e.__cause__ if e.__cause__ is not None else (None if e.__suppress_context__ else e.__context__)
+    blocks = []
+    for e in reversed(chain):
+        frames = traceback.extract_tb(e.__traceback__)[-TRACE_MAX_FRAMES:]
+        lines = [type(e).__name__]
+        lines += ['  File "%s", line %d, in %s' % (os.path.basename(f.filename or "?"), f.lineno or 0, f.name)
+                  for f in frames]
+        blocks.append("\n".join(lines))
+    return "\n\nDaarvoor:\n".join(blocks)
+
+
+def _report_unexpected(method, route, exc):
+    """Een onverwachte fout naar stderr, zonder tekst van de uitzondering. Gooit zelf nooit."""
+    try:
+        label = route if route in POST_ROUTES else "(onbekend pad)"
+        print("FinApp: onverwachte fout bij %s %s\n%s" % (method, label, _safe_trace(exc)), file=sys.stderr)
+    except Exception:  # pragma: no cover - stderr is weg; dan niets
+        pass
+
+
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
@@ -1998,8 +1988,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             self._send(404, {"error": "Niet gevonden"})
 
         def do_POST(self):
-            # een afgewezen verzoek laat zijn body ongelezen: dan de verbinding
-            # sluiten, anders zou die body als volgend verzoek worden gelezen
+            # een afgewezen verzoek laat zijn body ongelezen: verbinding dicht
             if not self._guard():
                 self.close_connection = True
                 return
@@ -2020,14 +2009,10 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             self._send(*res)
 
         def _read_body(self, path):
-            """Leest de body van een POST, met één controle voor alle routes
-            (#65): precies één kop Content-Length met alleen cijfers (ontbreekt
-            hij, dan 400), een grens per route (413), en precies zoveel bytes
-            als die kop belooft. Content-Length: 0 is een lege body. Een
-            verzoek met Transfer-Encoding (zoals chunked) wordt geweigerd: de
-            lengte moet vooraf vaststaan. Geeft (None, body) of ((status,
-            antwoord), None); bij een weigering blijft de body ongelezen en
-            wordt de verbinding gesloten."""
+            """De body van een POST, met één lengtecontrole voor alle routes
+            (#65). Geeft (None, body) of ((status, antwoord), None). Bij een
+            weigering blijft de body ongelezen; de verbinding gaat dan dicht,
+            anders zou die body als volgend verzoek worden gelezen."""
             if self.headers.get_all("Transfer-Encoding"):
                 self.close_connection = True
                 return (400, {"error": "Ongeldig verzoek: Transfer-Encoding wordt niet ondersteund"}), None
@@ -2047,12 +2032,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             return None, raw
 
         def _post(self):
-            """Voert het POST uit en geeft (status, antwoord) terug. Een
-            InvoerFout of ImportFout is een 400 met de melding; elke andere
-            uitzondering een 500 met een algemene melding, en de plekken in de
-            code (zonder tekst van de uitzondering) op stderr (#65). Geeft
-            None als de verbinding tijdens het lezen verbrak: dan valt er niets
-            te antwoorden en is er ook niets onverwachts gebeurd."""
+            """Voert het POST uit en geeft (status, antwoord) terug, of None als
+            de verbinding tijdens het lezen verbrak (niets te antwoorden)."""
             path = ""
             try:
                 path = urlparse(self.path).path
