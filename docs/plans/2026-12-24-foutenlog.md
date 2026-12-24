@@ -578,5 +578,8 @@ Deel 2:
    extreem kleine rente die al in de database staat of via een
    renteherziening binnenkomt, zoals `1e-14`, geeft `1 + i == 1` en dus een
    deling door 0 in de annuïteitenberekening, waardoor `/api/data` niet
-   meer laadt. `schedule()` rekent zo'n rente nu als nulrente, via de
-   bestaande tak voor rente 0. Er is maar één plek met die deling.
+   meer laadt. Vlak daarboven is de formule onnauwkeurig (bij `1.4e-13` %
+   bleef er 2.430,82 restschuld over). `schedule()` rekent een maandrente
+   onder `1e-9` daarom als nulrente, via de bestaande tak voor rente 0;
+   daarboven, ook bij de kleinste invoerbare rente van 0,0001 %, blijft de
+   gewone formule ongewijzigd. Er is maar één plek met die deling.
