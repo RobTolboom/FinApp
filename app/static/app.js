@@ -643,10 +643,12 @@ function trendKpis(ts) {
     from: ts.months[n - 12], to: ts.months[n - 1], prevFrom: n >= 24 ? ts.months[n - 24] : null, prevTo: n >= 24 ? ts.months[n - 13] : null };
 }
 
-/* Verandering in procenten: "nieuw" als de vorige periode 0 of minder was. */
+/* Verandering in procenten: null zonder vorige periode, "nieuw" als de
+   vorige periode 0 of minder was en nu uitgaven, "nvt" als beide 0 of minder
+   zijn en verschillen (bijvoorbeeld alleen terugbetalingen). */
 function changePct(cur, prev) {
   if (prev == null) return null;
-  if (prev <= 0) return cur > 0 ? "nieuw" : cur === prev ? 0 : null;
+  if (prev <= 0) return cur > 0 ? "nieuw" : cur === prev ? 0 : "nvt";
   return ((cur - prev) / prev) * 100;
 }
 
@@ -685,6 +687,7 @@ function trendWarnings(firstK, lastK) {
 const chgText = (c, cls = true) => {
   if (c == null) return { txt: "–", cls: "" };
   if (c === "nieuw") return { txt: "nieuw", cls: cls ? "up" : "" };
+  if (c === "nvt") return { txt: "niet in % te vergelijken", cls: "" };
   if (Math.abs(c) < 0.5) return { txt: "gelijk", cls: "" };
   return { txt: `${c > 0 ? "+" : "−"}${Math.round(Math.abs(c))}%`, cls: cls ? (c > 0 ? "up" : "down") : "" };
 };
@@ -750,7 +753,11 @@ function rateChart(ts, from) {
   if (band > 0) s += `<rect class="startband" x="${pl}" y="${pt}" width="${cw * band}" height="${H - pt - pb}"/>`;
   // onderbroken lijn: een nieuw stuk na elke maand zonder percentage
   let seg = [];
-  const flush = () => { if (seg.length) s += `<polyline class="rateline" points="${seg.join(" ")}"/>`; seg = []; };
+  const flush = () => {
+    if (seg.length === 1) { const [cx, cy] = seg[0].split(","); s += `<circle cx="${cx}" cy="${cy}" r="3" fill="var(--accent)"/>`; }
+    else if (seg.length) s += `<polyline class="rateline" points="${seg.join(" ")}"/>`;
+    seg = [];
+  };
   r.forEach((v, i) => {
     if (v == null) { flush(); return; }
     seg.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
@@ -851,7 +858,7 @@ function renderTrends() {
         const d = r.prev == null ? null : r.cur - r.prev, w = d == null ? 0 : (Math.abs(d) / maxD) * 50;
         const bar = d > 0 ? `<span class="dbar up" style="left:50%;width:${w}%"></span>` : d < 0 ? `<span class="dbar down" style="left:${50 - w}%;width:${w}%"></span>` : "";
         const ch = chgText(changePct(r.cur, r.prev));
-        return `<tr class="catlink" data-cat="${esc("c:" + r.c)}" data-period="12"><td><span class="dot" style="background:${(meta[r.c] || {}).color || "#999"}"></span>${esc(r.c)}</td>
+        return `<tr><td><span class="dot" style="background:${(meta[r.c] || {}).color || "#999"}"></span><button class="link" data-cat="${esc("c:" + r.c)}" data-period="12" title="Transacties van de laatste 12 maanden">${esc(r.c)}</button></td>
           <td class="num muted">${r.prev == null ? "–" : eur(r.prev, 1)}</td><td class="num">${eur(r.cur, 1)}</td>
           <td>${d == null ? '<span class="muted">–</span>' : `<div class="dtrack"><span class="dmid"></span>${bar}</div><div class="dval ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d ? `${signed(d)} · ${ch.txt}` : "gelijk"}</div>`}</td></tr>`;
       }).join("")}</table></div></div>`;
@@ -869,7 +876,7 @@ function renderTrends() {
         return `<button class="mini ${c === sel ? "sel" : ""}" data-trendgroup="${esc(c.name)}" aria-pressed="${c === sel}">
           <div class="gn"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</div>
           <div class="gv">${eur(c.perMonth, 1)} <span class="gs">per maand</span></div>
-          <div class="chg ${ch.cls}">${ch.txt === "–" ? "nog geen jaar eerder" : ch.txt === "nieuw" ? "nieuw t.o.v. een jaar eerder" : `${ch.txt} t.o.v. een jaar eerder`}</div>
+          <div class="chg ${ch.cls}">${c.change == null ? "nog geen jaar eerder" : c.change === "nvt" ? "geen uitgaven een jaar eerder" : `${ch.txt} t.o.v. een jaar eerder`}</div>
           ${sparkline(c.roll.slice(from), c.color, `${c.name}, verloop over de getoonde maanden`)}
           <div class="gs">${c.share == null ? "–" : esc(pct1(c.share))} van de uitgaven</div></button>`;
       }).join("")}</div>${detail}`}

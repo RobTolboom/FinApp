@@ -110,6 +110,16 @@ class Spaarpercentage(JSTestCase):
         r = self.rate(lambda i: 0)
         self.assertEqual(r, [None] * 14)
 
+    def test_losse_maand_als_stip(self):
+        # inkomen in maand 12 en een even grote terugboeking in maand 13: alleen
+        # maand 12 heeft een percentage, de lijn is daar een losse stip
+        ks, d = dataset(14, inc=lambda i: {11: 300000, 12: -300000}.get(i, 0), exp=lambda i: 10000)
+        r, h = self.run_js([{"data": d, "expr": "const t = trendSeries(); renderTrends(); [t.rate, __el('#tab-trends')]"}])[0]
+        self.assertEqual([i for i, v in enumerate(r) if v is not None], [11])
+        rate_svg = h.split('aria-label="Spaarpercentage')[1].split("</svg>")[0]
+        self.assertIn('r="3" fill="var(--accent)"', rate_svg)
+        self.assertNotIn("rateline", rate_svg)
+
     def test_negatief_percentage(self):
         r = self.rate(lambda i: 50000)
         self.assertAlmostEqual(r[-1], -100.0)
@@ -186,6 +196,15 @@ class Kaartjes(JSTestCase):
         self.assertAlmostEqual(c["Overige uitgaven"]["share"], 0.0)
         self.assertAlmostEqual(c["Huishouden"]["share"], 100.0)
 
+    def test_alleen_terugbetaald_zonder_uitgaven_ervoor(self):
+        def extra(ks):
+            return [tx(k + "-04", -20000, "Boodschappen") for k in ks] + [tx(ks[20] + "-05", 15000, "Winkelen")]
+        c = {x["name"]: x for x in self.cards(extra)}
+        self.assertEqual((c["Overige uitgaven"]["prev"], c["Overige uitgaven"]["change"]), (0, "nvt"))
+        ks, txs = series(24, exp=lambda i: 0)
+        h = self.run_js([{"data": data(txs + extra(ks), end=month_end(ks[-1])), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        self.assertIn("geen uitgaven een jaar eerder", h)
+
     def test_onder_24_maanden_geen_verandering(self):
         c = self.cards(lambda ks: [tx(k + "-04", -20000, "Boodschappen") for k in ks], n=18)
         self.assertEqual([(x["name"], x["prev"], x["change"]) for x in c], [("Huishouden", None, None)])
@@ -225,14 +244,34 @@ class Horizon(JSTestCase):
         self.assertNotIn("undefined", out[11] + out[23])
 
     def test_bronmelding(self):
-        # Amex begint pas in 2026; ook de maanden vóór de horizon die het
-        # eerste gemiddelde bepalen, tellen mee
-        ks, d = dataset(36, amex=("2026-01-05", "2026-11-28"))
-        w = self.run_js([{"data": d, "expr": "S.trendHorizon = '2'; renderTrends();"
-                                              "trendWarnings(trendSeries().months[13 - 11], trendSeries().months[35])"}])[0]
-        self.assertEqual(w, ["Amex-gegevens beginnen pas op 5 jan 2026; de gemiddelden van daarvoor missen die posten."])
-        ks, d = dataset(36, amex=("2023-12-02", "2026-11-28"))
-        self.assertEqual(self.run_js([{"data": d, "expr": "trendWarnings('2023-12', '2026-11')"}])[0], [])
+        # 36 maanden (dec '23 t/m nov '26), horizon 2 jaar: getoond vanaf
+        # dec '24; het eerste gemiddelde gebruikt jan '24 t/m dec '24
+        def warns(amex, closed=False):
+            ks, d = dataset(36, amex=amex)
+            if closed:
+                for a in d["accounts"]:
+                    if a["source"] == "amex":
+                        a["closed"] = True
+            h = self.run_js([{"data": d, "expr": "S.trendHorizon = '2'; renderTrends(); __el('#tab-trends')"}])[0]
+            return [x.split("</div>")[0] for x in h.split('<div class="notice">')[1:]]
+        self.assertEqual(warns(("2024-02-03", "2026-11-28")),
+                         ["Amex-gegevens beginnen pas op 3 feb 2024; de gemiddelden van daarvoor missen die posten."])
+        self.assertEqual(warns(("2024-01-02", "2026-11-28")), [])
+        self.assertEqual(warns(("2023-12-02", "2026-06-20")),
+                         ["Amex-gegevens lopen tot 20 jun 2026; de maanden daarna missen die posten."])
+        self.assertEqual(warns(("2023-12-02", "2026-06-20"), closed=True), [])
+
+    def test_vijf_jaar_bij_72_maanden(self):
+        ks, d = dataset(72)
+        out = self.run_js([{"data": d, "expr":
+                            "S.trendHorizon = '5'; renderTrends(); const t = trendSeries();"
+                            "[t.months.length, __el('#tab-trends'), t.rollExp[12]]"}])[0]
+        self.assertEqual(out[0], 72)
+        self.assertIn("%s t/m nov &#39;26" % ks[12].replace("2021-12", "dec &#39;21"), out[1])
+        self.assertNotIn("minder dan", out[1])
+        # het eerste getoonde gemiddelde rekent met de 11 maanden ervoor
+        self.assertAlmostEqual(out[2], sum(1000 * (i + 1) for i in range(1, 13)) / 12)
+        self.assertNotIn("startband", out[1].split("Spaarpercentage")[0])
 
     def test_horizon_in_de_kop(self):
         ks, d = dataset(24)
@@ -249,10 +288,13 @@ class Horizon(JSTestCase):
                             "__fire('click', { dataset: { trendgroup: 'Huishouden' } });"
                             "const h = __el('#tab-trends');"
                             "const a = [S.trendHorizon, S.trendGroup, h.includes('Huishouden per categorie'),"
-                            " h.includes('data-cat=\"g:Huishouden\" data-period=\"12\"')];"
+                            " h.includes('data-cat=\"g:Huishouden\" data-period=\"12\"'),"
+                            " h.includes('data-trendgroup=\"Huishouden\" aria-pressed=\"true\"'),"
+                            " __el('#tabctl').includes('data-horizon=\"2\" class=\"active\" aria-pressed=\"true\"'),"
+                            " h.includes('<button class=\"link\" data-cat=\"c:Boodschappen\" data-period=\"12\"')];"
                             "__fire('click', { dataset: { trendgroup: 'Huishouden' } });"
                             "a.concat([S.trendGroup, __el('#tab-trends').includes('per categorie')])"}])[0]
-        self.assertEqual(out, ["2", "Huishouden", True, True, "", False])
+        self.assertEqual(out, ["2", "Huishouden", True, True, True, True, True, "", False])
 
     def test_escaping_en_geen_oude_blokken(self):
         ks, d = dataset(24)
