@@ -230,6 +230,25 @@ table.parts td { vertical-align: middle; }
 .groupcard h4 .tag { margin-left: auto; }
 .groupcard ul, .ownlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 
+/* Instellingen › Regels: eigen regels en tegenpartij-regels (#50) */
+button.icon { padding: 2px 7px; font-size: 13px; line-height: 1.2; min-width: 26px; }
+#tab-settings button[disabled] { opacity: .45; cursor: default; }
+#tab-settings button[disabled]:hover { border-color: var(--line); }
+#tab-settings td.actions { white-space: nowrap; text-align: right; vertical-align: middle; }
+#tab-settings table.rules td { vertical-align: middle; }
+.tag.kind { margin-left: 0; margin-right: 6px; }
+.tag.kind.warn { background: var(--warn-soft); color: var(--warn); }
+tr.invalid td { color: var(--muted); }
+.ruleform { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.ruleform label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.ruleform input, .ruleform select { width: 100%; min-width: 0; }
+@media (max-width: 860px) { .ruleform { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .ruleform { grid-template-columns: minmax(0, 1fr); } }
+.formbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.result { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.result p { margin: 0 0 10px; font-size: 13px; }
+.order { margin: 0; padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+
 /* Overzicht: lijst per hoofdgroep en maandgrafiek met inkomstenlijn (#95) */
 .legend.wrap { flex-wrap: wrap; gap: 6px 14px; }
 .grouplist { display: flex; flex-direction: column; gap: 2px; }
