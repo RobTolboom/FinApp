@@ -2,7 +2,7 @@
 
 Datum: 2026-12-24, herzien na twee onafhankelijke reviews op dezelfde dag
 Branch: `feat/eigen-regels`
-Status: voorstel, nog niet goedgekeurd
+Status: goedgekeurd op 2026-12-24; de schemawijziging (tabel `own_rules`) wordt apart goedgekeurd
 Issue: #50 (vervolg: #103, een eigen regel maken vanuit een transactie)
 Vervangt: `docs/plans/2026-11-14-regels-in-database.md` (branch
 `feat/regels-in-database`, niet gemerged) en verwerkt de review daarvan in

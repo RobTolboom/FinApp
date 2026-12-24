@@ -1,0 +1,4957 @@
+{
+ "home": {
+  "places": [],
+  "seen": [
+   [
+    "UTRECHT",
+    12,
+    true
+   ],
+   [
+    "ROTTERDAM",
+    4,
+    true
+   ]
+  ]
+ },
+ "recurring": [
+  [
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   "Energie"
+  ],
+  [
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   "Telecom & internet"
+  ],
+  [
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   "Zorgverzekering"
+  ],
+  [
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   "Software & apps"
+  ],
+  [
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   "Verzekeringen"
+  ],
+  [
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   "Sport & wellness"
+  ],
+  [
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   "Water"
+  ],
+  [
+   "SPOTIFY",
+   "Streaming"
+  ],
+  [
+   "WOONSTICHTING VOORBEELD",
+   "Huur & hypotheek"
+  ]
+ ],
+ "transactions": {
+  "amex:DEMO00000012": [
+   "2025-11-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   true,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000013": [
+   "2025-11-02",
+   -7574,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000014": [
+   "2025-11-09",
+   -7186,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000026": [
+   "2025-12-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000027": [
+   "2025-12-19",
+   -2212,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000028": [
+   "2025-12-04",
+   -4786,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000041": [
+   "2026-01-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000042": [
+   "2026-01-21",
+   -1717,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000054": [
+   "2026-02-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000067": [
+   "2026-03-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000068": [
+   "2026-03-02",
+   -7716,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000083": [
+   "2026-04-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000084": [
+   "2026-04-06",
+   -3263,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000096": [
+   "2026-05-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000097": [
+   "2026-05-05",
+   -4440,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000110": [
+   "2026-06-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000111": [
+   "2026-06-03",
+   -84000,
+   "Overnachtingen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000124": [
+   "2026-07-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000125": [
+   "2026-07-19",
+   -9703,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000137": [
+   "2026-08-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000138": [
+   "2026-08-13",
+   -6229,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000139": [
+   "2026-08-04",
+   -5650,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000151": [
+   "2026-09-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000164": [
+   "2026-10-08",
+   -1199,
+   "Streaming",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "SPOTIFY"
+  ],
+  "amex:DEMO00000165": [
+   "2026-10-16",
+   -15315,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000489": [
+   "2026-07-05",
+   -4145,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000508": [
+   "2026-07-11",
+   -1449,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000513": [
+   "2026-07-14",
+   -1953,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000520": [
+   "2026-07-17",
+   -4167,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000697": [
+   "2025-12-10",
+   15959,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000699": [
+   "2026-01-10",
+   8197,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000701": [
+   "2026-02-10",
+   2916,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000703": [
+   "2026-03-10",
+   1199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000705": [
+   "2026-04-10",
+   8915,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000707": [
+   "2026-05-10",
+   4462,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000709": [
+   "2026-06-10",
+   5639,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000711": [
+   "2026-07-10",
+   85199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000713": [
+   "2026-08-10",
+   22616,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000715": [
+   "2026-09-10",
+   13078,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "amex:DEMO00000717": [
+   "2026-10-10",
+   1199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:00732a9529491d33bb19": [
+   "2026-02-10",
+   -2916,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:015453541522c813f0e0": [
+   "2026-05-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:02397906f7f8c4811ffc": [
+   "2026-02-22",
+   -7707,
+   "Schenkingen & giften",
+   "handmatig",
+   "income",
+   true,
+   true,
+   null
+  ],
+  "bank:027bf863dd6b6c6fe044": [
+   "2026-07-08",
+   -3248,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:02f5cb78983a6b0ac2b3": [
+   "2026-02-01",
+   -75426,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:02f5cb78983a6b0ac2b3#aflossing": [
+   "2026-02-01",
+   -39574,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:03ed48d64181105970db": [
+   "2026-03-13",
+   -4896,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:049f5b495f940698e197": [
+   "2026-02-04",
+   2222,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:0575ab16f11ad93a8e30": [
+   "2026-10-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:05b9826d34eca71a6726": [
+   "2026-04-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:05d0a14ee2947a30bd73": [
+   "2026-09-10",
+   -13078,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:05d6aeccda3e33d43cad": [
+   "2026-02-13",
+   -1374,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:05f355f6ac22605186c5": [
+   "2026-03-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:05f880881d4b11319fc6": [
+   "2026-05-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:061d3bd89cf098a74f74": [
+   "2026-09-01",
+   -74611,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:061d3bd89cf098a74f74#aflossing": [
+   "2026-09-01",
+   -40389,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:0656b024c5e8a6ab3374": [
+   "2026-02-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:071143a7785a7eae383e": [
+   "2026-10-03",
+   -1801,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:07161ac7fc965380e00e": [
+   "2026-04-24",
+   -743,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:08e231ac9716b702e6f0": [
+   "2026-02-02",
+   -1124,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:09411f5c0cd652729b0f": [
+   "2025-12-09",
+   -5249,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:09b8dde62f4fdc70c0b5": [
+   "2026-01-26",
+   -7253,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0a46b8d86f72ccb1e893": [
+   "2026-04-01",
+   -8465,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0a7dd504b3d4505d9a17": [
+   "2026-01-02",
+   -2774,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0a9bf30ef1294739f249": [
+   "2026-05-08",
+   -5423,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0adaa73e96e445b33eac": [
+   "2026-10-10",
+   -1199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:0bc11449dabaf3f2c4a9": [
+   "2026-03-10",
+   -1199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:0c02dc32924741f86bf8": [
+   "2026-01-03",
+   -5777,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0c260006eb39ef097fcb": [
+   "2025-12-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0ccbbc63bcdc3922fd52": [
+   "2026-04-14",
+   -8118,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0d56528a36568190db85": [
+   "2026-08-01",
+   -74728,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:0d56528a36568190db85#aflossing": [
+   "2026-08-01",
+   -40272,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:0ec5163699e0c93838b7": [
+   "2026-03-27",
+   -7460,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:0f13d1a542395d1c32e2": [
+   "2025-12-06",
+   -4355,
+   "Persoonlijke verzorging",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:104696542e8678d71a0d": [
+   "2026-07-18",
+   -1996,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1083d7db3d9c508f9ec8": [
+   "2026-03-12",
+   -2774,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1101cd72e23c96cae784": [
+   "2026-03-20",
+   -1402,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:118381db3ed36f3fb0f1": [
+   "2026-10-28",
+   -3846,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:121499bfc8aeac175045": [
+   "2026-04-20",
+   -5620,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:122205bfb6a4b2461fe8": [
+   "2026-07-16",
+   -5212,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:12f6643f9ebb906bb44b": [
+   "2025-11-30",
+   1535,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:130328b338038c23b1a3": [
+   "2026-10-06",
+   -5143,
+   "Persoonlijke verzorging",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:143021649358c0e6a3b1": [
+   "2026-08-02",
+   -3696,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1449906a80fb68261054": [
+   "2026-10-01",
+   -74493,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:1449906a80fb68261054#aflossing": [
+   "2026-10-01",
+   -40507,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:15a7c13debe1c72576f8": [
+   "2025-11-27",
+   -5569,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:170cc74bdee4ffe8e6a9": [
+   "2026-07-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:1744c601445c3cb49cd0": [
+   "2025-12-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:1768cde215098d3b6259": [
+   "2026-03-03",
+   -815,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:17a6285a2572f5eb1b1b": [
+   "2026-01-19",
+   -5878,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1890d5631634c8b6332b": [
+   "2026-08-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:18e7273d353034852739": [
+   "2026-02-16",
+   -957,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:192dabe6ac1d0892d824": [
+   "2025-11-20",
+   -4928,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1a5cfab591f7b4b56292": [
+   "2026-07-05",
+   -3624,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1a69ea3a59f359a08fe6": [
+   "2025-12-26",
+   -996,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1aef861fc0fb6effaab6": [
+   "2025-11-22",
+   -1879,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1bb56a902529786b716e": [
+   "2026-09-19",
+   -3611,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1c06979cbc4e33667c2a": [
+   "2026-02-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:1caf35a0b835d32b7c9e": [
+   "2026-04-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:1d92286629c486916de2": [
+   "2026-03-23",
+   -6275,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1dd47700acc0e2855aed": [
+   "2026-03-20",
+   -4839,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:1e0d6e5c59d47af0daa3": [
+   "2026-03-17",
+   -5464,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:20863485affa1b703a9b": [
+   "2026-07-18",
+   -7079,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:20b7d950b332676d0fd5": [
+   "2026-06-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:2159aec9370b9f507a4c": [
+   "2026-09-20",
+   -8712,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:229f6a9f540254e22b1b": [
+   "2025-11-02",
+   -8473,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:22bc60f1736b6415d212": [
+   "2026-04-11",
+   -6417,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:22d56c9f92730e01acb7": [
+   "2026-07-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:23036d810664f0435f5e": [
+   "2026-08-01",
+   -8009,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2431b76b0501209dade2": [
+   "2025-11-03",
+   -894,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2456d908fe0001be6bf8": [
+   "2025-12-16",
+   -4748,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:24c401f55b0a03759b7e": [
+   "2026-04-10",
+   -2526,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:24f77bad0b12f5109286": [
+   "2025-12-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:25664ea9c49b99e0901c": [
+   "2026-01-31",
+   -6827,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:25e85d1078244e8da67c": [
+   "2026-02-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:262b7e079104aed96195": [
+   "2026-07-25",
+   -8900,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:26bce1923445fe221a2c": [
+   "2026-08-26",
+   -3758,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:28a2d1255d58bb84d7b4": [
+   "2026-08-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:297dfb4a6fb37df2bc48": [
+   "2025-12-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:2a2b2c4e34e953a626a0": [
+   "2025-11-23",
+   -3944,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2a74f8f0133bd871ee53": [
+   "2026-04-25",
+   -1626,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2ae87ad2dba5a20a6137": [
+   "2026-03-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:2aea2b8089bf4c92ef30": [
+   "2026-08-03",
+   -2160,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2b353288aa963ddfbcd8": [
+   "2026-10-31",
+   -6778,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2b63ed830d3d21937f40": [
+   "2026-05-04",
+   -1050,
+   "Persoonlijke verzorging",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2b676dafc251f284193a": [
+   "2026-04-10",
+   -8915,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:2ba8066fedfe3c7fb75f": [
+   "2026-01-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:2bbc731af385f2d9ef4f": [
+   "2026-07-22",
+   -2312,
+   "Persoonlijke verzorging",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2bc31728ecf6cf07f0a3": [
+   "2026-02-10",
+   -7412,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2bde8ecc566d5366cdb4": [
+   "2026-07-21",
+   -6169,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2d819084e77c50d32220": [
+   "2026-08-25",
+   -5819,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2e31e3160a84ef6cbaf9": [
+   "2026-07-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:2ebc82fdda5a18a20dea": [
+   "2026-06-02",
+   -38900,
+   "Reizen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:2f83eca42af813e6e613": [
+   "2026-06-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:2fd2b11c61f1d46d77a9": [
+   "2026-08-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:300f4951b787cbc1ca29": [
+   "2026-01-22",
+   -2412,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:304a02c4b20f4e5749ad": [
+   "2025-11-15",
+   -1924,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3193765552b0d334d816": [
+   "2025-12-30",
+   -5162,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3272ec3819f897f9252a": [
+   "2026-03-14",
+   -2482,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:32f83feb080373ea4d4e": [
+   "2026-01-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:334443cf76bc573284d7": [
+   "2026-08-30",
+   -3094,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:33f0ea892b6d655b530d": [
+   "2026-07-08",
+   -3488,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:35516e18a33795b1073e": [
+   "2026-08-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:363c1ede1b8fb17fdf84": [
+   "2026-03-01",
+   -75310,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:363c1ede1b8fb17fdf84#aflossing": [
+   "2026-03-01",
+   -39690,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:3662c5206a4ed7882065": [
+   "2026-03-15",
+   -6693,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:36e5314ffeab752e9b85": [
+   "2026-03-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:38ccb9c8674ecdebe870": [
+   "2026-08-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:3924d2d4a6483263cc77": [
+   "2026-09-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:394cd8d1cc21e722ef1d": [
+   "2026-01-15",
+   -4560,
+   "Water",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000007|MDT-000007"
+  ],
+  "bank:3addcc523e3cc67f6fe3": [
+   "2026-03-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:3ae4f7b5c671cbfb4ece": [
+   "2025-12-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:3b3b7dc6fd42733f3728": [
+   "2026-03-10",
+   -1158,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3b5286df0ef56f960835": [
+   "2026-03-07",
+   -1322,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3b8d9a70fcafbaf671d3": [
+   "2026-02-06",
+   -7113,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3b97c4696a5a8ef665bf": [
+   "2026-10-14",
+   -724,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3bebcd22f2eb2ff8d10b": [
+   "2025-11-22",
+   -8873,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3c54782f496732600cc4": [
+   "2026-09-01",
+   -894,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3cdafafcdaf71a5aa7f2": [
+   "2025-12-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:3d8f9099efee3e2d3392": [
+   "2026-01-23",
+   -4583,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3dd0f916c7a0702d8c44": [
+   "2026-06-11",
+   -4123,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3e3c234bb7fdb962fc21": [
+   "2026-01-23",
+   -2565,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:3f5cbec35fbbaec9db5a": [
+   "2026-08-19",
+   -8751,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:40d3da6572a4d46c0766": [
+   "2026-04-19",
+   -2049,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:414516009554d53091fa": [
+   "2026-04-10",
+   -4409,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:423502a6ac536a01eeae": [
+   "2026-03-09",
+   -9154,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4252f4b551d7e747116b": [
+   "2026-06-01",
+   -74962,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:4252f4b551d7e747116b#aflossing": [
+   "2026-06-01",
+   -40038,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:4379440f5e467713585d": [
+   "2026-09-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:44c5af4c68476a9eb8f7": [
+   "2025-11-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:45bf70099027225e0ef4": [
+   "2025-12-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:46b5ad53ee82206e1584": [
+   "2026-10-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:47186d974722e68912b3": [
+   "2026-06-18",
+   -2658,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:47498cc17c3df472931c": [
+   "2026-06-28",
+   -5796,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:47619947f1d4cb7c0d76": [
+   "2026-03-29",
+   -3742,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4879c8a32cc13e7a7e15": [
+   "2026-10-26",
+   -822,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:488622ba600e076b9126": [
+   "2026-05-30",
+   -6422,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:48d6e3d60108622d02e0": [
+   "2025-11-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:4944450286a72cd47047": [
+   "2025-12-02",
+   -6012,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:49a8fb052cc896ffa915": [
+   "2026-09-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:4a389227c5d0508dd132": [
+   "2026-10-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:4afd1dc00aa55d7dbc2f": [
+   "2026-06-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:4b22d94e522650fe50fd": [
+   "2026-03-02",
+   -6017,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4b71c5c803d15d356350": [
+   "2026-05-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4bbf8e482849a372e033": [
+   "2026-01-26",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:4bc3b1f8ba0ebbc4d43e": [
+   "2026-04-23",
+   -6425,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4dc3ee0f5cc59aa65275": [
+   "2026-10-13",
+   -5884,
+   "Huis & tuin",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:4eefb6fc0c069726fecc": [
+   "2026-08-10",
+   -22616,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:500f0b9b85a3a2e75ad5": [
+   "2026-07-01",
+   -4470,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5029ab598ffac79bf48e": [
+   "2026-03-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:50ac8247897cb30ff44d": [
+   "2026-03-29",
+   -5644,
+   "Huis & tuin",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:518ebc0889d39c714200": [
+   "2026-06-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:520628e186030754f2af": [
+   "2026-06-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:520a330dce2729ee3c82": [
+   "2025-11-01",
+   -115000,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:531d9f74b0803a5b401e": [
+   "2026-03-22",
+   -6118,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:532b6601c81b7c16261d": [
+   "2026-10-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:53823c8304c54e39a99f": [
+   "2026-09-04",
+   -1435,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:55d559a8fe8f77c85df1": [
+   "2026-01-10",
+   -5426,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:55fc73cb0b6b8b78dae6": [
+   "2026-07-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:56c4c9af4396ae93670d": [
+   "2026-07-16",
+   -1844,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:56db7a9cec8d35623c56": [
+   "2026-09-16",
+   -1243,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5741fb8a70b858d33a12": [
+   "2026-02-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:57fde9608c327b48ce2a": [
+   "2026-09-29",
+   -388,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:57fefca54d9373d04850": [
+   "2026-02-20",
+   -2957,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5824f8277e78a888f474": [
+   "2026-01-06",
+   -7782,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:585481a4bb118754633e": [
+   "2026-03-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:588eb9fabb79b3626ea1": [
+   "2026-02-04",
+   -9227,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:598a404b593fadaa741c": [
+   "2026-01-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5a13ee70980b48c0f60c": [
+   "2026-06-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5ad1a40c3ecbea07bd7d": [
+   "2026-04-26",
+   -5317,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5b2ce7b026c2b08b09d1": [
+   "2026-01-22",
+   -5620,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5bcb345e1ba693c02509": [
+   "2026-03-10",
+   -8747,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5c12c6627dbf9b07bf3e": [
+   "2026-02-12",
+   -4627,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5c17578af7221923dec9": [
+   "2026-10-19",
+   -921,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5c82ae0c1a9766d65370": [
+   "2026-05-19",
+   -5236,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5cbc1d70aaa05b929107": [
+   "2026-07-27",
+   2763,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:5cc1ce73adf75015cade": [
+   "2026-04-09",
+   2265,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:5d3cbac5e6aa0fdcce8e": [
+   "2025-11-25",
+   -6047,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5e6cc81ae76c1b9e4cc9": [
+   "2026-05-19",
+   -7068,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:5eecbbf7c885346896fa": [
+   "2026-01-01",
+   -75541,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:5eecbbf7c885346896fa#aflossing": [
+   "2026-01-01",
+   -39459,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:5f6f03f15fa3af81b6e1": [
+   "2026-07-06",
+   -4907,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6007aa004293d6fdf95f": [
+   "2025-11-03",
+   -1425,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:608ff2e8071736141ce2": [
+   "2025-11-01",
+   -6720,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:60e9864af8cd47ee430d": [
+   "2026-08-20",
+   -2292,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:61b195510216896cd6dd": [
+   "2026-07-04",
+   -1531,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:62ce80854e471b0a30b3": [
+   "2026-10-19",
+   -5884,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:62f94f3807a5addd4d3c": [
+   "2026-09-06",
+   -7865,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:65b11b23318bdf9b2ae2": [
+   "2026-07-01",
+   -74845,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:65b11b23318bdf9b2ae2#aflossing": [
+   "2026-07-01",
+   -40155,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:65f21cdf3e14a4f93952": [
+   "2026-04-15",
+   -4436,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:67189476135d2b579070": [
+   "2026-05-17",
+   -5861,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:68cd04b4b126f5ad007f": [
+   "2026-03-04",
+   -5866,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:68dac9e47523e7117bf3": [
+   "2025-11-07",
+   -1349,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:690c33a93dffaf07cd3a": [
+   "2025-11-25",
+   -864,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:690c9b9513671036095e": [
+   "2026-03-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:69775d66944b278abe24": [
+   "2025-11-25",
+   3306,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:69a600a5965e6ba4a2c9": [
+   "2026-09-25",
+   -2280,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6a3ea3ec3feb7ec8ff22": [
+   "2026-04-28",
+   -21400,
+   "Belastingen & overheid",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6a787dd089cbce1b5083": [
+   "2026-03-10",
+   -1161,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6aa0b90112c8b7a52de0": [
+   "2026-07-06",
+   -1929,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6afd766e1a859f7a84e7": [
+   "2026-04-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:6bb43fde206ad55fec9c": [
+   "2026-09-17",
+   -1794,
+   "Huis & tuin",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6c5d46469438dbaf5f05": [
+   "2026-09-04",
+   -7795,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6cd435ef60144993f6ec": [
+   "2026-04-16",
+   -3526,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6d1bb9cfb2afa4695576": [
+   "2026-07-22",
+   -8592,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:6d1cc60e9fe7817de7af": [
+   "2026-05-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:6d92276d5a5758210d06": [
+   "2026-04-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:6e42379a48758d682830": [
+   "2026-07-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:6ec3732a01bc58cc8cf7": [
+   "2026-04-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:6f2925cef8c8dd222c5e": [
+   "2026-06-10",
+   -5639,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:700baf2449bb3c7ece7c": [
+   "2025-11-15",
+   -2000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7062b9e763c9ca77686f": [
+   "2026-07-31",
+   -1026,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:710ef2c53b3647272c71": [
+   "2026-03-24",
+   -846,
+   "Huis & tuin",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7150635632e12277af2e": [
+   "2026-04-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:72877c2b8d8381364eb2": [
+   "2026-07-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:72980fff3d9b281ceb23": [
+   "2026-02-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:7311b9bcfbe7d71a3034": [
+   "2026-06-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:732e2862e53b1d0f16fa": [
+   "2026-10-03",
+   -5062,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7346aa953512370bd812": [
+   "2026-10-08",
+   -1479,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:73c263ab186b0d2aca4f": [
+   "2026-10-15",
+   -4560,
+   "Water",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000007|MDT-000007"
+  ],
+  "bank:73e6af1f0d0e7157dcdf": [
+   "2026-02-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:75549a3ad216f475699c": [
+   "2026-08-27",
+   -5530,
+   "Persoonlijke verzorging",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7556316e1076783ce604": [
+   "2026-04-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7557ff1091d80a40b99b": [
+   "2026-03-13",
+   -8330,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:76f18a39874d85cf2b24": [
+   "2026-01-04",
+   -6250,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:77b617635505869932a6": [
+   "2025-11-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:77e894a849478daf8335": [
+   "2025-12-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:7819ef8095a551684c2f": [
+   "2026-01-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:78354b36926f6b6e5d95": [
+   "2026-10-21",
+   -3190,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7988ff626041258ca018": [
+   "2026-06-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:7a6023a0e914fb39fb9e": [
+   "2026-07-10",
+   -85199,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:7ac2c377c3729d7cabb0": [
+   "2026-07-27",
+   -6679,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7ccd8c1f7c225f2e137a": [
+   "2026-05-13",
+   -8742,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7ce1e1f62441543e6e2c": [
+   "2026-09-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:7dce571a824c7160579e": [
+   "2026-05-10",
+   -4462,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:7e4c7efe65832527dfd7": [
+   "2026-10-23",
+   -8165,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7efaa0474a632ac07a58": [
+   "2026-05-22",
+   -1814,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7f31597ea819a1842c97": [
+   "2025-11-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:7f5f31f43f392b05567f": [
+   "2026-07-27",
+   -7000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:7fbf34922c4eb37cb5c8": [
+   "2026-07-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:7fc472e818fb85c4ed9d": [
+   "2025-11-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:80f99ed72c5d2e2dbf22": [
+   "2026-10-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:83d9d43f1b2b72dcfa7a": [
+   "2026-05-21",
+   -6131,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8472a972976998524e79": [
+   "2025-12-01",
+   -75655,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:8472a972976998524e79#aflossing": [
+   "2025-12-01",
+   -39345,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:8475c6989ee57b866b87": [
+   "2025-11-05",
+   -4949,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8494ac97e0b74d7ea158": [
+   "2026-04-18",
+   41200,
+   "Belastingdienst & toeslagen",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:84b7eced323d57c6483c": [
+   "2026-07-15",
+   -3646,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:85a500bb4f3f98bc57eb": [
+   "2026-09-26",
+   -9382,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:85be282fc4defe3da572": [
+   "2026-04-15",
+   -4560,
+   "Water",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000007|MDT-000007"
+  ],
+  "bank:85e47e3e3030ae09056f": [
+   "2026-09-08",
+   -7915,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:87a08f3ee41055e937bd": [
+   "2026-04-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:87b5157f612aba34a816": [
+   "2026-09-27",
+   -5492,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8809a6e8fc185ec18869": [
+   "2026-09-16",
+   -5546,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:88dea4289dd9897902a3": [
+   "2026-10-13",
+   -6575,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:89904120a5c3244ee022": [
+   "2025-11-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:8a17f433ce5d9bd197e4": [
+   "2025-11-29",
+   -3708,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8a60a3a172de1b5ec0df": [
+   "2026-05-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:8a9db80ed8cce270d48d": [
+   "2026-08-11",
+   -5297,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8abcdca8c8c91832f412": [
+   "2026-10-15",
+   -445,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8b4003ef93aa8dc60de0": [
+   "2026-06-22",
+   -7177,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8b56c0371314e4bd89e4": [
+   "2026-03-22",
+   -5540,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8ced094e49076c427190": [
+   "2026-08-13",
+   -7383,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8da93065f40e10cf7cc6": [
+   "2025-12-03",
+   -1553,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8df7194a5d24b2f6d1bd": [
+   "2026-10-17",
+   -4221,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:8ef60f4ff1b3746a3ffb": [
+   "2026-04-12",
+   -8070,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:91bf0e63f2e35517d286": [
+   "2026-09-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:92fc289f81d15c45d724": [
+   "2025-12-05",
+   -7433,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9507cf582493ec0a624b": [
+   "2026-01-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:961e513a90892068475e": [
+   "2025-12-12",
+   -3860,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:96b1789ddce93c637e24": [
+   "2026-04-01",
+   -75194,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:96b1789ddce93c637e24#aflossing": [
+   "2026-04-01",
+   -39806,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:96deef6b6074064dceda": [
+   "2026-08-28",
+   -2233,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:97ca6222329f7a8c85ae": [
+   "2026-07-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:981cdd6827347a6d3897": [
+   "2026-02-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:983e1a578d3c387705c9": [
+   "2026-01-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:98a01dc68502df9e2b4e": [
+   "2026-08-31",
+   -7186,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9905cbe4e9e0debf3ed5": [
+   "2026-07-26",
+   -1004,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9b27225e0c73f2614ef0": [
+   "2026-10-20",
+   -5796,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9bc9f1dd2dd057d9b2c6": [
+   "2025-12-16",
+   -6446,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9be55add902644834c36": [
+   "2026-05-29",
+   -5570,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9c57745a80c9af83c8c1": [
+   "2025-12-25",
+   3358,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:9cd07a252e400eb2b8e7": [
+   "2026-04-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:9ec280f31cd5564c4e06": [
+   "2026-02-13",
+   -4336,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:9f1488ee7e7dcc6aa41f": [
+   "2025-11-08",
+   -953,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a06731b1ad68db9ec350": [
+   "2026-06-21",
+   -10000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a214cb5128df13bd1121": [
+   "2026-05-03",
+   -6898,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a282ea934becdb4b6aff": [
+   "2026-06-21",
+   -6882,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a2a4e2cd263c38d8e603": [
+   "2026-02-03",
+   -5681,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a2f268d5380a684b7649": [
+   "2026-08-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:a39699b1fccaddb1f4ad": [
+   "2026-07-10",
+   -2947,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a3bf580d2270431a9619": [
+   "2025-11-22",
+   -5285,
+   "Huis & tuin",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a3c20cff89c52b226d75": [
+   "2026-08-27",
+   -5000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a3f072571f0b9140b0fe": [
+   "2026-06-19",
+   -2322,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a3f81350e55187960104": [
+   "2026-08-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:a53640535a10e4615f44": [
+   "2026-04-22",
+   -6680,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a582d4583a2a2d775f4a": [
+   "2026-10-25",
+   -5053,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a59e16a6b1e988092ee2": [
+   "2026-01-16",
+   -2973,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a66262f9f88e4266681f": [
+   "2026-09-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a6c5b209e424fc27a966": [
+   "2026-08-25",
+   -952,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a80bb39dea5786c3d138": [
+   "2026-07-26",
+   -1737,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:a8d5c57867cd945d4fed": [
+   "2026-04-24",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:a8d91f143731a5eb0397": [
+   "2026-10-13",
+   -936,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:aa3f12346a1b50f97eb6": [
+   "2026-10-14",
+   -1881,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:aa9dd4a2e9f72411f6c9": [
+   "2026-08-24",
+   -6010,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ab11621570ae832c462f": [
+   "2026-05-27",
+   -1282,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ad7b3a6c71c19b495dfb": [
+   "2026-01-28",
+   -962,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ad872438a417ea888a36": [
+   "2026-07-04",
+   -6217,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:adc53f749ea11070a298": [
+   "2026-03-21",
+   -5029,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:af0a71d3fd68896af156": [
+   "2025-11-18",
+   -8551,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:af3e7ea746f0784d71f5": [
+   "2026-10-30",
+   -1816,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:af4b47f0ae548a8efbab": [
+   "2026-08-29",
+   -7267,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:afae77bf2a52260b505a": [
+   "2026-04-18",
+   -6435,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b024528b3a4507388582": [
+   "2025-11-05",
+   -1260,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b1c2feefccaae3566986": [
+   "2026-02-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:b1d8a30f93a92a663746": [
+   "2026-08-06",
+   -5378,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b2ee654d3f6c14fb9bf6": [
+   "2026-04-08",
+   -2288,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b3685d36a8f0a22c1df6": [
+   "2026-01-10",
+   -8197,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:b36c840c0ab62a41b653": [
+   "2025-11-19",
+   -625,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b3844aa608d6a1d99ea7": [
+   "2026-05-28",
+   -448,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b4920cc4d1a558db86a5": [
+   "2026-10-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:b6b93d016ae5d9907b50": [
+   "2026-01-29",
+   -9017,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b860acc7b15ddebc7447": [
+   "2026-04-18",
+   -6121,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b8f5f6f755610b9a4b25": [
+   "2026-04-26",
+   -4249,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:b909c6538619033fb81d": [
+   "2026-09-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:b9fafb03c23b9130abfc": [
+   "2025-12-10",
+   -15959,
+   "Creditcard aflossing",
+   "standaardregel",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:ba417f61a50ee83c23c8": [
+   "2026-07-11",
+   -4426,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ba5d8a1595a3f65801ea": [
+   "2025-12-24",
+   -558,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bb34d5d3f52b6b70c554": [
+   "2026-05-21",
+   -1008,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bb455406e4907df50d42": [
+   "2026-10-16",
+   -3041,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bbc41fd336a575ebddb7": [
+   "2026-07-23",
+   -4114,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bc150e27a9323570ddce": [
+   "2026-03-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:bc365edc670a44ff7660": [
+   "2026-10-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bc4d60db47ccf5a2b7f1": [
+   "2026-02-19",
+   -1267,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bcea9a53dfc44bbd3ec0": [
+   "2026-02-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:bdd4e675b6ac2c560a35": [
+   "2025-11-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bedd15cf00f07d0fa4aa": [
+   "2026-01-20",
+   -8153,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:bf9bc083ab7f6ad61023": [
+   "2026-03-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:c048627ba18f8feb0d34": [
+   "2026-09-23",
+   -3588,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c19cfa0499317fbdedc5": [
+   "2025-11-04",
+   -3187,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c1c6a36458090e1dee11": [
+   "2026-09-13",
+   -5623,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c1e495130dfadb94df5b": [
+   "2026-05-25",
+   357500,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:c26364ce1c440344e948": [
+   "2026-09-21",
+   -2060,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c291978136dfb74b5cac": [
+   "2026-04-20",
+   -1109,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c3068032f8230c4abb2d": [
+   "2026-09-07",
+   -490,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c345f2809b134ba89bc2": [
+   "2026-07-11",
+   -2935,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c37a4a58f154d4f00ad1": [
+   "2026-05-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:c38709ebca6ce2afab05": [
+   "2026-08-07",
+   -5739,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c3afb317583ab30b93fe": [
+   "2025-12-10",
+   -4014,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c3b3cb296929205c1a1a": [
+   "2026-01-14",
+   -2858,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c3ffaaca9364ba275d5c": [
+   "2026-03-28",
+   -7758,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c40dfcedb5510ed5d700": [
+   "2026-06-02",
+   -8675,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c493b71d71cc5b4e14d3": [
+   "2026-09-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:c4d486ff03d7f4be87db": [
+   "2026-02-23",
+   -8794,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c50baeaec4f0f2d72691": [
+   "2025-12-31",
+   -2241,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c5da2c898d7bffc0611e": [
+   "2026-08-10",
+   -2287,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c60f3f6537d551442a64": [
+   "2026-07-13",
+   -5299,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c634465572797d242151": [
+   "2025-12-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:c797b7ff1e4b9cd34b38": [
+   "2026-09-25",
+   30000,
+   "Interne overboeking",
+   "eigen naam",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:c89c29d8474093d55fcf": [
+   "2026-03-22",
+   -7000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c9a912d4f1a7123733ee": [
+   "2026-02-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:c9a92ab8d8fc3c58841e": [
+   "2026-08-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:cd900847da0ce8ea9da4": [
+   "2026-08-07",
+   2262,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:cd91ea2915e590964319": [
+   "2026-01-09",
+   -5206,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ce5c4478db9269afed93": [
+   "2026-08-07",
+   -2663,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:cf591c371b4df9f96fc4": [
+   "2026-09-24",
+   -2546,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:cfaf689948ec3506f9ff": [
+   "2026-10-09",
+   -2176,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d078dc6f69ed20c66157": [
+   "2025-11-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:d1d9857f3ac048f98690": [
+   "2026-07-09",
+   -2162,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d4a93b4b9de6626304d1": [
+   "2026-02-06",
+   -6437,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d4c8739a1766d1d7d12a": [
+   "2025-11-26",
+   -686,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d5444686720bc3750629": [
+   "2026-07-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:d59c824403661177640f": [
+   "2026-08-14",
+   -4026,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d5e23f608e79a7ec593c": [
+   "2026-07-07",
+   -2063,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d6e5b2854abb3b3754fd": [
+   "2026-03-28",
+   -21400,
+   "Belastingen & overheid",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d79b8ffe934bc6ebf8d7": [
+   "2026-05-11",
+   -661,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d8068f597d8bc20ceac8": [
+   "2026-06-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:d82a3903ed09ea76d36d": [
+   "2026-01-21",
+   -10000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d82ce5c5ad5b4c9f33a2": [
+   "2026-08-09",
+   -2134,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:d8ffdce6b27cde6ddc6b": [
+   "2026-03-21",
+   -3479,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:da456df6385b51752d98": [
+   "2026-08-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:da5f1d9e342af7a03d15": [
+   "2026-02-18",
+   -5747,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:dac9a577294e53508f71": [
+   "2026-05-02",
+   -8172,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:db3afbbf68909a34fd61": [
+   "2026-06-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:dca1c0f82898fcbc3639": [
+   "2026-10-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:dca7d3e1643836a9e7c4": [
+   "2025-12-13",
+   -3751,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:de364f2255f24fdfcb05": [
+   "2025-11-21",
+   -6099,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:deaa4b76df94b7c30b66": [
+   "2026-07-15",
+   -4560,
+   "Water",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000007|MDT-000007"
+  ],
+  "bank:df6c23448e7081f99b56": [
+   "2026-08-21",
+   -7000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e0fb398bdf1210145cb8": [
+   "2026-09-29",
+   -2267,
+   "Winkelen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e0fe31004568659dcd44": [
+   "2026-05-15",
+   -5519,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e13d892923f82b45e774": [
+   "2026-10-07",
+   -4550,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e35b4301c39475ebc9d2": [
+   "2026-06-13",
+   -7714,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e38fdccabcaebf3cf6a3": [
+   "2026-05-25",
+   -2000,
+   "Contant geld",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e3ddfdc68adc40461f6c": [
+   "2026-08-02",
+   -8690,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e3fa6ad412d6fe456423": [
+   "2026-05-20",
+   -7553,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e4beeafd9b41db641bc1": [
+   "2026-02-25",
+   -1348,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e58349355d99f64a9314": [
+   "2026-07-14",
+   -6096,
+   "Uitgaven op vakantie",
+   "vakantie: Zomer",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e6b1c5562530f302bfd3": [
+   "2025-11-16",
+   -3349,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e74bdd98a40af7699dc9": [
+   "2025-11-19",
+   -4039,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e7d9e8e667791a9521ff": [
+   "2026-05-29",
+   -530,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e87d547b87350373f701": [
+   "2026-06-11",
+   -3299,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e8c30cf73078e02fbe2f": [
+   "2026-10-05",
+   -2834,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e8fd5346b2b0d2d95c2e": [
+   "2026-10-10",
+   -8520,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:e930f95bee187373cfff": [
+   "2026-01-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:ea2f5fb2f1431414b33f": [
+   "2026-10-26",
+   325000,
+   "Salaris",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:eace3e2b4446385bf387": [
+   "2026-08-02",
+   -5348,
+   "Laden & tanken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:eb21a6092b01a2868a67": [
+   "2026-03-03",
+   -6918,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ec59732740feabd4bc4a": [
+   "2026-09-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:ec5a72b3441e4934b895": [
+   "2026-05-12",
+   -1399,
+   "Software & apps",
+   "eigen regel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000004|MDT-000004"
+  ],
+  "bank:ecfbc4ba12ddaf4a86ae": [
+   "2026-08-29",
+   -4283,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:eee87193c49816de9bfd": [
+   "2025-11-05",
+   -5950,
+   "Telecom & internet",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000002|MDT-000002"
+  ],
+  "bank:ef0308800172302d2dbf": [
+   "2026-02-06",
+   -7080,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ef6009d1e453c403e566": [
+   "2025-11-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:efed33ea58c9afdc9dad": [
+   "2026-07-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:f06cffb6362419239d00": [
+   "2026-10-27",
+   -1219,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f08c62b1fc19c6b6e768": [
+   "2026-02-28",
+   -8971,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f1db558ee31c44da5a9e": [
+   "2026-04-06",
+   -6443,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f2349fc870af784f6958": [
+   "2026-06-05",
+   -9121,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f2739546ef236724d96c": [
+   "2025-12-25",
+   -8533,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f3b6f0a130a4c0b1d26e": [
+   "2026-01-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:f5227fbe5fa009a08b1a": [
+   "2026-09-20",
+   -6970,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f53670ea3cc0a914f751": [
+   "2026-05-01",
+   -75078,
+   "Huur & hypotheek",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "WOONSTICHTING VOORBEELD"
+  ],
+  "bank:f53670ea3cc0a914f751#aflossing": [
+   "2026-05-01",
+   -39922,
+   "Aflossing hypotheek",
+   "aflossing volgens hypotheekschema",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:f5b74d655c143cde648a": [
+   "2026-05-24",
+   -1279,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f621e3d470ca70e19004": [
+   "2026-10-01",
+   -2194,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f627d9646ee78ed1492c": [
+   "2026-02-04",
+   -1099,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f653f23c5d0e19bb31d1": [
+   "2026-10-01",
+   -14215,
+   "Zorgverzekering",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000003|MDT-000003"
+  ],
+  "bank:f68a95e5359fb0174420": [
+   "2025-12-01",
+   1308,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:f6c1c443b45e5d88d2a7": [
+   "2025-12-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:f6e56285b12c9dd8cef2": [
+   "2026-08-04",
+   -410,
+   "Openbaar vervoer & taxi",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f7c84894612087642806": [
+   "2026-01-20",
+   -3150,
+   "Verzekeringen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000005|MDT-000005"
+  ],
+  "bank:f7d0c447c83fad92f1a4": [
+   "2026-05-27",
+   -3990,
+   "Sport & wellness",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000006|MDT-000006"
+  ],
+  "bank:f7ec19f013098066cbf1": [
+   "2026-09-11",
+   -5443,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f9be5b098af5422f1081": [
+   "2026-08-23",
+   -1601,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:f9d15a42696e2332ce53": [
+   "2026-08-25",
+   -30000,
+   "Interne overboeking",
+   "eigen rekening",
+   "transfer",
+   false,
+   false,
+   null
+  ],
+  "bank:fa6f0345b18627dc39af": [
+   "2026-04-07",
+   -3363,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:fbde68c2c11fb453921d": [
+   "2026-08-16",
+   -5869,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:fc1e7c9a5de1f17e5815": [
+   "2026-08-09",
+   2694,
+   "Terugbetalingen (Tikkie e.d.)",
+   "standaardregel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "bank:fc3c81932db4f3571f66": [
+   "2026-03-01",
+   -395,
+   "Bank- & kaartkosten",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:fd07bdd2bd8175a45527": [
+   "2025-12-07",
+   -6806,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:fda79caf5250d2ab2ed4": [
+   "2026-06-12",
+   -2294,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:fe8bb75740d608a23b33": [
+   "2026-05-03",
+   -13500,
+   "Energie",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   "INC|NL00ZZZ000000000001|MDT-000001"
+  ],
+  "bank:fea9cb3a632042d73770": [
+   "2026-01-21",
+   -4357,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "bank:ffef7704aff74b3ce539": [
+   "2026-02-26",
+   -6986,
+   "Boodschappen",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "x-amex": [
+   "2025-11-10",
+   -5000,
+   "Creditcard (ongespecificeerd)",
+   "geen Amex-gegevens voor deze periode",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "x-ruimte": [
+   "2026-03-03",
+   -2500,
+   "Betalingen aan personen",
+   "geen regel",
+   "expense",
+   false,
+   false,
+   null
+  ],
+  "x-tab": [
+   "2026-03-05",
+   4200,
+   "Overige inkomsten",
+   "geen regel",
+   "income",
+   false,
+   false,
+   null
+  ],
+  "x-unicode": [
+   "2026-03-04",
+   -1250,
+   "Uit eten & drinken",
+   "standaardregel",
+   "expense",
+   false,
+   false,
+   null
+  ]
+ }
+}
