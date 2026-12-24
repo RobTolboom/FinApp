@@ -351,7 +351,7 @@ een canvasronde.
        `rules.py`. `README.md` en `CLAUDE.md`: de zinnen die alleen
        tegenpartij-regels noemen als plek voor eigen herkenning.
 8. [x] Het issue voor het hypotheekpatroon aanmaken (#104).
-9. [ ] Controles: `py_compile`, alle tests, de app met een wegwerpdatabase
+9. [x] Controles: `py_compile`, alle tests, de app met een wegwerpdatabase
        en de nepdata uit `tools/demo_data.py` in de browser.
 
 ## Testen
