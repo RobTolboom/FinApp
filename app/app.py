@@ -1358,27 +1358,32 @@ class DataCache:
 
     def _file_state(self):
         out = []
-        for p in (str(self.store.path), str(self.store.path) + "-wal"):
+        db = str(self.store.path)
+        for p, is_wal in ((db, False), (db + "-wal", True)):
             try:
                 st = os.stat(p)
             except FileNotFoundError:
-                if not p.endswith("-wal"):
+                if not is_wal:
                     return None          # zonder database geen geldige sleutel
                 out.append(None)
                 continue
             except OSError:
                 return None
-            if p.endswith("-wal") and st.st_size == 0:
+            if is_wal and st.st_size == 0:
                 out.append(None)
                 continue
             out.append((st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
         return tuple(out)
 
     def _key(self, today):
-        """De huidige sleutel, of None als die niet te bepalen is."""
+        """De huidige sleutel, of None als die niet te bepalen is. Dan vervalt
+        ook het bewaarde antwoord: na het herstel van de controle mag een
+        oud antwoord niet terugkomen."""
         fs = self._file_state()
         with self._lock:
             gen = self._gen
+            if fs is None:
+                self._entry = None
         return None if fs is None else (gen, today, fs)
 
     def _lookup(self, key):

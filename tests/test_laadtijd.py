@@ -16,7 +16,6 @@ import http.client
 import io
 import json
 import os
-import socket
 import sqlite3
 import sys
 import tempfile
@@ -34,10 +33,15 @@ WAIT = 10          # seconden; bovengrens voor elk wachten
 ACCOUNT = "NL00DEMO0000000001"
 
 
-def _free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def start_server(store, auth=None):
+    """Een server op een vrije poort: eerst binden op poort 0, dan de handler
+    voor de toegewezen poort zetten (de handler moet de poort kennen voor de
+    Host-controle). Zo kan geen ander proces de poort tussendoor nemen."""
+    srv = app.Server(("127.0.0.1", 0), app.make_handler(store, 0))
+    port = srv.server_address[1]
+    srv.RequestHandlerClass = app.make_handler(store, port, auth=auth)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, port
 
 
 def add_tx(db, uid, d, amount, counterparty="Supermarkt Voorbeeld"):
@@ -231,6 +235,20 @@ class CacheTest(Base):
         raw, _ = self.cache.get()
         self.assertEqual(label_names(raw), ["Via wal"])
 
+    def test_database_die_op_wal_eindigt(self):
+        store = app.Store(os.path.join(self.dir.name, "kopie-wal"))
+        cache = app.DataCache(store)
+        self.assertIsNotNone(cache._key("2026-03-15"))
+        real = os.stat
+
+        def missing(p, *a, **k):
+            if str(p) == str(store.path):
+                raise FileNotFoundError(p)
+            return real(p, *a, **k)
+
+        with mock.patch.object(app.os, "stat", side_effect=missing):
+            self.assertIsNone(cache._key("2026-03-15"))
+
     def test_zonder_database_geen_sleutel(self):
         real = os.stat
 
@@ -267,9 +285,15 @@ class CacheTest(Base):
         self.cache.get()
         with mock.patch.object(app.os, "stat", side_effect=broken):
             self.assertIsNone(self.cache._key("2026-03-15"))
+            self.assertIsNone(self.cache._entry)       # het bewaarde antwoord vervalt
             self.cache.get()
             self.cache.get()
         self.assertEqual(self.cache.computed, 3)       # niets hergebruikt, ook niet tussen twee fouten
+        # na het herstel komt het oude antwoord niet terug: er wordt opnieuw gerekend
+        self.cache.get()
+        self.assertEqual(self.cache.computed, 4)
+        self.cache.get()
+        self.assertEqual(self.cache.computed, 4)
 
     def test_vooruit_rekenen(self):
         self.cache.warm()
@@ -357,7 +381,27 @@ class SnapshotTest(Base):
             conns.append(threading.current_thread().name)
             return c
 
-        with mock.patch.object(self.store, "conn", side_effect=conn):
+        class SpyLock:
+            """Store.lock met een signaal zodra een tweede thread het slot probeert te nemen."""
+            def __init__(s, inner):
+                s.inner, s.attempts, s.guard, s.second = inner, 0, threading.Lock(), threading.Event()
+
+            def __enter__(s):
+                with s.guard:
+                    s.attempts += 1
+                    if s.attempts >= 2:
+                        s.second.set()
+                s.inner.acquire()
+
+            def __exit__(s, *a):
+                s.inner.release()
+
+            def locked(s):
+                return s.inner.locked()
+
+        spy = SpyLock(self.store.lock)
+        with mock.patch.object(self.store, "conn", side_effect=conn), \
+                mock.patch.object(self.store, "lock", spy):
             reader, out = run_thread(self.store.data)
             self.assertTrue(paused.wait(WAIT))
             reader_name = reader.name
@@ -365,8 +409,11 @@ class SnapshotTest(Base):
             writer = threading.Thread(target=lambda: (self.store.label({"action": "add", "name": "Verbouwing"}),
                                                       done.set()), daemon=True)
             writer.start()
-            # de schrijver wacht op Store.lock zolang de invoer verzameld wordt
-            self.assertFalse(done.wait(0.3))
+            # de schrijver probeert het slot te nemen; zolang data() het heeft
+            # (de lezer staat stil), kan de schrijver niet klaar zijn
+            self.assertTrue(spy.second.wait(WAIT))
+            self.assertTrue(spy.locked())
+            self.assertFalse(done.is_set())
             go.set()
             self.join(reader)
             self.join(writer)
@@ -420,11 +467,8 @@ class HttpBase(Base):
 
     def setUp(self):
         super().setUp()
-        self.port = _free_port()
-        handler = app.make_handler(self.store, self.port, auth=self.auth)
-        self.cache = handler.data_cache
-        srv = app.Server(("127.0.0.1", self.port), handler)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv, self.port = start_server(self.store, self.auth)
+        self.cache = srv.RequestHandlerClass.data_cache
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
 
@@ -615,11 +659,8 @@ class HttpGzipTest(HttpBase):
         with open(os.path.join(app.STATIC, "index.html"), "rb") as f:
             html = f.read()
         for dev in (False, True):
-            port = _free_port()
             with mock.patch.object(app, "build_info", return_value={"dev": dev, "commit": None}):
-                handler = app.make_handler(self.store, port)
-            srv = app.Server(("127.0.0.1", port), handler)
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
+                srv, port = start_server(self.store)
             self.addCleanup(srv.server_close)
             self.addCleanup(srv.shutdown)
             self.port = port
