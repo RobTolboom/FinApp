@@ -134,6 +134,13 @@ legenda volgt `--part-opacity`; de nieuwe tests draaien ook op GitHub; meer
 tests, ook voor het Overzicht zelf. Vervallen: de overlap van datumlabels
 (het label is weg).
 
+Een tweede review (9f74978 en 9e96225) vond geen blokkerende punten.
+Opgelost: een gekozen jaar begint bij je eerste gegevens als die later in
+dat jaar liggen, net als Laatste 12 maanden en Alles; eerder telden de lege
+maanden daarvoor mee in de gemiddelden (dat deed main ook al). Verder
+vullen de testgegevens nu echt een staaf, en de KPI-bedragen worden in het
+juiste vak gecontroleerd.
+
 ## Acceptatiecriteria
 
 - In het Overzicht staat de lopende maand als laatste staaf, licht, met een

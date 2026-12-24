@@ -12,6 +12,7 @@ Draaien vanuit de hoofdmap:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import unittest
@@ -139,12 +140,15 @@ class LopendeMaandTest(unittest.TestCase):
         # onvolledige maand telt niet als volledig mee
         d = data(bank="2026-12-17", amex="2026-12-16", first="2026-12-02")
         expr = "(() => { const r = periodRange(); return [r.months, r.partial, r.from, r.to]; })()"
-        # (een gekozen jaar begint altijd in januari, ook voor de eerste
-        # gegevens; dat staat los van #105 en meldt coverageWarnings al)
-        for period in ("12", "all"):
+        for period in ("12", "all", "y2026"):
             out = self.run_js([{"data": d, "period": period, "expr": expr}])[0]
             self.assertEqual(out[0], [], period)
             self.assertEqual(out[1], ["2026-12"], period)
+
+    def test_year_starts_at_first_data(self):
+        # gegevens vanaf maart: Jaar 2026 begint in maart, niet in januari
+        d = data(bank="2026-12-17", first="2026-03-04")
+        self.assertEqual(self.rng(d, "y2026"), ["2026-03", "2026-11", ["2026-12"], "2026-12-17"])
 
     def test_year_without_full_month_keeps_january(self):
         # begin februari, Amex nog in december: in Jaar 2026 valt januari
@@ -184,15 +188,23 @@ class LopendeMaandTest(unittest.TestCase):
 
     def overview(self, d, period="12"):
         """Rendert het Overzicht en geeft de HTML terug."""
-        d = dict(d, categories=[], sections=[{"name": "Wonen", "kind": "expense", "color": "#007798"},
+        d = dict(d, categories=[{"name": "Huur", "kind": "expense", "section": "Wonen"},
+                                {"name": "Salaris", "kind": "income", "section": "Inkomsten"}], sections=[{"name": "Wonen", "kind": "expense", "color": "#007798"},
                                            {"name": "Inkomsten", "kind": "income", "color": "#111"}],
                  recurring=[])
         return self.run_js([{"data": d, "period": period, "expr": "(renderOverview(), __el('#tab-overview'))"}])[0]
 
     @staticmethod
     def tx(date, amount, kind="expense", excluded=False):
-        return {"date": date, "amount": amount, "kind": kind, "category": "Huur", "excluded": excluded, "group": None,
+        cat = {"expense": "Huur", "income": "Salaris"}.get(kind, "Overboeking")
+        return {"date": date, "amount": amount, "kind": kind, "category": cat, "excluded": excluded, "group": None,
                 "labels": []}
+
+    @staticmethod
+    def kpi(html, label):
+        """De waarde in het KPI-vak met dit label, met gewone spaties."""
+        m = re.search(r'<div class="l">' + re.escape(label) + r'</div>\s*<div class="v[^"]*">([^<]*)</div>', html)
+        return re.sub(r"\s", " ", m.group(1)) if m else None
 
     def test_overview_partial_not_in_kpis(self):
         # een extreem bedrag in de onvolledige maand verandert de gemiddelden niet
@@ -200,9 +212,18 @@ class LopendeMaandTest(unittest.TestCase):
         d["transactions"] = [self.tx("2026-12-10", -9999900), self.tx("2026-11-10", -20000), self.tx("2026-10-10", -40000),
                              self.tx("2026-11-25", 100000, "income"), self.tx("2026-10-25", 100000, "income")]
         html = self.overview(d)
-        self.assertIn("€\xa0300", html)            # gem. uitgaven (200 + 400) / 2
-        self.assertIn("€\xa01.000", html)          # gem. inkomsten
-        self.assertIn('class="hover partial"', html)
+        self.assertEqual(self.kpi(html, "Gem. uitgaven per maand"), "€ 300")     # (200 + 400) / 2
+        self.assertEqual(self.kpi(html, "Gem. inkomsten per maand"), "€ 1.000")
+        self.assertEqual(self.kpi(html, "Gem. overschot per maand"), "€ 700")
+        # de onvolledige maand staat wel in de grafiek, met haar echte bedrag,
+        # een gevulde staaf en zonder tekort of overschot in de tooltip
+        part = re.search(r'<g class="hover partial"[^>]*><title>([^<]*)</title>(.*?)</g>', html, re.S)
+        self.assertIsNotNone(part)
+        tip = re.sub(r"\s", " ", part.group(1))
+        self.assertIn("uitgaven € 99.999,00", tip)
+        self.assertNotIn("tekort", tip)
+        self.assertNotIn("overschot", tip)
+        self.assertRegex(part.group(2), r'<rect [^>]*style="fill:#007798"')
         self.assertIn("De lopende maand staat licht", html)
         self.assertIn("onvolledig: dec &#39;26", html)   # in de aria-label
 
@@ -267,7 +288,7 @@ class LopendeMaandTest(unittest.TestCase):
         html = self.run_js([{"data": d, "expr": "yearTable()"}])[0]
         self.assertIn("2026 <span", html)
         self.assertIn("(1 mnd)", html)        # alleen oktober
-        self.assertRegex(html, r"<strong>€\s?40</strong>")   # oktober, zonder november en december
+        self.assertRegex(html, r"<strong>€\s40</strong>")   # oktober, zonder november en december
 
 
 if __name__ == "__main__":

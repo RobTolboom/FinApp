@@ -140,7 +140,9 @@ function periodRange() {
   let from, to;
   if (S.period.startsWith("y")) {
     const y = S.period.slice(1);
-    from = `${y}-01`; to = `${y}-12` < lastFull ? `${y}-12` : lastFull;
+    // begint je eerste gegevens later in het jaar, dan begint de periode daar,
+    // net als bij Laatste 12 maanden en Alles
+    from = `${y}-01` < firstKey ? firstKey : `${y}-01`; to = `${y}-12` < lastFull ? `${y}-12` : lastFull;
   } else if (S.period === "all") {
     from = firstKey; to = lastFull;
   } else {
