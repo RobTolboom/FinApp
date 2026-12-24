@@ -142,6 +142,12 @@ Rob beslist.
    onder een andere sleutel staat (andere indeling in bedragclusters), dan
    is de overeenkomst onzeker en telt hij niet als nieuw, gestopt of
    duurder.
+   *Uitwerking tijdens de bouw:* vergeleken wordt pas als de gegevens in
+   Y−1 uiterlijk in september beginnen (minstens vier maanden, genoeg om
+   maandelijkse lasten te herkennen); met minder staat er een melding. Begint
+   de reeks in de loop van Y−1, dan telt *nieuw* alleen met een eerste
+   betaling in Y, omdat een jaarlijkse last in dat korte stuk nog niet
+   herkend kon worden.
 9. **Tussenstand.** De PR voor #100 haalt `yearReview()` en *Vergeleken met
    een jaar eerder* uit Trends, zodat het Jaaroverzicht meteen de enige
    jaar-op-jaarvergelijking is. De periodekeuze blijft op Trends zichtbaar

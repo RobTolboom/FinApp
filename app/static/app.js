@@ -1074,7 +1074,7 @@ function yearSums(ym) {
       if (careSet.has(t.category)) r.care += v;
       const m = (r.merch[t.merchant_key] = r.merch[t.merchant_key] || { name: t.counterparty, n: 0, s: 0, cat: t.category });
       m.n++; m.s += v;
-      if (!t.group) r.oneoff.push(t);
+      if (!t.group && t.amount < 0) r.oneoff.push(t);
     } else if (t.kind === "income") {
       if (com) (r.incCat[t.category] = r.incCat[t.category] || { cur: 0, prev: 0 })[com] += t.amount;
       if (!inCur) continue;
@@ -1102,6 +1102,7 @@ function networthYear(ym) {
     if (p.value != null || a.posts[i].value != null) rows.push({ name: p.name, begin: a.posts[i].value || 0, end: p.value || 0, side: p.side });
   });
   if (b.mortgage != null) rows.push({ name: "Hypotheek (restschuld)", begin: a.mortgage, end: b.mortgage, side: "schuld" });
+  if (!rows.length) return null;
   const endDay = endK === today.slice(0, 7) ? today : monthEnd(endK);
   return { rows, begin: a.complete ? a.net : null, end: b.complete ? b.net : null, endDay };
 }
@@ -1127,9 +1128,14 @@ function fixedYear(ym) {
   const at = (y) => (y === newest ? d.recurring : (d.recurring_year_end || {})[y]);
   const now = at(ym.Y) || [];
   const firstKey = monthKey(d.transactions[d.transactions.length - 1].date);
-  const before = firstKey <= `${ym.prevY}-01` ? at(ym.prevY) : null;
+  // vergelijken vraagt minstens vier maanden in het vorige jaar (september
+  // t/m december), genoeg om maandelijkse lasten te herkennen
+  const before = firstKey <= `${ym.prevY}-09` ? at(ym.prevY) || null : null;
+  // begint de reeks pas in de loop van het vorige jaar, dan kon een jaarlijkse
+  // last daar nog niet herkend worden: 'nieuw' alleen met een eerste betaling in Y
+  const partPrev = firstKey > `${ym.prevY}-01`;
   const total = (list) => list.filter((x) => x.active).reduce((a, x) => a + x.monthly, 0);
-  const out = { total: total(now), peil: ym.Y === newest ? d.end_date : `${ym.Y}-12-31`, before: null, added: [], back: [], stopped: [], dearer: [] };
+  const out = { total: total(now), peil: ym.Y === newest ? d.end_date : `${ym.Y}-12-31`, before: null, partPrev, since: firstKey, added: [], back: [], stopped: [], dearer: [] };
   if (!before) return out;
   out.before = total(before);
   const bKey = new Map(before.map((x) => [x.key, x])), bMerch = new Set(before.map((x) => x.merchant_key));
@@ -1138,7 +1144,7 @@ function fixedYear(ym) {
     const b = bKey.get(x.key);
     if (!b) {
       // een andere indeling in bedragclusters: geen betrouwbare overeenkomst
-      if (x.active && x.last >= yearStart && !bMerch.has(x.merchant_key)) out.added.push(x);
+      if (x.active && x.last >= yearStart && !bMerch.has(x.merchant_key) && (!partPrev || x.first >= yearStart)) out.added.push(x);
       continue;
     }
     if (x.active && !b.active && x.last >= yearStart) out.back.push(x);
@@ -1237,7 +1243,7 @@ function yearBars(ym, sums) {
 function yearPickHtml() {
   const years = yearChoices();
   if (!S.year || !years.includes(S.year)) S.year = years[0];
-  return `<label for="year-pick">Jaar</label><select id="year-pick">${years.map((y) => `<option value="${y}" ${y === S.year ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  return `<label for="year-pick">Jaar</label><select id="year-pick">${years.map((y) => `<option value="${esc(y)}" ${y === S.year ? "selected" : ""}>${esc(y)}</option>`).join("")}</select>`;
 }
 
 function renderYear() {
@@ -1246,11 +1252,11 @@ function renderYear() {
   const Y = S.year, ym = yearMonths(Y), el = $("#tab-year");
   if (!ym.months.length) {
     el.innerHTML = `<div class="panel"><h2>Jaaroverzicht ${esc(Y)}</h2>
-      <p class="muted">Nog geen volledige maand in ${esc(Y)}. Het overzicht begint zodra de eerste maand compleet is; kies hierboven eventueel ${esc(ym.prevY)}.</p></div>`;
+      <p class="muted">Nog geen volledige maand in ${esc(Y)}. Het overzicht begint zodra de eerste maand compleet is${years.includes(ym.prevY) ? `; kies hierboven eventueel ${esc(ym.prevY)}` : ""}.</p></div>`;
     return;
   }
   const meta = catMeta(), sections = S.data.sections || [];
-  const sums = yearSums(ym), per = `y${Y}`;
+  const sums = yearSums(ym), per = esc(`y${Y}`);
   const full = ym.months.length === 12;
   const periodTxt = full ? `heel ${Y}` : `${monthsText(ym.months)} ${Y} · gegevens over ${ym.months.length} ${ym.months.length === 1 ? "maand" : "maanden"}`;
   const net = sums.inc - sums.exp;
@@ -1288,7 +1294,7 @@ function renderYear() {
   const nw = networthYear(ym), mort = mortgageYear(ym), fx = fixedYear(ym), vacs = vacationsYear(ym);
   const warns = yearWarnings(ym);
   const projects = (S.data.labels || []).filter((l) => sums.labels[l.id]).map((l) => ({ l, net: sums.labels[l.id].cost - sums.labels[l.id].refunds }));
-  const topMerch = Object.values(sums.merch).sort((a, b) => b.s - a.s).slice(0, 10);
+  const topMerch = Object.values(sums.merch).filter((m) => m.s > 0).sort((a, b) => b.s - a.s).slice(0, 10);
   const topTx = sums.oneoff.slice(0, 8);
   const fixedName = (x) => `${esc(x.name)} <span class="muted" style="font-size:12px">${esc(x.period.toLowerCase())}</span>`;
   const vDates = (v) => {
@@ -1355,7 +1361,7 @@ function renderYear() {
             <td class="num">${nw.begin == null || nw.end == null ? "–" : signed(nw.end - nw.begin)}</td></tr></table></div>
         ${nw.begin == null ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Het saldo van een rekening is aan het begin nog niet bekend: de reeks begint bij de eerste transactie.</p>` : ""}`
         : '<p class="muted">Nog geen rekeningsaldo, bezittingen of hypotheek ingevoerd.</p>'}
-        ${mort ? `<p style="font-size:13px;margin:10px 0 0">Afgelost in ${esc(Y)}${mort.partial ? ` (${esc(monthsText(ym.months))})` : ""}: <strong>${mort.repaid < 0 ? "−" : ""}${eur(Math.abs(mort.repaid), 1)}</strong>${mort.repaid < 0 ? ' <span class="muted">(een correctie verhoogde de restschuld)</span>' : ""}
+        ${mort ? `<p style="font-size:13px;margin:10px 0 0">Afgelost in ${esc(Y)}${mort.partial ? ` (${esc(monthsText([`${Y}-01`, ym.months[ym.months.length - 1]]))})` : ""}: <strong>${mort.repaid < 0 ? "−" : ""}${eur(Math.abs(mort.repaid), 1)}</strong>${mort.repaid < 0 ? ' <span class="muted">(een correctie verhoogde de restschuld)</span>' : ""}
           · rente: <strong>${eur(mort.interest, 1)}</strong> <span class="muted">(berekend over het hele jaar)</span></p>` : ""}
         <p style="margin:8px 0 0"><button class="link small" data-goto="networth">Naar Vermogen</button></p>
       </div>
@@ -1367,7 +1373,8 @@ function renderYear() {
           <h2>Vaste lasten</h2>
           ${!fx.total && fx.before == null ? `<p class="muted" style="margin:0 0 10px">Nog geen vaste lasten herkend ${fx.peil.slice(5) === "12-31" ? `aan het eind van ${esc(Y)}` : `op ${fmtDate(fx.peil)}`}.</p>` : `<p style="margin:0 0 10px"><span class="big">${eur(fx.total)}</span> <span class="muted">per maand ${fx.peil.slice(5) === "12-31" ? `aan het eind van ${esc(Y)}` : `op ${fmtDate(fx.peil)}`}</span>
             ${fx.before != null ? `<br><span class="chg ${fx.total > fx.before ? "up" : fx.total < fx.before ? "down" : ""}">${signed(fx.total - fx.before, 0)}</span> <span class="muted">ten opzichte van eind ${esc(ym.prevY)} (${eur(fx.before)})</span>` : ""}</p>`}
-          ${fx.before == null ? `<p class="muted" style="font-size:12.5px">Geen vergelijking: de gegevens beslaan ${esc(ym.prevY)} niet helemaal.</p>` : ""}
+          ${fx.before == null ? `<p class="muted" style="font-size:12.5px">Geen vergelijking: er zijn te weinig gegevens over ${esc(ym.prevY)} om de vaste lasten van toen te herkennen.</p>`
+            : fx.partPrev ? `<p class="muted" style="font-size:12.5px">De gegevens beginnen pas in ${esc(monthName(fx.since))} ${esc(ym.prevY)}; een last die minder vaak dan elk halfjaar komt, kan eind ${esc(ym.prevY)} nog ontbreken.</p>` : ""}
           ${fx.added.length || fx.back.length || fx.stopped.length ? `<table class="compact">
             ${fx.added.length ? `<tr><th colspan="2">Nieuw in ${esc(Y)}</th></tr>${fx.added.map((x) => `<tr><td>${fixedName(x)} <span class="muted" style="font-size:12px">${x.first.slice(0, 4) === Y ? `sinds ${esc(monthName(x.first))}` : `eerste betaling ${esc(monthName(x.first))} ${esc(x.first.slice(0, 4))}`}</span></td><td class="num up-txt">+${eur(x.monthly)} p/m</td></tr>`).join("")}` : ""}
             ${fx.back.length ? `<tr><th colspan="2">Weer actief in ${esc(Y)}</th></tr>${fx.back.map((x) => `<tr><td>${fixedName(x)}</td><td class="num up-txt">+${eur(x.monthly)} p/m</td></tr>`).join("")}` : ""}
@@ -1380,8 +1387,8 @@ function renderYear() {
           ${fx.before == null ? '<p class="muted">Nog geen vorig jaar om mee te vergelijken.</p>'
             : fx.dearer.length ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Het gebruikelijke bedrag per keer eind ${esc(Y)} tegenover eind ${esc(ym.prevY)}.</p>
             <div class="scroll-x"><table class="compact"><tr><th>Vaste last</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th class="num">Per jaar</th></tr>
-              ${fx.dearer.map((r) => `<tr><td>${fixedName(r.x)}</td><td class="num muted">${eur(r.old)}</td><td class="num">${eur(r.x.amount)}</td><td class="num up-txt">+${eur(r.perYear, 1)}</td></tr>`).join("")}
-              <tr class="cathead"><td>Samen</td><td></td><td></td><td class="num up-txt">+${eur(fx.dearer.reduce((a, r) => a + r.perYear, 0), 1)}</td></tr></table></div>`
+              ${fx.dearer.map((r) => `<tr><td>${fixedName(r.x)}</td><td class="num muted">${eur(r.old)}</td><td class="num">${eur(r.x.amount)}</td><td class="num up-txt">+${eur(r.perYear)}</td></tr>`).join("")}
+              <tr class="cathead"><td>Samen</td><td></td><td></td><td class="num up-txt">+${eur(fx.dearer.reduce((a, r) => a + r.perYear, 0))}</td></tr></table></div>`
             : '<p class="muted">Geen vaste lasten duurder geworden.</p>'}
         </div>
       </div>
@@ -1414,7 +1421,7 @@ function renderYear() {
       <div class="row spread"><h2 style="margin:0">Voor de aangifte</h2>
         <span class="muted" style="font-size:13px">totalen uit je eigen gegevens · of iets aftrekbaar is, hangt af van de regels van de Belastingdienst</span></div>
       <div class="kpis kpis4" style="margin:14px 0 0">
-        <div class="kpi"><div class="l">Betaalde hypotheekrente</div><div class="v sm">${mort ? eur(mort.interest, 1) : "–"}</div>
+        <div class="kpi"><div class="l">Berekende hypotheekrente</div><div class="v sm">${mort ? eur(mort.interest, 1) : "–"}</div>
           <div class="h">${mort ? "berekend uit de hypotheekgegevens, heel het jaar" : "geen hypotheek ingevoerd"} · <button class="link small" data-goto="networth">Hypotheek</button></div></div>
         <div class="kpi"><div class="l">Giften</div><div class="v sm">${eur(sums.charity, 1)}</div><div class="h">categorie ${esc(YEAR.charity)} · ${link("c:" + YEAR.charity, "Transacties")}</div></div>
         <div class="kpi"><div class="l">Zorgkosten</div><div class="v sm">${eur(sums.care, 1)}</div><div class="h">${YEAR.care.map((c) => link("c:" + c, c)).join(" ")}</div></div>
@@ -2314,7 +2321,7 @@ document.addEventListener("change", async (e) => {
       await api("/api/home", { action: "set_learn", learn: el.checked });
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
     }
-    else if (el.id === "year-pick") { S.year = el.value; render(); }
+    else if (el.id === "year-pick") { S.year = el.value; render(); const again = $("#year-pick"); if (again && again.focus) again.focus(); }
     else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }
     else if (el.id === "sel-all") { (S.txList || []).forEach((t) => (el.checked ? S.sel.add(t.uid) : S.sel.delete(t.uid))); renderTx(); }
     else if (el.dataset.sel) { el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); renderTx(); }

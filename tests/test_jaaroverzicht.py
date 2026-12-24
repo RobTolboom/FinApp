@@ -173,6 +173,15 @@ class Bedragen(JSTestCase):
         self.assertEqual(r["oneoff"][0], -60000)
         self.assertNotIn(-80000, r["oneoff"])
 
+    def test_terugboeking_niet_in_ranglijsten(self):
+        extra = [tx("2026-02-01", 20000, "Energie", "Retour"), tx("2026-02-02", -60000, "Energie", "Duur")]
+        d = data(base() + extra, end="2026-11-30")
+        html = self.run_js([{"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        r = self.sums(d)
+        self.assertTrue(all(a < 0 for a in r["oneoff"]))
+        self.assertNotIn("Retour", html)
+        self.assertIn("Duur", html)
+
     def test_projecten(self):
         # meerjarig project: alleen 2026 telt; een uitgesloten uitgave telt
         # wel mee, een terugbetaling gaat eraf
@@ -226,6 +235,15 @@ class VermogenEnHypotheek(JSTestCase):
         self.assertIsNone(r["begin"])
         self.assertIsNotNone(r["end"])
 
+    def test_geen_bekende_waarde(self):
+        # alleen een woningwaardering uit 2026: 2025 heeft geen vermogen, geen € 0
+        nw = {"accounts": [], "assets": [{"id": 1, "name": "Woning", "side": "bezit",
+                                          "valuations": [{"date": "2026-06-01", "value": 32000000}]}]}
+        d = data(base(), end="2026-11-30", networth=nw)
+        out = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2025'))"},
+                           {"data": d, "expr": "networthYear(yearMonths('2026')).rows.length"}])
+        self.assertEqual(out, [None, 1])
+
     def test_geen_vermogen(self):
         r = self.run_js([{"data": data(base(), end="2026-11-30"), "expr": "networthYear(yearMonths('2026'))"}])[0]
         self.assertIsNone(r)
@@ -256,7 +274,8 @@ class VasteLasten(JSTestCase):
     def fixed(self, Y, end_list, prev_list, newest=False, first="2024-01"):
         key = "recurring" if newest else "recurring_year_end"
         cur = end_list if newest else None
-        ye = {str(int(Y) - 1): prev_list}
+        # zonder gegevens over het vorige jaar levert de server dat jaar niet
+        ye = {} if prev_list is None else {str(int(Y) - 1): prev_list}
         if not newest:
             ye[Y] = end_list
         extra = {"recurring_year_end": ye}
@@ -301,8 +320,26 @@ class VasteLasten(JSTestCase):
         r = self.fixed("2025", [rec("LOTERIJ", 1500, first="2024-12-05", last="2024-12-20")], [])
         self.assertEqual(r["added"], [])
 
+    def test_vorig_jaar_deels_gedekt(self):
+        # de gegevens beginnen in juli 2025: wel vergelijken (duurder, gestopt),
+        # maar 'nieuw' alleen met een eerste betaling in 2026
+        prev = [rec("ENERGIE", 10000, first="2025-07-05", last="2025-12-05")]
+        now = [rec("ENERGIE", 11000, first="2025-07-05"),
+               rec("VERZEKERING", 30000, "Jaarlijks", 1, first="2025-09-01", last="2026-09-01"),
+               rec("WATER", 2000, first="2026-02-05")]
+        r = self.fixed("2026", now, prev, newest=True, first="2025-07")
+        self.assertEqual(r["before"], 10000)
+        self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000]])
+        self.assertEqual(r["added"], ["WATER"])
+
+    def test_te_weinig_maanden_in_vorig_jaar(self):
+        # alleen oktober t/m december 2025: niet vergelijken
+        r = self.fixed("2026", [rec("ENERGIE", 11000)], [rec("ENERGIE", 10000)], newest=True, first="2025-10")
+        self.assertIsNone(r["before"])
+        self.assertEqual((r["added"], r["dearer"]), ([], []))
+
     def test_geen_vorig_jaar(self):
-        r = self.fixed("2024", [rec("ENERGIE", 10000)], [], first="2024-02")
+        r = self.fixed("2024", [rec("ENERGIE", 10000)], None, first="2024-02")
         self.assertIsNone(r["before"])
         self.assertEqual(r["added"], [])
 
