@@ -134,7 +134,7 @@ een changelog-bestand (de releases op GitHub zijn de changelog).
 2. Issue aanmaken met de tekst onderaan (na akkoord).
 3. PR 1 (`docs/ontwerpcanvas`): deel 1, alleen documentatie en het
    issueformulier.
-4. Canvas aanmaken op het account van Rob, delen met bewerkrechten, en
+4. Canvas aanmaken op het account van de eigenaar, delen met bewerkrechten, en
    Productie vullen met de huidige schermen (versie *0.1.0* in de titels,
    als het canvas na PR 2 komt; anders zonder versie en na PR 2 bijwerken).
 5. PR 2 (`feat/versienummer`): deel 2, met versie `0.1.0`.
@@ -144,7 +144,7 @@ een changelog-bestand (de releases op GitHub zijn de changelog).
 
 ## Besluiten (2026-11-28)
 
-- **Canvas op het account van Rob** (eigenaar van de repository). Rob maakt
+- **Canvas op het account van de eigenaar** (van de repository). De eigenaar maakt
   het canvas aan of laat het aanmaken in een eigen sessie, en deelt het met
   **bewerkrechten** met wie aan de UI werkt. Een Claude-sessie van een
   andere bijdrager vindt het canvas dan op naam onder de met hem of haar
