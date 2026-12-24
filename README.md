@@ -51,6 +51,13 @@ nieuwe versie veranderd is, staat op de pagina
 [Releases](https://github.com/RobTolboom/FinApp/releases); zie ook
 `docs/release.md`.
 
+Een back-up van al je gegevens download je onder *Instellingen → Opslag*
+met *Back-up downloaden*. Je krijgt een kopie van de database, bijvoorbeeld
+`finapp-backup-2026-12-24-1405.db` (datum en tijd van het maken), die je
+kunt bewaren terwijl FinApp gewoon blijft draaien. Het bestand bevat al je
+financiële gegevens, met rekeningnummers en namen van tegenpartijen: deel
+het niet en bewaar het niet onversleuteld in de cloud.
+
 Vraagt een nieuwe versie van FinApp om een aanpassing van je database, dan
 gebeurt dat vanzelf bij de eerstvolgende start. Vlak daarvoor maakt de app
 een kopie naast de database, bijvoorbeeld
