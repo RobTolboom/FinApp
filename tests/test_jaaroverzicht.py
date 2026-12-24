@@ -524,13 +524,13 @@ class Render(JSTestCase):
 LABELS = [{"id": 7, "name": "Verbouwing", "color": "#3366aa"}, {"id": 8, "name": "Zolder", "color": "#aa6633"}]
 
 
-def termijn(uid, date, rente, aflossing, labels=(), **kw):
+def mortgage_term(uid, date, interest, repayment, labels=(), **kw):
     """Een gesplitste hypotheektermijn zoals _split_mortgage (app.py) hem
     levert: het origineel met het rentedeel als bedrag en de berekende
     aflossingsregel ernaast (een kopie, dus ook met orig_amount)."""
-    orig = tx(date, -rente, "Huur & hypotheek", "Hypotheekbank", uid=uid, labels=list(labels),
-              orig_amount=-(rente + aflossing), split_repayment=aflossing, **kw)
-    rep = dict(orig, uid=uid + "#aflossing", amount=-aflossing, category="Aflossing hypotheek",
+    orig = tx(date, -interest, "Huur & hypotheek", "Hypotheekbank", uid=uid, labels=list(labels),
+              orig_amount=-(interest + repayment), split_repayment=repayment, **kw)
+    rep = dict(orig, uid=uid + "#aflossing", amount=-repayment, category="Aflossing hypotheek",
                kind="transfer", synthetic=True, labels=[], excluded=False, split_repayment=None)
     return [orig, rep]
 
@@ -548,7 +548,7 @@ class Projecttotalen(JSTestCase):
         return self.run_js([{"data": data(txs, labels=LABELS), "expr": STATS % label}])[0]
 
     def test_label_amount(self):
-        orig, rep = termijn("h1", "2026-02-01", 50000, 100000, labels=[7])
+        orig, rep = mortgage_term("h1", "2026-02-01", 50000, 100000, labels=[7])
         plain = tx("2026-02-02", -2000, "Boodschappen")
         missing = dict(orig, uid="h2")
         del missing["orig_amount"]
@@ -557,7 +557,7 @@ class Projecttotalen(JSTestCase):
         self.assertEqual(dict(out), {"h1": -150000, "h1#aflossing": -100000, plain["uid"]: -2000, "h2": -50000})
 
     def test_labelstats_gesplitst(self):
-        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7]) + [
+        txs = mortgage_term("h1", "2026-02-01", 50000, 100000, labels=[7]) + [
             tx("2026-03-01", -150000, "Huur & hypotheek", "Hypotheekbank", uid="h2", labels=[7]),   # niet gesplitst
             tx("2026-03-05", -2000, "Boodschappen", labels=[7]),
             tx("2026-03-06", 500, "Terugbetalingen (Tikkie e.d.)", labels=[7])]
@@ -571,26 +571,26 @@ class Projecttotalen(JSTestCase):
         self.assertEqual(len(r["uids"]), 4)
 
     def test_twee_labels(self):
-        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7, 8])
+        txs = mortgage_term("h1", "2026-02-01", 50000, 100000, labels=[7, 8])
         self.assertEqual(self.stats(txs, 7)["cost"], 150000)
         self.assertEqual(self.stats(txs, 8)["cost"], 150000)
 
     def test_twee_afschrijvingen_in_een_maand(self):
-        txs = termijn("h1", "2026-02-01", 30000, 60000, labels=[7]) + termijn("h2", "2026-02-01", 20000, 40000)
+        txs = mortgage_term("h1", "2026-02-01", 30000, 60000, labels=[7]) + mortgage_term("h2", "2026-02-01", 20000, 40000)
         r = self.stats(txs)
         self.assertEqual(r["cost"], 90000)
         self.assertEqual(r["uids"], ["h1"])
 
     def test_termijn_zonder_rentedeel(self):
-        r = self.stats(termijn("h1", "2026-02-01", 0, 120000, labels=[7]))
+        r = self.stats(mortgage_term("h1", "2026-02-01", 0, 120000, labels=[7]))
         self.assertEqual(r["cost"], 120000)
         self.assertEqual(r["byCat"], {"Huur & hypotheek": 120000})
 
     def test_jaaroverzicht(self):
         # maart: gewone termijn; april: uitgesloten termijn. Het project telt
         # beide helemaal, de gewone jaarcijfers alleen de rente van maart.
-        extra = (termijn("h1", "2026-03-01", 50000, 100000, labels=[7])
-                 + termijn("h2", "2026-04-01", 50000, 100000, labels=[7], excluded=True))
+        extra = (mortgage_term("h1", "2026-03-01", 50000, 100000, labels=[7])
+                 + mortgage_term("h2", "2026-04-01", 50000, 100000, labels=[7], excluded=True))
         r = self.run_js([{"data": data(base() + extra, end="2026-11-30", labels=LABELS), "expr": SUMS % "2026"}])[0]
         self.assertEqual(r["labels"], {"7": {"cost": 300000, "refunds": 0}})
         self.assertEqual(r["exp"], 11 * 10000 + 50000)
@@ -601,11 +601,13 @@ class Projecttotalen(JSTestCase):
         self.assertNotIn("Aflossing hypotheek", r["cat"])
 
     def test_render_projecten(self):
-        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7])
+        # met de splitsing uit levert de server de termijn ongesplitst aan
+        split = mortgage_term("h1", "2026-02-01", 50000, 100000, labels=[7])
+        whole = [tx("2026-02-01", -150000, "Huur & hypotheek", "Hypotheekbank", uid="h1", labels=[7])]
         expr = ("(() => { renderProjects(); const h = __el('#tab-projects');"
                 " return [h.includes(eur(150000, 1)), h.includes(eur(50000, 1)), h.includes('alleen het rentedeel')]; })()")
-        on = data(txs, labels=LABELS, settings={"own_ibans": [], "mortgage_split": True})
-        off = data(txs, labels=LABELS, settings={"own_ibans": [], "mortgage_split": False})
+        on = data(split, labels=LABELS, settings={"own_ibans": [], "mortgage_split": True})
+        off = data(whole, labels=LABELS, settings={"own_ibans": [], "mortgage_split": False})
         out = self.run_js([{"data": on, "expr": expr}, {"data": off, "expr": expr}])
         self.assertEqual(out, [[True, False, True], [True, False, False]])
 
