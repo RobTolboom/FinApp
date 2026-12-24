@@ -117,6 +117,20 @@ class TxLabelTest(unittest.TestCase):
         self.assertIn("bestaat niet meer", str(ctx.exception))
         self.assertEqual(self.labelled(), [])
 
+    def test_delete_import_removes_its_labels(self):
+        # #79: twee imports; alleen de labels van de verwijderde verdwijnen,
+        # en een nieuwe import met dezelfde uid's krijgt ze niet terug
+        with self.store.conn() as c:
+            a = c.execute("INSERT INTO imports (filename, source) VALUES ('a.xml', 'bank')").lastrowid
+            b = c.execute("INSERT INTO imports (filename, source) VALUES ('b.xml', 'bank')").lastrowid
+            c.execute("UPDATE transactions SET import_id=? WHERE uid='bank:a'", (a,))
+            c.execute("UPDATE transactions SET import_id=? WHERE uid='bank:b'", (b,))
+        self.call("add", ["bank:a", "bank:b"])
+        self.assertEqual(self.store.delete_import(a), {"deleted": 1})
+        self.assertEqual(self.labelled(), ["bank:b"])
+        self.add_transactions(["bank:a"])
+        self.assertEqual(self.labelled(), ["bank:b"])
+
     def test_unknown_action_refused(self):
         for action in ("Remove", "delete", None, ""):
             with self.assertRaises(ValueError, msg=repr(action)) as ctx:
