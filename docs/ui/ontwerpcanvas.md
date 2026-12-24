@@ -30,7 +30,7 @@ Overgenomen uit een ander project; zie het
     de volgorde van de tabbladen (Overzicht, Trends, Projecten, Vermogen,
     Vaste lasten, Transacties, Importeren, Instellingen) en daarna de
     subtabbladen van Instellingen (Rekeningen, Vakanties, Woongebied,
-    Categorieën, Opslag). Dit is dezelfde code als in het image `:dev`
+    Categorieën, Regels, Opslag). Dit is dezelfde code als in het image `:dev`
     ("ontwikkelversie" in de app), niet per se wat er in een release of op
     een NAS draait: een voorstel moet uitgaan van de nieuwste code. (Tot
     december 2026 heette deze pagina *Productie*; de interne id van de

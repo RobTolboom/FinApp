@@ -224,12 +224,14 @@ internet.
   aangepast of verwijderd: databases die haar al hebben gehad, zien de
   wijziging niet. Een correctie is een nieuwe omzetting.
 - `rules.py` moet algemeen bruikbaar blijven: landelijke ketens, banken,
-  overheid. Regels voor een werkgever, familie of eigen adres horen in de
-  app als eigen regel (tabel `own_rules`) of tegenpartij-regel (tabel
+  overheid, en regionale publieke diensten (waterschappen, regionale
+  belastinginning, waterbedrijven, stadsvervoer). Regels voor een
+  werkgever, familie of eigen adres horen in de app als eigen regel (tabel `own_rules`) of tegenpartij-regel (tabel
   `merchant_rules`) en staan dan alleen in de eigen database. Een
   hernoemde categorie moet in de omzetting ook in die tabellen en in
   `tx_overrides` worden bijgewerkt. Persoonlijke patronen zijn op 2026-11-12 bewust
-  verwijderd.
+  verwijderd, lokale en persoonlijke patronen nog eens op 2026-12-24;
+  wie ze gebruikte, voegt ze waar nodig toe als eigen regel.
 - Omgevingsvariabelen: `FINAPP_DB`, `FINAPP_HOST`, `FINAPP_PORT`,
   `FINAPP_PASSWORD`, `FINAPP_NO_PASSWORD`, `FINAPP_USER`,
   `FINAPP_ALLOWED_HOSTS`. Standaard luistert de app alleen op
