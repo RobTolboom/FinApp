@@ -1312,6 +1312,8 @@ def accepts_gzip(header):
                     q = float(v.strip())
                 except ValueError:
                     q = 0.0
+                if not 0.0 <= q <= 1.0:          # ook nan en inf: ongeldig, dus niet
+                    q = 0.0
         if name == "gzip":
             q_gzip = q
         elif name == "*":
@@ -1360,6 +1362,8 @@ class DataCache:
             try:
                 st = os.stat(p)
             except FileNotFoundError:
+                if not p.endswith("-wal"):
+                    return None          # zonder database geen geldige sleutel
                 out.append(None)
                 continue
             except OSError:
@@ -1478,7 +1482,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
     Dat blokkeert DNS-rebinding en verzoeken van buitenaf.
     auth=(gebruiker, wachtwoord): optionele extra inlog (HTTP Basic).
     cache: het bewaarde antwoord van /api/data (DataCache); standaard een
-    nieuwe. De handler-klasse heeft hem als H.cache, voor het vooruit rekenen."""
+    nieuwe. De handler-klasse heeft hem als H.data_cache, voor het vooruit rekenen."""
     if cache is None:
         # hoe de app bereikbaar is, voor de tekst onder Instellingen → Opslag
         cache = DataCache(store, {"network": {"lan": lan, "login": auth is not None}})
@@ -1507,7 +1511,9 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode("utf-8")
             encoding = None
-            if compressible and accepts_gzip(self.headers.get("Accept-Encoding")):
+            # alle Accept-Encoding-kopregels samen, zodat een tweede regel met
+            # 'gzip;q=0' niet wegvalt
+            if compressible and accepts_gzip(",".join(self.headers.get_all("Accept-Encoding") or [])):
                 if gz is None and len(body) >= GZIP_MIN:
                     gz = _gzip(body)
                 if gz is not None:

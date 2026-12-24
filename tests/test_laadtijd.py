@@ -231,6 +231,17 @@ class CacheTest(Base):
         raw, _ = self.cache.get()
         self.assertEqual(label_names(raw), ["Via wal"])
 
+    def test_zonder_database_geen_sleutel(self):
+        real = os.stat
+
+        def missing(p, *a, **k):
+            if str(p) == self.db:
+                raise FileNotFoundError(p)
+            return real(p, *a, **k)
+
+        with mock.patch.object(app.os, "stat", side_effect=missing):
+            self.assertIsNone(self.cache._key("2026-03-15"))
+
     def test_wal_verschijnt_en_verdwijnt(self):
         before = self.cache._key("2026-03-15")
         open(self.db + "-wal", "wb").close()
@@ -314,6 +325,67 @@ class SnapshotTest(Base):
             self.store.data()
         self.assertEqual(seen, {"catalog": True, "settings": (True, True), "rekenen": False})
 
+    def test_schrijver_wacht_tot_de_invoer_verzameld_is(self):
+        """Pauzeer data() midden in het verzamelen (bij het lezen van de
+        labels): een schrijver komt er dan niet tussen, en het antwoord bevat
+        de wijziging dus helemaal niet; de schrijver gaat daarna verder. Alle
+        invoer komt uit één verbinding."""
+        paused, go = threading.Event(), threading.Event()
+        conns = []
+        real_conn = self.store.conn
+
+        class Conn:
+            def __init__(s, c):
+                s.c = c
+
+            def __enter__(s):
+                s.c.__enter__()
+                return s
+
+            def __exit__(s, *a):
+                return s.c.__exit__(*a)
+
+            def execute(s, sql, *a):
+                if sql.startswith("SELECT * FROM labels") and not paused.is_set():
+                    paused.set()
+                    if not go.wait(WAIT):
+                        raise RuntimeError("go niet gezet")
+                return s.c.execute(sql, *a)
+
+        def conn():
+            c = Conn(real_conn())
+            conns.append(threading.current_thread().name)
+            return c
+
+        with mock.patch.object(self.store, "conn", side_effect=conn):
+            reader, out = run_thread(self.store.data)
+            self.assertTrue(paused.wait(WAIT))
+            reader_name = reader.name
+            done = threading.Event()
+            writer = threading.Thread(target=lambda: (self.store.label({"action": "add", "name": "Verbouwing"}),
+                                                      done.set()), daemon=True)
+            writer.start()
+            # de schrijver wacht op Store.lock zolang de invoer verzameld wordt
+            self.assertFalse(done.wait(0.3))
+            go.set()
+            self.join(reader)
+            self.join(writer)
+        self.assertTrue(done.is_set())
+        self.assertEqual(out[0]["labels"], [])
+        self.assertEqual([x["name"] for x in self.store.data()["labels"]], ["Verbouwing"])
+        self.assertEqual(conns.count(reader_name), 1)     # één verbinding voor alle invoer
+
+    def test_peildatum_in_hypotheek(self):
+        c = sqlite3.connect(self.db)
+        c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
+                  "VALUES ('Deel 1', 20000000, 3.0, 360, '2025-01-01', 'annuitair')")
+        c.commit()
+        c.close()
+        m = self.store.data(today="2026-03-15")["mortgage"]
+        self.assertEqual(max(m["monthly_balance"]), "2026-03")
+        m = self.store.data(today="2026-07-01")["mortgage"]
+        self.assertEqual(max(m["monthly_balance"]), "2026-07")
+
     def test_peildatum_in_vermogen(self):
         c = sqlite3.connect(self.db)
         c.execute("INSERT INTO balances (account, date, kind, amount) VALUES (?, '2026-02-28', 'CLBD', 100000)",
@@ -333,7 +405,8 @@ class AcceptsGzipTest(unittest.TestCase):
         yes = ["gzip", "GZIP", "gzip, deflate, br", "br;q=1.0, gzip;q=0.5", "*", "deflate, *;q=0.1",
                " gzip ; q=1 ", "gzip;q=0.001"]
         no = [None, "", "identity", "gzip;q=0", "gzip; q=0.0", "x-gzipper", "gzipx", "br", "*;q=0",
-              "gzip;q=0, *", "gzip;q=nee", "deflate, gzip;q=0"]
+              "gzip;q=0, *", "gzip;q=nee", "deflate, gzip;q=0", "gzip;q=2", "gzip;q=inf", "gzip;q=nan",
+              "gzip;q=-1"]
         for h in yes:
             self.assertTrue(app.accepts_gzip(h), h)
         for h in no:
@@ -424,12 +497,23 @@ class HttpCacheTest(HttpBase):
         self.assertEqual(label_names(raw), [])
 
     def test_twee_posts_tegelijk(self):
+        """Beide POST's zijn binnen voordat een van beide het slot krijgt: de
+        eerste wacht in label() tot de tweede ook is aangekomen."""
         names = ["Verbouwing", "Vakantie"]
-        threads = [run_thread(lambda n=n: self.request("POST", "/api/labels", body={"action": "add", "name": n}))
-                   for n in names]
-        for t, out in threads:
-            self.join(t)
-            self.assertEqual(out[0][0], 200)
+        barrier = threading.Barrier(2, timeout=WAIT)
+        real = self.store.label
+
+        def label(body):
+            barrier.wait()
+            return real(body)
+
+        with mock.patch.object(self.store, "label", side_effect=label):
+            threads = [run_thread(lambda n=n: self.request("POST", "/api/labels",
+                                                           body={"action": "add", "name": n}))
+                       for n in names]
+            for t, out in threads:
+                self.join(t)
+                self.assertEqual(out[0][0], 200)
         _, _, raw = self.request("GET", "/api/data")
         self.assertEqual(label_names(raw), sorted(names))
 
@@ -456,6 +540,12 @@ class HttpAuthTest(HttpBase):
             self.assertNotIn(b"transactions", body)
         st, _, raw = self.request("GET", "/api/data", headers=self.basic(*self.auth))
         self.assertEqual(json.loads(raw)["network"], {"lan": False, "login": True})
+        # een POST met een verkeerde inlog wordt geweigerd en laat het antwoord staan
+        st, _, _ = self.request("POST", "/api/labels", headers=self.basic("finapp", "fout"),
+                                body={"action": "add", "name": "Verbouwing"})
+        self.assertEqual(st, 401)
+        self.request("GET", "/api/data", headers=self.basic(*self.auth))
+        self.assertEqual(self.cache.computed, 1)
 
 
 class HttpGzipTest(HttpBase):
@@ -485,6 +575,20 @@ class HttpGzipTest(HttpBase):
         self.assertEqual(gzip.decompress(body), plain)
         self.assertEqual(self.cache.computed, 1)
 
+    def test_twee_kopregels(self):
+        """Een tweede Accept-Encoding-regel met gzip;q=0 telt mee."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
+        self.addCleanup(c.close)
+        c.putrequest("GET", "/api/data", skip_host=True, skip_accept_encoding=True)
+        c.putheader("Host", "127.0.0.1:%d" % self.port)
+        c.putheader("Accept-Encoding", "*")
+        c.putheader("Accept-Encoding", "gzip;q=0")
+        c.endheaders()
+        r = c.getresponse()
+        body = r.read()
+        self.assertIsNone(r.getheader("Content-Encoding"))
+        self.assertIn(b'"transactions"', body)
+
     def test_range_geeft_het_hele_antwoord(self):
         _, _, plain = self.request("GET", "/api/data")
         st, h, body = self.request("GET", "/api/data", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-9"})
@@ -506,11 +610,23 @@ class HttpGzipTest(HttpBase):
             self.assertNotIn("content-encoding", h)
 
     def test_index_na_page(self):
-        st, h, body = self.request("GET", "/", headers={"Accept-Encoding": "gzip"})
-        self.assertEqual(h["content-encoding"], "gzip")
+        """index.html wordt pas na page() gecomprimeerd, met en zonder
+        ontwikkelversie."""
         with open(os.path.join(app.STATIC, "index.html"), "rb") as f:
-            expected = app.page(f.read(), app.build_info()["dev"])
-        self.assertEqual(gzip.decompress(body), expected)
+            html = f.read()
+        for dev in (False, True):
+            port = _free_port()
+            with mock.patch.object(app, "build_info", return_value={"dev": dev, "commit": None}):
+                handler = app.make_handler(self.store, port)
+            srv = app.Server(("127.0.0.1", port), handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            self.port = port
+            st, h, body = self.request("GET", "/", headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(h["content-encoding"], "gzip")
+            self.assertEqual(gzip.decompress(body), app.page(html, dev))
+        self.assertNotEqual(app.page(html, False), app.page(html, True))
 
     def test_klein_bestand_niet(self):
         # onder GZIP_MIN blijft een bestand ongecomprimeerd
@@ -544,31 +660,39 @@ class StartTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         calls, started = [], []
 
+        servers = []
+
         class FakeServer:
             def __init__(self, addr, handler):
                 calls.append(addr[1])
                 if len(calls) == 1:
                     raise OSError("bezet")
                 self.RequestHandlerClass = handler
+                servers.append(self)
 
             def serve_forever(self):
                 raise KeyboardInterrupt
 
         class FakeThread:
             def __init__(self, target=None, daemon=None, **k):
-                self.target = target
+                self.target, self.daemon = target, daemon
 
             def start(self):
-                started.append(self.target)
+                started.append(self)
 
         argv = ["app.py", "--db", os.path.join(tmp.name, "finapp.db"), "--port", "18765", "--no-browser"]
         with mock.patch.object(sys, "argv", argv), mock.patch.object(app, "Server", FakeServer), \
                 mock.patch.object(app.threading, "Thread", FakeThread), \
-                mock.patch.dict(os.environ, {"FINAPP_PORT": ""}), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.dict(os.environ, {"FINAPP_PORT": "", "FINAPP_HOST": "", "FINAPP_PASSWORD": "",
+                                             "FINAPP_DB": ""}), \
+                contextlib.redirect_stdout(io.StringIO()):
             app.main()
         self.assertEqual(calls, [18765, 18766])
         self.assertEqual(len(started), 1)
-        self.assertEqual(started[0].__self__.__class__, app.DataCache)
+        # de cache van de server die echt draait, in een daemonthread
+        self.assertIs(started[0].target.__self__, servers[0].RequestHandlerClass.data_cache)
+        self.assertEqual(started[0].target.__name__, "warm")
+        self.assertTrue(started[0].daemon)
 
 
 if __name__ == "__main__":

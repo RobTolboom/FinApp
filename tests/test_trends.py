@@ -362,13 +362,16 @@ class ReloadVolgorde(JSTestCase):
         ks, d = dataset(12)
         out = self.run_js([{"data": d, "expr":
             "const nieuw = S.data, oud = { transactions: [] };"
+            "const n = { render: 0, period: 0 }, r0 = render, p0 = buildPeriodSelect;"
+            "render = () => { n.render++; r0(); }; buildPeriodSelect = () => { n.period++; p0(); };"
             "S.reloadSeq = 2; S.ruleTest = { oud: true }; const t0 = S.ruleTestSeq || 0;"
             "const r1 = applyData(1, oud);"
-            "const a = [r1, S.data === nieuw, !!S.ruleTest, (S.ruleTestSeq || 0) === t0];"
+            "const a = [r1, S.data === nieuw, !!S.ruleTest, (S.ruleTestSeq || 0) === t0, n.render, n.period];"
             "S.data = null;"
             "const r2 = applyData(2, nieuw);"
-            "a.concat([r2, S.data === nieuw, S.ruleTest, S.ruleTestSeq === t0 + 1])"}])[0]
-        self.assertEqual(out, [False, True, True, True, True, True, None, True])
+            "a.concat([r2, S.data === nieuw, S.ruleTest, S.ruleTestSeq === t0 + 1, n.render, n.period])"}])[0]
+        # het oude antwoord tekent niets; het nieuwe precies één keer
+        self.assertEqual(out, [False, True, True, True, 0, 0, True, True, None, True, 1, 1])
 
     def test_volgnummer_voor_het_wachten(self):
         # fetch antwoordt in de driver nooit; het volgnummer staat er toch al
