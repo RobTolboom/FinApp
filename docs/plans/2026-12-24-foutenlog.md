@@ -70,6 +70,39 @@ voor alle POST-routes.
 Branch `fix/invoerfout`, met `git switch -c` vanaf `main` (lost #65 maar
 gedeeltelijk op); in de pull request `Zie #65`. Geen schemawijziging.
 
+### Splitsing in 1A en 1B (besloten op 2026-12-24)
+
+De eigenaar vond PR #122 te groot. Na een volledige review door Codex is
+deel 1 in twee PR's gesplitst:
+
+- **1A, PR #122** (`fix/invoerfout`): `InvoerFout`, `_field`, de algemene
+  conversies, `_read_body`, `_post`, `_safe_trace` en `_report_unexpected`,
+  de lengtecontrole en de parserwijzigingen. Voor de hypotheek alleen wat
+  nodig is om een gewone conversiefout geen 500 te laten worden: geen getal,
+  niet eindig, of een looptijd die bij `* 12` overloopt (`isfinite`, zonder
+  grens van 10.000 jaar). De bestaande controle van main ("Controleer
+  bedrag, rente en looptijd") blijft. Na de review komen er bij:
+  - een losse surrogaat (zoals `\ud800`) in tekst of een sleutel van een
+    JSON-verzoek is een 400; opgeslagen liet die `/api/data` blijvend
+    mislukken;
+  - `_number` zet alleen om; alleen de rente mag één `%` aan het eind
+    hebben (`1%5`, `3%%` en een looptijd met `%` zijn een 400);
+  - `split` via `_field(..., bool)`;
+  - `/api/delete_import` met een eigen `if`; een route zonder afhandeling
+    geeft 404;
+  - rond `Content-Length` alleen spatie en tab.
+- **1B** (`fix/hypotheekgrenzen`, na de merge van 1A): de grenzen
+  hieronder onder *Grenzen voor de hypotheek* (looptijd 12–600 maanden,
+  rente 0–20 % gecontroleerd vóór het afronden op 4 decimalen, hoofdsom
+  groter dan 0, correctie 0 of meer, datums 1900–2200 via `_mortgage_date`),
+  de uitzondering voor ongewijzigde historische velden, *Dit leningdeel
+  bestaat niet meer* via één helper, en de drempel voor een heel kleine
+  rente in `mortgage.py`.
+
+Drie oudere fouten die Codex vond (een vakantiedatum met tijdzone geeft een
+500, Vermogen accepteert bij toevoegen een ongeldige datum, een Amex-regel
+zonder bedrag wordt € 0) staan in #124 en vallen buiten 1A en 1B.
+
 ### Ontwerp
 
 **`InvoerFout(ValueError)`** voor invoer die de gebruiker of de browser moet
@@ -98,7 +131,7 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
   vervalt zodra PR #120 (#104, het hypotheekpatroon letterlijk) gemerged is;
   dan is er geen `re.compile` meer. (#120 is gemerged en in deze branch
   opgenomen; de lengtegrens van #104 geeft nu een `InvoerFout`.)
-- **Grenzen voor de hypotheek**, vóór het opslaan, elk een `InvoerFout`.
+- **Grenzen voor de hypotheek** (deel 1B), vóór het opslaan, elk een `InvoerFout`.
   Zonder grens laat `_number()` extreem grote eindige waarden door: dan kan
   `years * 12` overlopen, en een enorme looptijd laat `mortgage.schedule()`
   bij het laden van `/api/data` in de praktijk vastlopen.
@@ -436,7 +469,7 @@ opnieuw openen door #17).
 ## Omvang
 
 Wel: `app/app.py`, `app/parsers.py` (alleen nalopen en waar nodig
-`ImportFout`), `app/mortgage.py` (alleen deel 1, zie hieronder),
+`ImportFout`), `app/mortgage.py` (alleen deel 1B, zie hieronder),
 `app/static/app.js`, `app/static/index.html`,
 `app/static/style.css`, `tests/jsdriver.py`, de tests hierboven.
 
@@ -582,4 +615,6 @@ Deel 2:
    bleef er 2.430,82 restschuld over). `schedule()` rekent een maandrente
    onder `1e-9` daarom als nulrente, via de bestaande tak voor rente 0;
    daarboven, ook bij de kleinste invoerbare rente van 0,0001 %, blijft de
-   gewone formule ongewijzigd. Er is maar één plek met die deling.
+   gewone formule ongewijzigd. Er is maar één plek met die deling. (Deel 1B.)
+6. **Splitsing van deel 1** in 1A (#122) en 1B (`fix/hypotheekgrenzen`);
+   zie *Splitsing in 1A en 1B*. Oudere fouten buiten deze PR's: #124.
