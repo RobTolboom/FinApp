@@ -83,7 +83,10 @@ function buildPeriodSelect() {
 /* Tot en met welke datum zijn de gegevens compleet? De vroegste laatste
    datum van de bronnen die je nog gebruikt (bank, Amex). Een bron telt niet
    mee als al haar rekeningen zijn afgesloten, of als ze meer dan STALE_DAYS
-   achterloopt (dan staat er al een melding). Geeft ook de datum per bron. */
+   achterloopt (dan staat er al een melding). Per bron geldt de nieuwste datum
+   van haar open rekeningen: een afgesloten rekening telt niet mee, en een
+   spaarrekening met weinig boekingen maakt geen maand onvolledig. Zonder
+   gegevens per rekening geldt de datum van de bron. Geeft ook de datum per bron. */
 function coverageEnd() {
   const d = S.data, end = d.end_date;
   const per = [];
@@ -91,9 +94,11 @@ function coverageEnd() {
     const s = d.sources[src];
     if (!s) continue;
     const accts = (d.accounts || []).filter((a) => a.source === src);
-    if (accts.length && accts.every((a) => a.closed)) continue;
-    if (dayDiff(s.to, end) > STALE_DAYS) continue;
-    per.push({ name, to: s.to });
+    const open = accts.filter((a) => !a.closed);
+    if (accts.length && !open.length) continue;
+    const to = open.length ? open.map((a) => a.to).sort().pop() : s.to;
+    if (dayDiff(to, end) > STALE_DAYS) continue;
+    per.push({ name, to });
   }
   const through = per.length ? per.map((p) => p.to).sort()[0] : end;
   return { through, per };
@@ -115,13 +120,15 @@ function partialTip(k, cov) {
     if (pk > k || lastFullMonth(p.to) >= k) continue;
     parts.push(pk < k ? `${p.name} nog zonder gegevens` : `${p.name} t/m ${fmtDate(p.to)}`);
   }
-  return `onvolledig${parts.length ? ` (${parts.join(", ")})` : ""}, telt niet mee in de gemiddelden`;
+  if (!parts.length) parts.push(`t/m ${fmtDate(cov.through)}`);
+  return `onvolledig (${parts.join(", ")}), telt niet mee in de gemiddelden`;
 }
 
 /* Bepaalt welke maanden meetellen. Onvolledige maanden aan het eind (de
    lopende maand, of een maand waarin een bron nog achterloopt) tellen niet
    mee in gemiddelden, anders drukken ze het maandgemiddelde; ze staan wel in
-   'partial', voor de maandgrafiek (#105). */
+   'partial', voor de maandgrafiek (#105). Is er in de periode nog geen
+   volledige maand, dan is 'months' leeg en 'to' de maand vóór 'from'. */
 function periodRange() {
   const d = S.data;
   if (!d.end_date) return null;
@@ -140,14 +147,17 @@ function periodRange() {
     to = lastFull; from = addMonths(to, -(+S.period) + 1);
     if (from < firstKey) from = firstKey;
   }
-  if (to < from) { to = endKey; from = endKey; }
   // Bovengrens voor de transactielijst: de lopende maand hoort daar wel bij,
   // maar een gekozen jaar houdt op in december van dat jaar.
   const yearEnd = S.period.startsWith("y") ? `${S.period.slice(1)}-12` : endKey;
   const txTo = yearEnd < endKey ? yearEnd : endKey;
+  // nog geen volledige maand in de periode: alles daarin is onvolledig
+  if (to < from) to = addMonths(from, -1);
   // onvolledige maanden na de laatste volledige, tot het einde van de
-  // gegevens (of van het gekozen jaar): wel in de grafiek, niet in de cijfers
-  const partial = to === lastFull && lastFull < txTo ? monthsBetween(addMonths(lastFull, 1), txTo) : [];
+  // gegevens (of van het gekozen jaar): wel in de grafiek, niet in de cijfers.
+  // De transactielijst loopt van 'from' tot 'txTo', net als de grafiek.
+  const partStart = to === lastFull ? addMonths(lastFull, 1) : from;
+  const partial = to === lastFull || to < from ? monthsBetween(partStart > from ? partStart : from, txTo) : [];
   return { from, to, months: monthsBetween(from, to), endKey, txTo, partial, cov };
 }
 
@@ -315,17 +325,25 @@ function renderOverview() {
   }
   const active = S.data.recurring.filter((x) => x.active);
   const fixedNow = active.reduce((a, x) => a + x.monthly, 0);
-  const avgExp = exp / nMonths, avgInc = inc / nMonths, avgNet = avgInc - avgExp;
+  // zonder volledige maand geen gemiddelden (#105)
+  const avgExp = nMonths ? exp / nMonths : 0, avgInc = nMonths ? inc / nMonths : 0, avgNet = avgInc - avgExp;
+  const kpi = (v) => (nMonths ? eur(v, 1) : "–");
 
   const warns = coverageWarnings(r);
-  const periodTxt = `${monthLabel(r.from)} t/m ${monthLabel(r.to)} (${nMonths} ${nMonths === 1 ? "maand" : "maanden"})` +
-    (r.partial.length ? `. ${r.partial.length === 1 ? "De lopende maand staat" : "De onvolledige maanden staan"} licht in de grafiek` +
+  // 'de lopende maand' alleen als het de maand van de nieuwste gegevens is
+  const partName = r.partial.length === 1
+    ? (r.partial[0] === r.endKey ? "De lopende maand staat" : `De maand ${monthLabel(r.partial[0])} is onvolledig en staat`)
+    : `De onvolledige maanden (${r.partial.map(monthLabel).join(", ")}) staan`;
+  const periodTxt = (nMonths ? `${monthLabel(r.from)} t/m ${monthLabel(r.to)} (${nMonths} ${nMonths === 1 ? "maand" : "maanden"})`
+    : "Nog geen volledige maand in deze periode") +
+    (r.partial.length ? `. ${partName} licht in de grafiek` +
       ` (gegevens ${r.cov.per.length > 1 ? r.cov.per.map((p) => `${p.name} t/m ${fmtDate(p.to)}`).join(", ") : `t/m ${fmtDate(r.cov.through)}`})` +
       ` en ${r.partial.length === 1 ? "telt" : "tellen"} niet mee in de gemiddelden` : "");
   const expSecs = sections.filter((g) => g.kind === "expense");
-  const chartMonths = r.months.concat(r.partial);
+  const chartMonths = r.months.concat(r.partial), chartSet = new Set(chartMonths);
   const shownSecs = expSecs.filter((g, j) => chartMonths.some((k) => stackValues(monthly[k], expSecs)[j] > 0));
-  const hasData = txs.some((t) => t.kind === "expense" || t.kind === "income");
+  // de grafiek staat er ook als alleen de onvolledige maanden gegevens hebben
+  const hasData = S.data.transactions.some((t) => !t.excluded && (t.kind === "expense" || t.kind === "income") && chartSet.has(monthKey(t.date)));
   const hasIncome = chartMonths.some((k) => monthly[k].income !== 0);
   const incList = sectionList(sections.filter((g) => g.kind === "income"), incCat, nMonths, meta, true);
 
@@ -337,13 +355,13 @@ function renderOverview() {
     <div class="kpis">
       <div class="kpi"><div class="l">Vaste lasten per maand</div><div class="v">${eur(fixedNow, 1)}</div>
         <div class="h">${active.length} actieve posten, ${eur(active.reduce((a, x) => a + x.yearly, 0), 1)} per jaar</div></div>
-      <div class="kpi"><div class="l">Gem. uitgaven per maand</div><div class="v">${eur(avgExp, 1)}</div>
-        <div class="h">${eur(avgExp * 12, 1)} per jaar, excl. overboekingen</div></div>
-      <div class="kpi"><div class="l">Gem. inkomsten per maand</div><div class="v">${eur(avgInc, 1)}</div>
-        <div class="h">${eur(avgInc * 12, 1)} per jaar</div></div>
+      <div class="kpi"><div class="l">Gem. uitgaven per maand</div><div class="v">${kpi(avgExp)}</div>
+        <div class="h">${nMonths ? `${eur(avgExp * 12, 1)} per jaar, excl. overboekingen` : "Nog geen volledige maand"}</div></div>
+      <div class="kpi"><div class="l">Gem. inkomsten per maand</div><div class="v">${kpi(avgInc)}</div>
+        <div class="h">${nMonths ? `${eur(avgInc * 12, 1)} per jaar` : "Nog geen volledige maand"}</div></div>
       <div class="kpi"><div class="l">${isDeficit(avgNet) ? "Gem. tekort per maand" : "Gem. overschot per maand"}</div>
-        <div class="v ${isDeficit(avgNet) ? "deficit" : "surplus"}">${eur(balanceShown(avgNet), 1)}</div>
-        <div class="h">${eur(balanceShown(avgNet) * 12, 1)} per jaar</div></div>
+        <div class="v ${nMonths ? (isDeficit(avgNet) ? "deficit" : "surplus") : ""}">${kpi(balanceShown(avgNet))}</div>
+        <div class="h">${nMonths ? `${eur(balanceShown(avgNet) * 12, 1)} per jaar` : "Nog geen volledige maand"}</div></div>
     </div>
     <div class="grid2">
       <div class="panel">
@@ -358,8 +376,9 @@ function renderOverview() {
       </div>
       <div class="panel">
         <h2>Per hoofdgroep <span class="muted" style="font-weight:400;font-size:12.5px">gemiddeld</span></h2>
-        ${sectionList(expSecs, byCat, nMonths, meta, false) || '<p class="muted">Geen uitgaven in deze periode.</p>'}
-        ${incList ? `<h3>Inkomsten</h3>${incList}` : ""}
+        ${!nMonths ? '<p class="muted">Nog geen volledige maand in deze periode; de gemiddelden komen er zodra de eerste maand compleet is.</p>'
+          : sectionList(expSecs, byCat, nMonths, meta, false) || '<p class="muted">Geen uitgaven in deze periode.</p>'}
+        ${nMonths && incList ? `<h3>Inkomsten</h3>${incList}` : ""}
         <p class="muted" style="font-size:12px;margin:12px 0 0">De balk van een hoofdgroep loopt tot de grootste groep; de tinten zijn de categorieën.
           Uitgeklapt tonen de dunne balkjes het aandeel van een categorie binnen haar groep. Inkomsten hebben een eigen schaal en tellen niet mee in de uitgaven.
           Klik op een hoofdgroep om uit of in te klappen, op een categorie voor de transacties.</p>
@@ -479,7 +498,8 @@ function stackValues(month, order) {
    volgorde van de groepen), met de inkomsten als lijn erover. De y-as loopt
    tot het hoogste van uitgaven en inkomsten. */
 function sectionChart(months, monthly, order, withIncome = true, partial = new Set(), cov = null) {
-  // 'partial': onvolledige maanden (licht, gestippelde omtrek en lijn, #105)
+  // 'partial': onvolledige maanden (licht, gestippelde omtrek en lijn, #105).
+  // Ze staan altijd achteraan in 'months'; de gestippelde lijn rekent daarop.
   const W = 640, H = 240, pl = 52, pb = 26, pt = 10, pr = 8;
   const stacks = months.map((k) => stackValues(monthly[k], order));
   const max = Math.max(1, ...stacks.map((v) => v.reduce((a, b) => a + b, 0)), ...months.map((k) => (withIncome ? monthly[k].income : 0)));
@@ -487,7 +507,7 @@ function sectionChart(months, monthly, order, withIncome = true, partial = new S
   const cw = (W - pl - pr) / months.length;
   const bw = Math.max(3, Math.min(34, cw * 0.66));
   const y = (v) => pt + (H - pt - pb) * (1 - v / top);
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand per hoofdgroep${withIncome ? ", met de inkomsten als lijn" : ""}">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand per hoofdgroep${withIncome ? ", met de inkomsten als lijn" : ""}${partial.size ? `; onvolledig: ${esc([...partial].map(monthLabel).join(", "))}` : ""}">`;
   for (let v = 0; v <= top; v += step) {
     s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
@@ -602,6 +622,11 @@ function roundTop(x, y, w, h) {
 function renderTrends() {
   const r = periodRange();
   const months = r.months, n = months.length;
+  if (!n) {
+    $("#tab-trends").innerHTML = `<div class="panel"><h2>Inkomsten en uitgaven</h2>
+      <p class="muted">Nog geen volledige maand in deze periode. Trends toont alleen volledige maanden.</p></div>`;
+    return;
+  }
   const meta = catMeta();
 
   // 1. Inkomsten tegenover uitgaven

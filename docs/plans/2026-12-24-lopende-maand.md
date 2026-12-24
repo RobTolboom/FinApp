@@ -60,6 +60,14 @@ gemiddelden en KPI's.
 - **Inkomsten:** zijn er in de lopende maand nog geen inkomsten (het
   salaris komt vaak pas aan het eind), dan duikt de gestippelde lijn naar
   nul. Dat is eerlijk en herkenbaar als onvolledig (besloten).
+- **Nog geen volledige maand** in de periode (de eerste weken na de eerste
+  import, of een jaar dat net begonnen is): de KPI's en *Per hoofdgroep*
+  tonen geen gemiddelden ("–", "Nog geen volledige maand"), de grafiek toont
+  de onvolledige maanden licht, en Trends meldt dat het alleen volledige
+  maanden toont (besloten na de review).
+- **Transacties** volgt de grafiek: de lijst loopt van de eerste maand van
+  de periode tot en met de onvolledige maanden. Loopt Amex achter, dan
+  begint de lijst dus een maand eerder, net als de grafiek.
 - **Ongemoeid:** Trends (wordt in #99 vernieuwd; `partial` laat het
   ongebruikt) en Vaste lasten (geen maandgrafiek).
 
@@ -72,8 +80,10 @@ gemiddelden en KPI's.
 - `tests/test_lopende_maand.py` (nieuw): draait de rekenfuncties uit
   `app.js` met `node`, in een afgeschermde `vm`-context met lege stubs
   voor `document` en `fetch`. Zonder `node` slaat de test zichzelf over.
-  Op de runners van GitHub staat Node al, dus de test draait daar mee
-  zonder dat de workflow verandert. Er komt geen dependency bij.
+  De Python-containers in de controle op GitHub hebben geen Node; daarom
+  draait de job JavaScript (Ubuntu, met Node en Python) dit testbestand
+  apart, met één extra stap in `.github/workflows/controle.yml` (akkoord
+  van Rob na de review). Er komt geen dependency bij.
 - Geen wijziging aan de database, de API of `app.py`.
 
 ## Taken
@@ -111,6 +121,18 @@ gemiddelden en KPI's.
 - **Trends** gebruikt ook `periodRange()`. Het krijgt de nieuwe grens: een
   maand waar Amex nog ontbreekt, telt daar ook niet meer mee. De vorm van
   Trends verandert niet.
+
+## Review
+
+Codex beoordeelde de branch op 24 december 2026 (commit e526f9e). Opgelost:
+geen volledige maand in de periode (de onvolledige maand telde dan toch als
+volledig, en bij Jaar 2026 begin februari viel januari weg); de grafiek
+verdween als alleen de onvolledige maand uitgaven had; de grens per bron
+gaat nu uit van de open rekeningen; de zin onder de grafiek zegt alleen
+"de lopende maand" als dat klopt; onvolledige maanden in de aria-label; de
+legenda volgt `--part-opacity`; de nieuwe tests draaien ook op GitHub; meer
+tests, ook voor het Overzicht zelf. Vervallen: de overlap van datumlabels
+(het label is weg).
 
 ## Acceptatiecriteria
 

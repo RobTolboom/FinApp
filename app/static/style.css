@@ -284,7 +284,7 @@ g.partial rect:not([fill="transparent"]):not(.partframe) { opacity: var(--part-o
 .incline.partial { stroke-dasharray: 3 4; }
 .incdot.open { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
 .partsym { vertical-align: -1px; margin-right: 5px; }
-.partsym rect { fill: var(--muted); fill-opacity: .42; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; }
+.partsym rect { fill: var(--muted); fill-opacity: var(--part-opacity, .42); stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; }
 .incsym line { stroke: var(--ink); stroke-width: 2; }
 .incsym circle { fill: var(--ink); stroke: var(--panel); stroke-width: 1.5; }
 .sectionrow.cathdr .catval { font-size: 11.5px; }

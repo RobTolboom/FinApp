@@ -23,16 +23,21 @@ NODE = shutil.which("node")
 # Laadt app.js zonder browser en voert per geval een uitdrukking uit.
 DRIVER = r"""
 const fs = require("fs"), vm = require("vm");
+const els = {};
 const ctx = vm.createContext({
   console, Intl, Date, Math, JSON, Set, Map, Object, Array, String, Number,
-  document: { addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } },
+  // querySelector geeft per selector een nep-element, zodat render-functies
+  // hun HTML ergens kwijt kunnen; de test leest die terug via __el
+  document: { addEventListener() {}, querySelectorAll() { return []; },
+              querySelector(sel) { return (els[sel] = els[sel] || { innerHTML: "", value: "", dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
+                                                                  querySelector() { return null; }, querySelectorAll() { return []; } }); } },
   fetch: () => new Promise(() => {}),   // reload() wacht dan voor altijd; dat is goed
   setTimeout, clearTimeout,
 });
 vm.runInContext(fs.readFileSync(process.env.FINAPP_APP_JS, "utf8"), ctx, { filename: "app.js" });
 const cases = JSON.parse(fs.readFileSync(0, "utf8"));
 const out = cases.map((c) => {
-  ctx.__case = c;
+  ctx.__case = c; ctx.__el = (sel) => (els[sel] || {}).innerHTML || "";
   return vm.runInContext("S.data = __case.data; S.period = __case.period || '12';" + c.expr, ctx);
 });
 process.stdout.write(JSON.stringify(out));
@@ -124,6 +129,117 @@ class LopendeMaandTest(unittest.TestCase):
     def test_only_one_source(self):
         self.assertEqual(self.rng(data(bank="2026-12-17")), ["2025-12", "2026-11", ["2026-12"], "2026-12-17"])
 
+    def test_n_months(self):
+        d = data(bank="2026-12-17", amex="2026-12-16", first="2023-01-02")
+        for period, frm in (("3", "2026-09"), ("6", "2026-06"), ("24", "2024-12")):
+            self.assertEqual(self.rng(d, period), [frm, "2026-11", ["2026-12"], "2026-12-16"], period)
+
+    def test_no_full_month_yet(self):
+        # de eerste weken na de eerste import: geen volledige maand, de
+        # onvolledige maand telt niet als volledig mee
+        d = data(bank="2026-12-17", amex="2026-12-16", first="2026-12-02")
+        expr = "(() => { const r = periodRange(); return [r.months, r.partial, r.from, r.to]; })()"
+        # (een gekozen jaar begint altijd in januari, ook voor de eerste
+        # gegevens; dat staat los van #105 en meldt coverageWarnings al)
+        for period in ("12", "all"):
+            out = self.run_js([{"data": d, "period": period, "expr": expr}])[0]
+            self.assertEqual(out[0], [], period)
+            self.assertEqual(out[1], ["2026-12"], period)
+
+    def test_year_without_full_month_keeps_january(self):
+        # begin februari, Amex nog in december: in Jaar 2026 valt januari
+        # niet weg, en beide maanden zijn onvolledig
+        d = data(bank="2026-02-02", amex="2025-12-23")
+        expr = "(() => { const r = periodRange(); return [r.months, r.partial, r.from, r.txTo]; })()"
+        out = self.run_js([{"data": d, "period": "y2026", "expr": expr}])[0]
+        self.assertEqual(out, [[], ["2026-01", "2026-02"], "2026-01", "2026-02"])
+        self.assertEqual(self.rng(d, "y2025"), ["2025-01", "2025-11", ["2025-12"], "2025-12-23"])
+
+    def test_stale_boundary_45_days(self):
+        # 2026-11-30 min 45 dagen = 2026-10-16: telt nog mee; een dag eerder niet
+        self.assertEqual(self.rng(data(bank="2026-11-30", amex="2026-10-16"))[3], "2026-10-16")
+        self.assertEqual(self.rng(data(bank="2026-11-30", amex="2026-10-15"))[3], "2026-11-30")
+
+    def test_closed_account_does_not_extend_source(self):
+        # een afgesloten bankrekening tot 30 november, de open tot 15 november:
+        # de open rekening bepaalt de grens
+        d = data(bank="2026-11-30")
+        d["accounts"] = [{"source": "bank", "account": "NL00DEMO0000000004", "from": "2025-01-02", "to": "2026-11-30", "closed": True},
+                         {"source": "bank", "account": "NL00DEMO0000000005", "from": "2025-01-02", "to": "2026-11-15", "closed": False}]
+        self.assertEqual(self.rng(d)[2:], [["2026-11"], "2026-11-15"])
+
+    def test_without_account_info_uses_source(self):
+        self.assertEqual(self.rng(data(bank="2026-12-10", accounts=[]))[3], "2026-12-10")
+
+    def test_all_sources_closed(self):
+        d = data(bank="2026-12-10", amex="2026-12-08", closed=("bank", "amex"))
+        expr = "(() => { const c = coverageEnd(); return [c.through, c.per.length, partialTip('2026-12', c)]; })()"
+        out = self.run_js([{"data": d, "expr": expr}])[0]
+        self.assertEqual(out[:2], ["2026-12-10", 0])
+        self.assertIn("t/m 10 dec 2026", out[2])
+
+    def test_no_data(self):
+        d = {"end_date": None, "sources": {}, "accounts": [], "transactions": []}
+        self.assertIsNone(self.run_js([{"data": d, "expr": "periodRange()"}])[0])
+
+    def overview(self, d, period="12"):
+        """Rendert het Overzicht en geeft de HTML terug."""
+        d = dict(d, categories=[], sections=[{"name": "Wonen", "kind": "expense", "color": "#007798"},
+                                           {"name": "Inkomsten", "kind": "income", "color": "#111"}],
+                 recurring=[])
+        return self.run_js([{"data": d, "period": period, "expr": "(renderOverview(), __el('#tab-overview'))"}])[0]
+
+    @staticmethod
+    def tx(date, amount, kind="expense", excluded=False):
+        return {"date": date, "amount": amount, "kind": kind, "category": "Huur", "excluded": excluded, "group": None,
+                "labels": []}
+
+    def test_overview_partial_not_in_kpis(self):
+        # een extreem bedrag in de onvolledige maand verandert de gemiddelden niet
+        d = data(bank="2026-12-17", first="2026-10-01")
+        d["transactions"] = [self.tx("2026-12-10", -9999900), self.tx("2026-11-10", -20000), self.tx("2026-10-10", -40000),
+                             self.tx("2026-11-25", 100000, "income"), self.tx("2026-10-25", 100000, "income")]
+        html = self.overview(d)
+        self.assertIn("€\xa0300", html)            # gem. uitgaven (200 + 400) / 2
+        self.assertIn("€\xa01.000", html)          # gem. inkomsten
+        self.assertIn('class="hover partial"', html)
+        self.assertIn("De lopende maand staat licht", html)
+        self.assertIn("onvolledig: dec &#39;26", html)   # in de aria-label
+
+    def test_overview_without_full_month(self):
+        d = data(bank="2026-12-17", first="2026-12-02")
+        d["transactions"] = [self.tx("2026-12-10", -5000), self.tx("2026-12-02", -1000)]
+        html = self.overview(d)
+        self.assertIn("Nog geen volledige maand in deze periode", html)
+        self.assertNotIn("NaN", html)
+        self.assertNotIn("Infinity", html)
+        self.assertIn('class="hover partial"', html)    # de grafiek staat er wel
+
+    def test_overview_chart_with_only_partial_data(self):
+        # november heeft alleen een overboeking, december gewone uitgaven
+        d = data(bank="2026-12-17", first="2026-11-01")
+        d["transactions"] = [self.tx("2026-12-10", -5000), self.tx("2026-11-10", -5000, "transfer")]
+        html = self.overview(d)
+        self.assertNotIn("Geen gegevens in deze periode", html)
+        self.assertIn('class="hover partial"', html)
+
+    def test_overview_two_partial_months(self):
+        d = data(bank="2026-12-02", amex="2026-11-20", first="2026-09-01")
+        d["transactions"] = [self.tx(k + "-10", -1000) for k in ("2026-09", "2026-10", "2026-11", "2026-12")] + \
+                            [self.tx(k + "-25", 5000, "income") for k in ("2026-09", "2026-10", "2026-11")]
+        html = self.overview(d)
+        self.assertEqual(html.count('class="hover partial"'), 2)
+        self.assertEqual(html.count('class="incdot open"'), 2)
+        self.assertEqual(html.count('class="incline partial"'), 1)
+        self.assertIn("De onvolledige maanden (nov &#39;26, dec &#39;26) staan licht", html)
+
+    def test_overview_partial_not_running_month(self):
+        # Jaar 2025 terwijl Amex december 2025 nog niet afdekt: geen 'lopende maand'
+        d = data(bank="2026-01-05", amex="2025-12-10", first="2025-10-01")
+        d["transactions"] = [self.tx("2025-12-05", -1000), self.tx("2025-11-05", -1000), self.tx("2025-10-05", -1000)]
+        html = self.overview(d, "y2025")
+        self.assertIn("De maand dec &#39;25 is onvolledig en staat licht", html)
+
     def test_partial_tip(self):
         expr = "(() => { const c = coverageEnd(); return [partialTip('2026-11', c), partialTip('2026-12', c)]; })()"
         nov, dec = self.run_js([{"data": data(bank="2026-12-02", amex="2026-11-20"), "expr": expr}])[0]
@@ -151,7 +267,7 @@ class LopendeMaandTest(unittest.TestCase):
         html = self.run_js([{"data": d, "expr": "yearTable()"}])[0]
         self.assertIn("2026 <span", html)
         self.assertIn("(1 mnd)", html)        # alleen oktober
-        self.assertIn("<strong>€\xa040</strong>", html)   # oktober, zonder november en december
+        self.assertRegex(html, r"<strong>€\s?40</strong>")   # oktober, zonder november en december
 
 
 if __name__ == "__main__":
