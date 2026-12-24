@@ -1,8 +1,7 @@
 # Plan: back-up downloaden en terugzetten (#17)
 
-Datum: 2026-12-24. Concept, drie keer beoordeeld door Codex (zie *Review*); bij de
-eindcontrole goedgekeurd. De eigenaar keurt plan en canvas goed voordat er
-gebouwd wordt.
+Datum: 2026-12-24. Drie keer beoordeeld door Codex (zie *Review*) en bij de
+eindcontrole goedgekeurd. Goedgekeurd door de eigenaar op 2026-12-24.
 
 ## Doel
 
@@ -26,7 +25,7 @@ Overgenomen door orchestrator en Codex (de eigenaar kan ze omdraaien): het
 foutenlog (#65) komt na terugzetten uit de back-up; automatische kopieën
 worden nooit automatisch verwijderd, de app toont pad en grootte.
 
-Nog te beslissen door de eigenaar: zie *Open keuzes*.
+Verdere besluiten van de eigenaar: zie *Open keuzes*.
 
 ## Twee pull requests
 
@@ -649,15 +648,15 @@ technische oorzaak; `/data` de map van de database.
 | `restore_uncertain` | "Het terugzetten is mogelijk gelukt, maar dat kon niet worden vastgesteld (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Kleiner dan 200 MiB: dezelfde zin over terugzetten via dit scherm. |
 | Download mislukt | "De back-up kon niet worden gemaakt (…). Controleer de schijfruimte en de schrijfrechten op /data." |
 
-## Open keuzes voor de eigenaar
+## Open keuzes
 
-1. **Tijdstip in de bestandsnaam** (aanbevolen): `finapp-backup-JJJJ-MM-DD-UUMM.db`,
-   de download blijft een logische kopie zonder extra rij, en de
-   samenvatting toont bestandsnaam, periode, laatste import en aantallen.
-   Alternatief: een instelling `backup_made_at` in de download, met een rij
-   "Gemaakt op", ook als het bestand een andere naam krijgt.
-2. **Twee pull requests** (aanbevolen): downloaden eerst, terugzetten na het
-   foutenlog (#65 PR 2). Alternatief: één PR, die dan pas na #65 PR 2 kan.
+Besloten door de eigenaar op 2026-12-24:
+
+1. **Tijdstip in de bestandsnaam**: `finapp-backup-JJJJ-MM-DD-UUMM.db`. De
+   download blijft een logische kopie zonder extra rij; de samenvatting
+   toont bestandsnaam, periode, laatste import en aantallen.
+2. **Twee pull requests**: eerst downloaden, terugzetten pas na het
+   foutenlog (#65 PR 2).
 
 ## Review
 
