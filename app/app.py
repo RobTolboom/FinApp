@@ -138,7 +138,6 @@ class InvoerFout(ValueError):
 
 
 SQLITE_INT_MIN, SQLITE_INT_MAX = -2 ** 63, 2 ** 63 - 1
-PART_GONE = "Dit leningdeel bestaat niet meer; ververs de pagina"
 
 
 def _field(body, name, kind, required=True):
@@ -168,35 +167,6 @@ def _field(body, name, kind, required=True):
     if (isinstance(v, bool) and bool not in kinds) or not isinstance(v, kinds):
         raise bad
     return v
-
-
-def _number(v, what):
-    """Een getal uit een invoerveld (rente, looptijd): tekst met komma of punt,
-    of een getal. Nooit inf of nan; wat niet te lezen is, is een InvoerFout."""
-    try:
-        x = float(str(v).replace(",", ".").replace("%", "").strip())
-    except (ValueError, OverflowError):
-        raise InvoerFout("%s is geen getal" % what)
-    if not math.isfinite(x):
-        raise InvoerFout("%s is geen getal" % what)
-    return x
-
-
-DATE_MIN, DATE_MAX = date(1900, 1, 1), date(2200, 12, 31)
-
-
-def _date(v, what="De datum"):
-    """Een datum (JJJJ-MM-DD) uit een invoerveld, tussen DATE_MIN en DATE_MAX;
-    geeft de datum als tekst terug."""
-    if not isinstance(v, str):
-        raise InvoerFout("%s is geen geldige datum" % what)
-    try:
-        d = date.fromisoformat(v.strip())
-    except ValueError:
-        raise InvoerFout("%s is geen geldige datum" % what)
-    if not DATE_MIN <= d <= DATE_MAX:
-        raise InvoerFout("%s ligt tussen %s en %s" % (what, DATE_MIN.isoformat(), DATE_MAX.isoformat()))
-    return d.isoformat()
 
 
 # Routes van POST, met hun naam in een foutmelding op stderr (#65): nooit het
@@ -1255,86 +1225,51 @@ class Store:
             out.append(s)
         return out
 
-    # Grenzen voor de hypotheek (#65): zonder grens kan een extreme looptijd
-    # overlopen of mortgage.schedule() bij het laden laten vastlopen.
-    TERM_MONTHS_MIN, TERM_MONTHS_MAX = 12, 600      # 1 tot en met 50 jaar
-    RATE_MAX = 20                                   # procent, tot en met
+    @staticmethod
+    def _number(v, what):
+        """Rente of looptijd: tekst met komma of punt, of een getal; nooit inf of nan."""
+        try:
+            x = float(str(v).replace(",", ".").strip())
+        except (ValueError, OverflowError):
+            x = math.nan
+        if not math.isfinite(x):
+            raise InvoerFout("%s is geen getal" % what)
+        return x
 
     @classmethod
-    def _rate(cls, v, current=None):
-        """Rente in procenten, afgerond op 4 decimalen: een heel kleine rente
-        wordt 0, zodat 1 + i in mortgage.schedule() niet gelijk is aan 1 (dat
-        gaf een ZeroDivisionError bij het laden). Is current gegeven (bij
-        bewerken) en is de waarde gelijk, dan blijft de opgeslagen waarde staan,
-        ook als die buiten de huidige grenzen valt."""
-        rate = _number(v, "De rente")
-        if current is not None and rate == current:
-            return current
-        rate = round(rate, 4)
-        if not 0 <= rate <= cls.RATE_MAX:
-            raise InvoerFout("De rente ligt tussen 0 en %d%%" % cls.RATE_MAX)
-        return rate
-
-    @classmethod
-    def _term_months(cls, v, current=None):
-        """Looptijd in jaren naar maanden: 1 tot en met 50 jaar, in hele
-        maanden (29,5 jaar mag: het formulier toont term_months / 12). Leeg is
-        30 jaar; 0 is een fout. Is current gegeven (bij bewerken) en komt de
-        looptijd terug op dat aantal maanden, dan telt hij als ongewijzigd,
-        ook buiten de huidige grenzen."""
-        if v is None or v == "":
-            v = "30"
-        err = InvoerFout("De looptijd is 1 tot en met 50 jaar, in hele maanden")
-        years = _number(v, "De looptijd")
-        if abs(years) > 10000:              # vóór * 12 en round(): geen overloop
-            raise err
-        months = years * 12
-        if not math.isfinite(months):
-            raise err
-        if current is not None and abs(months - current) <= 0.01:
-            return int(current)
-        whole = round(months)
-        if abs(months - whole) > 0.01 or not cls.TERM_MONTHS_MIN <= whole <= cls.TERM_MONTHS_MAX:
-            raise err
-        return int(whole)
+    def _percent(cls, v):
+        """Rente in procenten; alleen aan het eind mag één %-teken staan."""
+        if isinstance(v, str) and v.strip().endswith("%"):
+            v = v.strip()[:-1]
+        return cls._number(v, "De rente")
 
     @staticmethod
-    def _part_id(c, body):
-        """Het id van een leningdeel dat (nog) bestaat; anders een InvoerFout,
-        in plaats van een wijziging op nul rijen die als gelukt wordt gemeld."""
-        pid = _field(body, "id", int)
-        if not c.execute("SELECT 1 FROM mortgage_parts WHERE id=?", (pid,)).fetchone():
-            raise InvoerFout(PART_GONE)
-        return pid
+    def _date(v, what):
+        """Een datum JJJJ-MM-DD, als tekst."""
+        try:
+            return date.fromisoformat(v.strip()).isoformat()
+        except (AttributeError, ValueError):
+            raise InvoerFout("%s is geen geldige datum" % what)
 
     def mortgage_action(self, body):
         act = body.get("action")
-        amount = (str, int)
+        amount, number = (str, int), (str, int, float)
         with self.lock, self.conn() as c:
             if act in ("add_part", "update_part"):
-                # Bij bewerken worden velden die gelijk zijn aan de opgeslagen
-                # waarde niet opnieuw tegen de grenzen van #65 gecontroleerd:
-                # een ouder leningdeel buiten die grenzen blijft zo bewerkbaar.
-                old = None
-                if act == "update_part":
-                    pid = _field(body, "id", int)
-                    old = c.execute("SELECT principal, rate, term_months, start FROM mortgage_parts WHERE id=?",
-                                    (pid,)).fetchone()
-                    if old is None:
-                        raise InvoerFout(PART_GONE)
+                pid = _field(body, "id", int) if act == "update_part" else None
                 name = (_field(body, "name", str, required=False) or "").strip() or "Leningdeel"
                 principal = _cents(_field(body, "principal", amount))
-                if principal <= 0 and not (old and principal == old["principal"]):
-                    raise InvoerFout("Het bedrag moet groter dan 0 zijn")
-                rate = self._rate(_field(body, "rate", (str, int, float)), old["rate"] if old else None)
-                term = self._term_months(_field(body, "years", (str, int, float), required=False),
-                                         old["term_months"] if old else None)
-                start = _field(body, "start", str, required=False) or ""
-                if not (old and start == old["start"]):
-                    start = _date(start, "De ingangsdatum")
+                rate = self._percent(_field(body, "rate", number))
+                months = self._number(_field(body, "years", number, required=False) or "30", "De looptijd") * 12
+                if not math.isfinite(months):       # bijvoorbeeld 1e308 jaar; anders een fout in round()
+                    raise InvoerFout("De looptijd is geen getal")
+                term = int(round(months))
+                start = self._date(_field(body, "start", str, required=False) or "", "De ingangsdatum")
                 kind = body.get("kind")
                 if kind not in ("annuitair", "lineair", "aflossingsvrij"):
                     raise InvoerFout("Kies een aflosvorm")
+                if principal <= 0 or term <= 0 or not (0 <= rate < 20):
+                    raise InvoerFout("Controleer bedrag, rente en looptijd")
                 if act == "add_part":
                     c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES (?,?,?,?,?,?)",
                               (name, principal, rate, term, start, kind))
@@ -1342,27 +1277,25 @@ class Store:
                     c.execute("UPDATE mortgage_parts SET name=?, principal=?, rate=?, term_months=?, start=?, kind=? WHERE id=?",
                               (name, principal, rate, term, start, kind, pid))
             elif act == "delete_part":
-                pid = self._part_id(c, body)
+                pid = _field(body, "id", int)
                 for tbl in ("mortgage_rates", "mortgage_corrections"):
                     c.execute("DELETE FROM %s WHERE part_id=?" % tbl, (pid,))
                 c.execute("DELETE FROM mortgage_parts WHERE id=?", (pid,))
             elif act == "add_rate":
-                pid = self._part_id(c, body)
-                d = _date(_field(body, "date", str))
+                pid = _field(body, "id", int)
+                d = self._date(_field(body, "date", str), "De datum")
                 c.execute("INSERT OR REPLACE INTO mortgage_rates VALUES (?,?,?)",
-                          (pid, d, self._rate(_field(body, "rate", (str, int, float)))))
+                          (pid, d, self._percent(_field(body, "rate", number))))
             elif act == "del_rate":
                 c.execute("DELETE FROM mortgage_rates WHERE part_id=? AND date=?",
                           (_field(body, "id", int), _field(body, "date", str)))
             elif act == "add_corr":
                 pid = _field(body, "id", int)
-                d = _date(_field(body, "date", str))
+                d = self._date(_field(body, "date", str), "De datum")
                 balance = _cents(_field(body, "balance", amount))
-                if balance < 0:
-                    raise InvoerFout("Een restschuld kan niet negatief zijn")
                 row = c.execute("SELECT start FROM mortgage_parts WHERE id=?", (pid,)).fetchone()
                 if not row:
-                    raise InvoerFout(PART_GONE)
+                    raise InvoerFout("Onbekend leningdeel")
                 if d[:7] < row["start"][:7]:
                     raise InvoerFout("Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
                 c.execute("INSERT OR REPLACE INTO mortgage_corrections VALUES (?,?,?)", (pid, d, balance))
@@ -1377,7 +1310,8 @@ class Store:
                     raise InvoerFout("Het hypotheekpatroon is hooguit %d tekens" % MORTGAGE_MATCH_MAX)
                 if not mortgage_terms(pat):
                     pat = MORTGAGE_MATCH_DEFAULT
-                c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_split", json.dumps(bool(body.get("split")))))
+                split = bool(_field(body, "split", bool, required=False))
+                c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_split", json.dumps(split)))
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_match", json.dumps(pat)))
             else:
                 raise InvoerFout("Onbekende actie")

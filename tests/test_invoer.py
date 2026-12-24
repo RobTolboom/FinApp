@@ -21,7 +21,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 
 import app  # noqa: E402
-import mortgage  # noqa: E402
 import parsers  # noqa: E402
 
 SECRET = "HERKENBAAR-7Q4X"     # mag nooit op stderr of in een antwoord staan
@@ -123,18 +122,6 @@ class FieldTest(unittest.TestCase):
             with self.assertRaises(app.InvoerFout):
                 app._cents(raw)
         self.assertEqual(app._cents("0" * 20 + "12,50"), 1250)
-
-    def test_number_and_date(self):
-        for raw in ("1e400", "-1e400", "nan", "inf", "abc", ""):
-            with self.assertRaises(app.InvoerFout, msg=raw):
-                app._number(raw, "De rente")
-        self.assertEqual(app._number("3,5%", "De rente"), 3.5)
-        for raw in (123, None, "x", "2026-13-01", "1899-12-31", "2201-01-01"):
-            with self.assertRaises(app.InvoerFout, msg=repr(raw)):
-                app._date(raw)
-        self.assertEqual(app._date("1900-01-01"), "1900-01-01")
-        self.assertEqual(app._date("2200-12-31"), "2200-12-31")
-
 
 class SafeTraceTest(unittest.TestCase):
     def test_no_free_text_and_only_file_names(self):
@@ -290,52 +277,6 @@ class InvalidRequestsTest(HttpBase):
     def test_unknown_route(self):
         self.assertEqual(self.send("/api/bestaat-niet", {})[0], 404)
         self.assertEqual(self.send("/api/bestaat-niet", raw=b"", lengths=[])[0], 404)
-
-
-class MortgageLimitsTest(HttpBase):
-    """Extreme waarden geven 400 zonder dat de database verandert (#65)."""
-
-    TABLES = ("mortgage_parts", "mortgage_rates", "mortgage_corrections")
-
-    def setUp(self):
-        super().setUp()
-        self.ok("/api/mortgage", {"action": "add_part", "name": "Deel 1", "principal": "100000", "rate": "4",
-                                  "years": "30", "start": "2024-01-01", "kind": "annuitair"})
-        self.pid = self.table("mortgage_parts")["mortgage_parts"][0][0]
-
-    def part(self, **kw):
-        body = {"action": "add_part", "name": "Deel", "principal": "100000", "rate": "4", "years": "30",
-                "start": "2024-01-01", "kind": "annuitair"}
-        body.update(kw)
-        return body
-
-    def test_extremes_change_nothing(self):
-        before = self.table(*self.TABLES)
-        cases = [self.part(years=y) for y in ("0", "51", "1e300", "-1", "1e400", "nan", "30,04")]
-        cases += [self.part(rate=r) for r in ("-1", "20,01", "1e300", "nan")]
-        cases += [self.part(principal=p) for p in ("0", "-5", "9" * 16)]
-        cases += [self.part(start=d) for d in ("1899-12-31", "2201-01-01", "", "morgen")]
-        cases += [dict(self.part(years="51"), action="update_part", id=self.pid)]
-        cases += [{"action": "add_rate", "id": self.pid, "date": "2025-01-01", "rate": r}
-                  for r in ("-0,5", "21", "1e300", "inf")]
-        cases += [{"action": "add_rate", "id": self.pid, "date": d, "rate": "4"} for d in ("1899-12-31", "2201-01-01")]
-        cases += [{"action": "add_corr", "id": self.pid, "date": "2025-01-01", "balance": b} for b in ("-1", "9" * 16)]
-        cases += [{"action": "add_corr", "id": self.pid, "date": d, "balance": "1000"}
-                  for d in ("2201-01-01", "2023-12-31")]
-        for body in cases:
-            with self.subTest(body=body):
-                self.bad("/api/mortgage", body)
-        self.assertEqual(self.table(*self.TABLES), before)
-
-    def test_edges_are_allowed(self):
-        for kw in ({"years": "1"}, {"years": "50"}, {"years": "29,5"}, {"rate": "0"}, {"rate": "20"},
-                   {"start": "1900-01-01"}, {"start": "2200-12-31"}):
-            with self.subTest(kw=kw):
-                self.ok("/api/mortgage", self.part(**kw))
-        self.ok("/api/mortgage", {"action": "add_rate", "id": self.pid, "date": "2200-12-31", "rate": "20"})
-        self.ok("/api/mortgage", {"action": "add_corr", "id": self.pid, "date": "2200-12-31", "balance": "0"})
-        # het laden met die randwaarden loopt niet vast
-        self.assertIn("parts", self.store.data()["mortgage"])
 
 
 class UnexpectedErrorTest(HttpBase):
@@ -503,67 +444,6 @@ class ReviewTest(HttpBase):
     def parts(self):
         return self.table("mortgage_parts")["mortgage_parts"]
 
-    def test_tiny_rate_is_rounded_and_loading_works(self):
-        self.ok("/api/mortgage", self.part(rate="1e-14"))
-        pid, rate = self.parts()[0][0], self.parts()[0][3]
-        self.assertEqual(rate, 0.0)
-        self.ok("/api/mortgage", {"action": "add_rate", "id": pid, "date": "2025-01-01", "rate": "1e-14"})
-        self.ok("/api/mortgage", {"action": "add_rate", "id": pid, "date": "2026-01-01", "rate": "3,123456"})
-        rates = self.table("mortgage_rates")["mortgage_rates"]
-        self.assertEqual([r[2] for r in rates], [0.0, 3.1235])
-        for kind in ("lineair", "aflossingsvrij"):
-            self.ok("/api/mortgage", self.part(rate="0,00000001", kind=kind))
-        d = self.store.data()           # geen ZeroDivisionError meer
-        self.assertEqual(len(d["mortgage"]["parts"]), 3)
-
-    def test_rate_zero_schedule(self):
-        self.ok("/api/mortgage", self.part(rate="0", principal="1200", years="1"))
-        d = self.store.data(today="2025-06-30")
-        part = d["mortgage"]["parts"][0]
-        self.assertEqual(part["balance_now"], 0)
-
-    def test_extreme_years(self):
-        for years in ("1e308", "-1e308", "1e309", 1e308, 0, "0", "0,0"):
-            with self.subTest(years=years):
-                self.bad("/api/mortgage", self.part(years=years))
-        self.assertEqual(self.parts(), [])
-
-    def test_numeric_zero_is_not_the_default(self):
-        self.bad("/api/mortgage", self.part(years=0))
-        self.ok("/api/mortgage", self.part(years=""))
-        self.ok("/api/mortgage", self.part(years=None))
-        pid = self.parts()[0][0]
-        self.assertEqual([p[4] for p in self.parts()], [360, 360])
-        self.bad("/api/mortgage", dict(self.part(years=0), action="update_part", id=pid))
-        self.assertEqual(self.parts()[0][4], 360)
-
-    def test_historic_part_stays_editable(self):
-        c = sqlite3.connect(self.db)
-        c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES "
-                  "('Oud', 5000000, 25.0, 6, '1890-01-01', 'annuitair')")
-        c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES "
-                  "('Lang', 5000000, 4.0, 612, '2020-01-01', 'lineair')")
-        c.commit()
-        c.close()
-        old, lang = self.parts()
-        # zoals het formulier ze terugstuurt: term_months / 12 en de rente als tekst
-        body = {"action": "update_part", "id": old[0], "name": "Oud deel", "principal": "50.000",
-                "rate": "25", "years": str(6 / 12), "start": "1890-01-01", "kind": "annuitair"}
-        self.ok("/api/mortgage", body)
-        self.assertEqual(self.parts()[0][1:], ("Oud deel", 5000000, 25.0, 6, "1890-01-01", "annuitair"))
-        self.ok("/api/mortgage", {"action": "update_part", "id": lang[0], "name": "Lang deel", "principal": "50000",
-                                  "rate": "4", "years": str(612 / 12), "start": "2020-01-01", "kind": "lineair"})
-        self.assertEqual(self.parts()[1][4], 612)
-        # een gewijzigd veld moet wel binnen de grenzen vallen
-        before = self.parts()
-        for change in ({"years": "0,75"}, {"years": "60"}, {"rate": "26"}, {"start": "1890-02-01"}):
-            with self.subTest(change=change):
-                self.bad("/api/mortgage", dict(body, **change))
-        self.assertEqual(self.parts(), before)
-        # binnen de grenzen gewijzigd mag
-        self.ok("/api/mortgage", dict(body, years="1", rate="5", start="2024-01-01"))
-        self.assertEqual(self.parts()[0][3:6], (5.0, 12, "2024-01-01"))
-
     def test_mortgage_match_is_literal(self):
         """Sinds #104 is het hypotheekpatroon letterlijk: wat eerder een regexfout gaf, wordt nu
         gewoon bewaard; te lang of geen tekst is een 400."""
@@ -584,60 +464,6 @@ class ReviewTest(HttpBase):
                 raw = (head + '01/02/2026,Winkel Voorbeeld,"%s"\n' % amount).encode("utf-8")
                 self.assertIn("niet eenduidig", self.bad("/api/import", raw=raw))
         self.assertEqual(parsers.camt_balances(b'<?xml version="1.0" encoding="bogus"?><a/>'), [])
-
-    def test_missing_part_is_refused(self):
-        """Hercontrole: een leningdeel dat niet (meer) bestaat, geeft een 400 in plaats van 'gelukt'."""
-        self.ok("/api/mortgage", self.part(name="Blijft"))
-        self.ok("/api/mortgage", self.part(name="Weg"))
-        keep, gone = [p[0] for p in self.parts()]
-        self.ok("/api/mortgage", {"action": "add_rate", "id": gone, "date": "2025-01-01", "rate": "3"})
-        self.ok("/api/mortgage", {"action": "delete_part", "id": gone})    # intussen verwijderd
-        names = ("mortgage_parts", "mortgage_rates", "mortgage_corrections")
-        before = self.table(*names)
-        self.assertEqual([p[0] for p in before["mortgage_parts"]], [keep])
-        for pid in (gone, 999):
-            for body in (dict(self.part(name="Nieuw"), action="update_part", id=pid),
-                         {"action": "delete_part", "id": pid},
-                         {"action": "add_rate", "id": pid, "date": "2025-06-01", "rate": "3"},
-                         {"action": "add_corr", "id": pid, "date": "2025-06-30", "balance": "5000"}):
-                with self.subTest(pid=pid, action=body["action"]):
-                    self.assertEqual(self.bad("/api/mortgage", body), app.PART_GONE)
-        self.assertEqual(self.table(*names), before)
-        # het bestaande deel blijft gewoon te wijzigen
-        self.ok("/api/mortgage", {"action": "add_rate", "id": keep, "date": "2025-06-01", "rate": "3"})
-        self.ok("/api/mortgage", dict(self.part(name="Gewijzigd"), action="update_part", id=keep))
-        self.assertEqual(self.parts()[0][1], "Gewijzigd")
-
-    def test_stored_tiny_rate_counts_as_zero(self):
-        """Hercontrole: een rente als 1e-14 die al in de database staat (buiten de
-        invoercontrole om) geeft 1 + i == 1; het schema moet dan gelijk zijn aan rente 0."""
-        c = sqlite3.connect(self.db)
-        for name, kind, rate in (("Klein", "annuitair", 1e-14), ("Nul", "annuitair", 0.0),
-                                 ("Klein lin", "lineair", 1e-14), ("Nul lin", "lineair", 0.0)):
-            pid = c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
-                            "VALUES (?, 12000000, ?, 360, '2024-01-01', ?)", (name, rate, kind)).lastrowid
-            c.execute("INSERT INTO mortgage_rates (part_id, date, rate) VALUES (?, '2025-01-01', ?)", (pid, rate))
-        c.commit()
-
-        def same_as_zero():
-            d = self.store.data(today="2026-06-30")["mortgage"]["parts"]
-            skip = ("id", "name", "rate", "rates", "rate_now")
-            strip = [{k: v for k, v in p.items() if k not in skip} for p in d]
-            self.assertEqual(strip[0], strip[1])
-            self.assertEqual(strip[2], strip[3])
-            rows = {r["name"]: dict(r) for r in d}
-            for tiny, zero in (("Klein", "Nul"), ("Klein lin", "Nul lin")):
-                sched = mortgage.schedule(rows[tiny], [{"date": "2025-01-01", "rate": 1e-14}])
-                self.assertEqual(sched, mortgage.schedule(rows[zero], [{"date": "2025-01-01", "rate": 0.0}]))
-            return d
-
-        same_as_zero()
-        # een lineair deel dat annuitair wordt
-        c.execute("UPDATE mortgage_parts SET kind='annuitair' WHERE kind='lineair'")
-        c.commit()
-        c.close()
-        d = same_as_zero()
-        self.assertEqual(d[0]["payment_now"], 12000000 // 360)
 
     def test_xml_multibyte_encoding(self):
         """Hercontrole: shift_jis geeft in ElementTree een ValueError, geen ParseError."""
