@@ -21,8 +21,9 @@ De schermafbeeldingen tonen verzonnen gegevens uit `tools/demo_data.py`.
 - Importeren van **CAMT.053-afschriften** (XML, exporteerbaar bij vrijwel elke
   Nederlandse bank) en **American Express CSV-exports**.
 - Automatische categorisering in een vaste indeling van hoofdgroepen en
-  categorieën, via herkenningsregels (`app/rules.py`), met handmatige
-  correcties per transactie of per tegenpartij.
+  categorieën, via herkenningsregels (`app/rules.py`), met eigen regels
+  (Instellingen › Regels, met een testknop) en handmatige correcties per
+  transactie of per tegenpartij.
 - Terugkerende lasten herkennen, vakanties apart zetten, labels toekennen.
 - Saldo- en vermogensverloop, hypotheekdelen met rentewijzigingen.
 

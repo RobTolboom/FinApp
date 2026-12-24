@@ -18,12 +18,14 @@ altijd in de geschiedenis.
 
 Herkenningsregels in `app/rules.py` moeten voor iedereen bruikbaar zijn:
 landelijke winkels, banken, overheidsinstanties. Regels voor je eigen
-werkgever, familie of lokale zaken stel je in de app in als
-tegenpartij-regel; die staan dan alleen in jouw database.
+werkgever, familie of lokale zaken stel je in de app in als eigen regel
+(Instellingen › Regels) of als tegenpartij-regel; die staan dan alleen in
+jouw database.
 
 De categorieën en hoofdgroepen liggen vast in `app/rules.py`. Mis je een
 categorie, open dan een issue. Een nieuwe of hernoemde categorie vraagt ook
-een omzetting in `MIGRATIONS` voor de keuzes die al in databases staan.
+een omzetting in `MIGRATIONS` voor de keuzes die al in databases staan:
+de categorie in `tx_overrides`, `merchant_rules` en `own_rules`.
 Voeg je een herkenningsregel toe, verplaats je er een of haal je er een weg,
 leg dat dan vast in `EXTRA_BEFORE`, `ADDED` of `REMOVED` in
 `tests/test_categories.py`; die test vergelijkt de regels exact.

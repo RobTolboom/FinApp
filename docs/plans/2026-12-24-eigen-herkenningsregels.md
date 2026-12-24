@@ -328,29 +328,29 @@ liggen vast:
 Eén branch en één pull request, in kleine commits. Het scherm volgt na
 een canvasronde.
 
-1. [ ] Eerst de regressietest *gelijk gedrag* (zie *Testen*), geschreven
+1. [x] Eerst de regressietest *gelijk gedrag* (zie *Testen*), geschreven
        en groen tegen de huidige code, vóór enige wijziging in `engine.py`
        of `app.py`.
-2. [ ] `app/engine.py`: hulpfunctie voor zoektekst en richting;
+2. [x] `app/engine.py`: hulpfunctie voor zoektekst en richting;
        normaliseren; eigen regels in `Categorizer`; per transactie de
        winnende regel bijhouden; `USER_REASONS`; reden
        `tegenpartij-regel`.
-3. [ ] `app/app.py`: tabel `own_rules` in `SCHEMA`; `validate_own_rule`;
+3. [x] `app/app.py`: tabel `own_rules` in `SCHEMA`; `validate_own_rule`;
        `_categorize_all` uit `Store.data`; Amex-correctie via
        `USER_REASONS`; `own_rules`, `merchant_rules` en `rule_categories`
        in de uitvoer; route `POST /api/rules` met de acties en de
        verzoekgrens.
-4. [ ] De overige tests (zie *Testen*).
-5. [ ] Voorstel *#50* op het ontwerpcanvas: de subtab Regels met de
+4. [x] De overige tests (zie *Testen*).
+5. [x] Voorstel *#50* op het ontwerpcanvas: de subtab Regels met de
        blokken hierboven, met verzonnen gegevens. Wachten op akkoord van
        de eigenaar.
-6. [ ] `app/static/app.js` en `style.css`: de subtab Regels volgens het
+6. [x] `app/static/app.js` en `style.css`: de subtab Regels volgens het
        goedgekeurde ontwerp.
-7. [ ] `CONTRIBUTING.md`: een hernoeming werkt ook `own_rules` bij;
+7. [x] `CONTRIBUTING.md`: een hernoeming werkt ook `own_rules` bij;
        persoonlijke herkenning hoort in een eigen regel, niet in
        `rules.py`. `README.md` en `CLAUDE.md`: de zinnen die alleen
        tegenpartij-regels noemen als plek voor eigen herkenning.
-8. [ ] Het issue voor het hypotheekpatroon aanmaken.
+8. [x] Het issue voor het hypotheekpatroon aanmaken (#104).
 9. [ ] Controles: `py_compile`, alle tests, de app met een wegwerpdatabase
        en de nepdata uit `tools/demo_data.py` in de browser.
 

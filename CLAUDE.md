@@ -185,7 +185,8 @@ internet.
   `settings`) en alle API-routes onder `/api/...`. `GET /api/data` levert
   de volledige dataset aan de frontend; de frontend rekent verder zelf.
 - `app/engine.py`: `Categorizer` (regels, handmatige correcties,
-  tegenpartij-regels, eigen rekeningen), herkenning van terugkerende lasten
+  tegenpartij-regels, eigen rekeningen, eigen regels uit de tabel
+  `own_rules`: letterlijk zoeken, geen regex), herkenning van terugkerende lasten
   en vakanties. Het woongebied (plaatsen die bij een vakantie als thuis
   gelden) bestaat uit geleerde en zelf toegevoegde plaatsen; er staan geen
   plaatsnamen in de code.
@@ -224,8 +225,10 @@ internet.
   wijziging niet. Een correctie is een nieuwe omzetting.
 - `rules.py` moet algemeen bruikbaar blijven: landelijke ketens, banken,
   overheid. Regels voor een werkgever, familie of eigen adres horen in de
-  app als tegenpartij-regel (tabel `merchant_rules`) en staan dan alleen
-  in de eigen database. Persoonlijke patronen zijn op 2026-11-12 bewust
+  app als eigen regel (tabel `own_rules`) of tegenpartij-regel (tabel
+  `merchant_rules`) en staan dan alleen in de eigen database. Een
+  hernoemde categorie moet in de omzetting ook in die tabellen en in
+  `tx_overrides` worden bijgewerkt. Persoonlijke patronen zijn op 2026-11-12 bewust
   verwijderd.
 - Omgevingsvariabelen: `FINAPP_DB`, `FINAPP_HOST`, `FINAPP_PORT`,
   `FINAPP_PASSWORD`, `FINAPP_NO_PASSWORD`, `FINAPP_USER`,
