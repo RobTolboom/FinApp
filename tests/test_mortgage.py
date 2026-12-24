@@ -244,7 +244,7 @@ class CorrectieInvoer(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             self.store.mortgage_action({"action": "add_corr", "id": self.id + 1, "date": "2024-06-30",
                                         "balance": "5000"})
-        self.assertEqual(str(ctx.exception), "Onbekend leningdeel")
+        self.assertEqual(str(ctx.exception), "Dit leningdeel bestaat niet meer; ververs de pagina")
 
     def test_einddatum_na_correctie_na_de_looptijd(self):
         self.add("2026-06-30")

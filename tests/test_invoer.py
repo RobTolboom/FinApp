@@ -29,6 +29,11 @@ TRACE_LINE = (r'^(FinApp: onverwachte fout bij POST (/api/[a-z_]+|\(onbekend pad
               r'|  File "[a-z_]+\.py", line \d+, in [A-Za-z_<>]+|Daarvoor:|)$')
 
 
+PART = {"action": "add_part", "name": "Deel", "principal": "1000", "rate": "4", "start": "2024-01-01",
+        "kind": "annuitair"}
+MORTGAGE = ("mortgage_parts", "mortgage_rates", "mortgage_corrections")
+
+
 class HttpBase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -200,6 +205,47 @@ class ValidRequestsTest(HttpBase):
         self.ok("/api/mortgage", {"action": "settings"})
         self.assertIs(self.store.settings()["mortgage_split"], False)
 
+    def test_mortgage_edges(self):
+        """De randen van de grenzen (#65, deel 1B) worden opgeslagen; de rente op 4 decimalen."""
+        for change in ({"years": "1"}, {"years": "50"}, {"years": ""}, {"rate": "0"}, {"rate": "20"},
+                       {"rate": "3,123456"}, {"start": "1900-01-01"}, {"start": "2200-12-31"}):
+            self.ok("/api/mortgage", dict(PART, **change))
+        parts = self.table("mortgage_parts")["mortgage_parts"]
+        self.assertEqual([p[3:6] for p in parts], [
+            (4.0, 12, "2024-01-01"), (4.0, 600, "2024-01-01"), (4.0, 360, "2024-01-01"), (0.0, 360, "2024-01-01"),
+            (20.0, 360, "2024-01-01"), (3.1235, 360, "2024-01-01"), (4.0, 360, "1900-01-01"),
+            (4.0, 360, "2200-12-31")])
+        pid = parts[0][0]
+        self.ok("/api/mortgage", {"action": "add_rate", "id": pid, "date": "2200-12-31", "rate": "1e-14"})
+        self.ok("/api/mortgage", {"action": "add_corr", "id": pid, "date": "2200-12-31", "balance": "0"})
+        self.assertEqual(self.table("mortgage_rates", "mortgage_corrections"),
+                         {"mortgage_rates": [(pid, "2200-12-31", 0.0)],
+                          "mortgage_corrections": [(pid, "2200-12-31", 0)]})
+        self.assertEqual(len(self.store.data()["mortgage"]["parts"]), 8)
+
+    def test_historic_part_stays_editable(self):
+        """Ongewijzigde velden van een ouder deel worden niet opnieuw gecontroleerd; een gewijzigd veld wel."""
+        c = sqlite3.connect(self.db)
+        for row in (("Oud", 5000000, 25.0, 6, "1890-01-01"), ("Klein", 5000000, 1e-14, 612, "2020-01-01")):
+            c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind)"
+                      " VALUES (?,?,?,?,?, 'annuitair')", row)
+        c.commit()
+        c.close()
+        self.assertEqual(len(self.store.data()["mortgage"]["parts"]), 2)     # 1e-14 laadt gewoon
+        old, tiny = self.table("mortgage_parts")["mortgage_parts"]
+        # zoals het formulier ze terugstuurt: term_months / 12, de rente als tekst
+        body = dict(PART, action="update_part", id=old[0], name="Oud deel", principal="50.000", rate="25",
+                    years=str(6 / 12), start="1890-01-01")
+        self.ok("/api/mortgage", body)
+        self.ok("/api/mortgage", dict(body, id=tiny[0], rate=repr(1e-14), years=str(612 / 12), start="2020-01-01"))
+        after = self.table("mortgage_parts")["mortgage_parts"]
+        self.assertEqual([p[1:6] for p in after], [("Oud deel", 5000000, 25.0, 6, "1890-01-01"),
+                                                   ("Oud deel", 5000000, 1e-14, 612, "2020-01-01")])
+        for change in ({"years": "0,75"}, {"years": "60"}, {"rate": "26"}, {"start": "1890-02-01"}):
+            with self.subTest(change=change):
+                self.bad("/api/mortgage", dict(body, **change))
+        self.assertEqual(self.table("mortgage_parts")["mortgage_parts"], after)
+
 
 class InvalidRequestsTest(HttpBase):
     """Ontbrekende velden, verkeerde typen of onleesbare waarden: 400."""
@@ -231,12 +277,43 @@ class InvalidRequestsTest(HttpBase):
 
     def test_mortgage_numbers(self):
         """Wat geen getal is, wordt geen ander getal: een %-teken mag alleen aan het eind van de rente."""
-        part = {"action": "add_part", "principal": "1000", "rate": "4", "start": "2024-01-01", "kind": "annuitair"}
         for change in ({"rate": "1%5"}, {"rate": "3%%"}, {"rate": "abc"}, {"rate": "nan"}, {"rate": "1e400"},
                        {"years": "3%0"}, {"years": "25%"}, {"years": "1e308"}, {"years": "inf"}, {"start": "morgen"}):
             with self.subTest(change=change):
-                self.bad("/api/mortgage", dict(part, **change))
+                self.bad("/api/mortgage", dict(PART, **change))
         self.assertEqual(self.table("mortgage_parts")["mortgage_parts"], [])
+
+    def test_mortgage_limits(self):
+        """Buiten de grenzen (#65, deel 1B): 400, en de tabellen veranderen niet."""
+        self.ok("/api/mortgage", PART)
+        pid = self.table("mortgage_parts")["mortgage_parts"][0][0]
+        before = self.table(*MORTGAGE)
+        cases = [dict(PART, **{k: v}) for k, vs in (
+            ("years", ("0", 0, "0,75", "30,04", "51", "-1")), ("rate", ("-0,00001", "20,00001", "-1")),
+            ("principal", ("0", "-5")), ("start", ("1899-12-31", "2201-01-01"))) for v in vs]
+        cases += [dict(PART, action="update_part", id=pid, years="51")]
+        cases += [{"action": "add_rate", "id": pid, "date": d, "rate": r}
+                  for d, r in (("2025-01-01", "20,00001"), ("2201-01-01", "4"))]
+        cases += [{"action": "add_corr", "id": pid, "date": d, "balance": b}
+                  for d, b in (("2025-01-01", "-1"), ("2201-01-01", "1000"), ("2023-12-31", "1000"))]
+        for body in cases:
+            with self.subTest(body=body):
+                self.bad("/api/mortgage", body)
+        self.assertEqual(self.table(*MORTGAGE), before)
+
+    def test_missing_part(self):
+        """Een leningdeel dat niet (meer) bestaat, geeft een 400 in plaats van 'gelukt'."""
+        self.ok("/api/mortgage", PART)
+        gone = self.table("mortgage_parts")["mortgage_parts"][0][0]
+        self.ok("/api/mortgage", {"action": "delete_part", "id": gone})
+        for pid in (gone, 999):
+            for body in (dict(PART, action="update_part", id=pid), {"action": "delete_part", "id": pid},
+                         {"action": "add_rate", "id": pid, "date": "2025-06-01", "rate": "3"},
+                         {"action": "add_corr", "id": pid, "date": "2025-06-30", "balance": "5000"}):
+                with self.subTest(pid=pid, action=body["action"]):
+                    self.assertEqual(self.bad("/api/mortgage", body),
+                                     "Dit leningdeel bestaat niet meer; ververs de pagina")
+        self.assertEqual(self.table(*MORTGAGE), {n: [] for n in MORTGAGE})
 
     def test_body_must_be_an_object(self):
         for path in app.POST_ROUTES[1:]:            # zonder /api/import
