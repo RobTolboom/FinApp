@@ -1,6 +1,7 @@
 # Plan: foutenlog voor onverwachte fouten op de server (#65)
 
-Datum: 2026-12-24. Concept, nog niet goedgekeurd. Het scherm komt eerst als
+Datum: 2026-12-24. Concept, bijgewerkt na de review door Codex (zie
+*Review*); nog niet goedgekeurd door de eigenaar. Het scherm komt eerst als
 voorstel op het canvas *FinApp – Schermen*; de sectie *Scherm* hieronder is
 daarvoor de beschrijving.
 
@@ -10,8 +11,8 @@ Gaat er op de server iets onverwachts mis, dan is dat nu achteraf niet na te
 gaan, zeker niet op de NAS, en krijgt de browser de tekst van de
 uitzondering te zien. Voortaan:
 
-1. komt elke onverwachte fout met tijdstip, verzoek en traceback op
-   `stderr`, dus in de terminal en in `docker logs`;
+1. komt elke onverwachte fout met foutcode, tijdstip, verzoek en de plek in
+   de code op `stderr`, dus in de terminal en in `docker logs`;
 2. bewaart de app de laatste 200 fouten in de database en zijn ze te zien
    onder Instellingen, met een knop om ze te wissen;
 3. krijgt de browser een algemene melding met een korte foutcode, dezelfde
@@ -28,29 +29,37 @@ Wat je invult, importeert of als wachtwoord gebruikt, komt nooit in het log.
     IBAN).
   - `ValueError` en `KeyError` → 400 met de tekst. Dat zijn de meldingen
     voor de gebruiker uit de controles (`validate_own_rule`, `_cents` en de
-    acties van `Store`), ongeldige JSON (ook `UnicodeDecodeError`) en een
-    ontbrekend veld.
+    acties van `Store`; 47 keer `raise ValueError`), ongeldige JSON (ook
+    `UnicodeDecodeError`) en een ontbrekend veld. Maar ook een `ValueError`
+    of `KeyError` door een fout in de code wordt zo een 400.
   - Elke andere `Exception` → 500 met `"Interne fout: <tekst>"`. Er komt
     niets op `stderr`: de fout is afgevangen en `log_message` staat uit.
-  - Vóór die `try` staan `int(Content-Length)` en `rfile.read()`. Een
-    ongeldige `Content-Length` (geen getal) geeft daar een `ValueError` die
-    nergens wordt afgevangen (zie hieronder).
+    Een JSON-array waar een object hoort (`[1, 2]` naar `/api/exclude`)
+    geeft zo een `TypeError` en dus een 500.
+  - Vóór die `try` staan het lezen van de lengte en `rfile.read()`. Alleen
+    `/api/rules` controleert `Content-Length` streng (precies één kop,
+    alleen cijfers, hooguit 8, grens 64 kB → 413). De andere routes doen
+    `int(Content-Length or 0)`: een ontbrekende lengte telt als 0 (dus
+    `{}`), een ongeldige (`abc`, `-1`) geeft een `ValueError` die nergens
+    wordt afgevangen (zie GET). Boven 50 MB → 413.
   - Na het uitvoeren maakt `do_POST` altijd het bewaarde antwoord van
     `/api/data` ongeldig (`cache.invalidate()`), ook bij een fout.
 - **GET** (`do_GET`): geen `try`. Een fout in `/api/data` (`DataCache.get`
   → `Store.data`) of bij een statisch bestand (`read_bytes`) gaat naar
   `socketserver.BaseServer.handle_error`. Die schrijft "Exception occurred
-  during processing of request from (ip, poort)" en de traceback naar
-  `stderr`; de browser krijgt geen antwoord, alleen een afgebroken
-  verbinding. Bij het openen staat er dan "Kan de gegevens niet laden" met
-  "Load failed" of "Failed to fetch", en de tabbladen werken niet meer
-  (`S.data` is leeg).
-- **Import** loopt via `POST /api/import` en valt dus onder POST. De
-  bestandsnaam komt uit de kop `X-Filename`; namen van bankexports bevatten
-  vaak een IBAN.
+  during processing of request from (ip, poort)" en de volledige traceback
+  naar `stderr`; de browser krijgt geen antwoord, alleen een afgebroken
+  verbinding. Bij het openen vervangt de frontend dan heel `main` door
+  "Kan de gegevens niet laden" met "Load failed" of "Failed to fetch", en
+  de tabbladen werken niet meer (`S.data` is leeg).
+- **Versturen** (`_send`): JSON maken, UTF-8, gzip, kopregels en schrijven
+  zitten in één functie; een fout daarin valt buiten elke `try`.
+- **Import** loopt via `POST /api/import`. De bestandsnaam komt uit de kop
+  `X-Filename`; namen van bankexports bevatten vaak een IBAN. In de
+  frontend staat de afsluitende `await reload()` van `importFiles()` buiten
+  elke `try`: mislukt die, dan verdwijnen de uitkomsten per bestand.
 - **Vooruit rekenen** na het starten (`DataCache.warm`) schrijft bij een
-  fout één regel naar `stderr`. Dat blijft zo: de eerste `GET /api/data`
-  daarna komt in het log.
+  fout één regel met de tekst van de uitzondering naar `stderr`.
 - **Starten**: een `DatabaseFout` stopt de app vóór de server luistert. Dat
   blijft een melding in de terminal.
 - **De frontend**: `api()` gooit een `Error` met `j.error` of "Er ging iets
@@ -76,88 +85,86 @@ Wat je invult, importeert of als wachtwoord gebruikt, komt nooit in het log.
 - De browser krijgt een algemene melding in plaats van de tekst van de
   uitzondering.
 
+Na de review door Codex zijn de orchestrator en Codex het eens met de zes
+aanbevelingen uit het eerste concept (eigen subtabblad, IBAN's vervangen,
+versie bij elke fout, UTC, toast van 10 seconden alleen bij een foutcode,
+strenge `Content-Length`). Wat de eigenaar nog moet kiezen, staat onder
+*Open keuzes*; de belangrijkste is hoeveel van de foutmelding wordt bewaard
+(optie A of B).
+
 ## Ontwerp
 
-### 1. Welke fouten in het log komen
+### 1. De grens tussen 400 en 500
 
-Verwacht, **niet** in het log (gedrag blijft gelijk):
+Een nieuwe uitzondering `InvoerFout(ValueError)` in `app/app.py` voor
+invoer die de gebruiker of de browser moet aanpassen. Dan:
 
-- 400: ongeldige JSON, `ValueError`, `KeyError`, `parsers.ImportFout`;
-- 401, 403 (host, inlog, ontbrekende `X-FinApp`), 404, 413;
-- een ongeldige `Content-Length`: wordt een nette 400 ("Ongeldige lengte
-  van het verzoek") in plaats van een afgebroken verbinding;
-- een verbroken verbinding (`ConnectionError`, zoals `BrokenPipeError` en
-  `ConnectionResetError`) bij lezen of versturen. Die gaat zoals nu naar
-  `handle_error` (alleen `stderr`); er valt niets meer te antwoorden.
+- **400, niet in het log:**
+  - `InvoerFout`: alle huidige `raise ValueError("<melding>")` in `Store`,
+    `validate_own_rule` en `_cents` worden `raise InvoerFout(...)`. Omdat
+    `InvoerFout` een `ValueError` is, blijven bestaande `except ValueError`
+    in de code werken.
+  - JSON en velden, dicht bij het inlezen: ongeldige JSON (ook
+    `UnicodeDecodeError` en te diep genest) → "Ongeldig verzoek: geen
+    geldige JSON"; geen object (een array, een getal) → "Ongeldig verzoek:
+    verwacht een JSON-object"; een ontbrekend of verkeerd soort veld →
+    "Ongeldig verzoek: veld <naam> ontbreekt of is ongeldig". Een kleine
+    hulpfunctie `_field(body, naam, soort)` doet dat in `_post` en in de
+    methoden van `Store` die velden uit `body` lezen (`int(...)`, datums,
+    lijsten). Elke plek wordt nagelopen; zie Taken.
+  - `parsers.ImportFout`: blijft 400 met de eigen tekst.
+  - De lengte van het verzoek (zie 2): 400 of 413.
+- **401, 403, 404**: zoals nu, niet in het log.
+- **500, in het log**: al het andere, ook een `ValueError` of `KeyError`
+  die niet als `InvoerFout` is bedoeld. Bijvoorbeeld `TypeError`,
+  `IndexError`, `sqlite3.OperationalError` ("database is locked",
+  "database or disk is full"), `sqlite3.DatabaseError` (beschadigde
+  database) of een `OSError` bij een statisch bestand.
+- **Een verbroken verbinding** (`ConnectionError`: `BrokenPipeError`,
+  `ConnectionResetError`, `ConnectionAbortedError`) bij het lezen van het
+  verzoek of het schrijven van het antwoord: niet in het log en geen
+  antwoord meer. Alleen bij die netwerk-I/O; een `ConnectionError` ergens
+  anders is gewoon onverwacht.
 
-Onverwacht, **wel** in het log: elke andere `Exception` tijdens het
-afhandelen van GET of POST, bijvoorbeeld `TypeError`, `IndexError`,
-`sqlite3.OperationalError` ("database is locked", "database or disk is
-full"), `sqlite3.DatabaseError` (beschadigde database) of een `OSError` bij
-een statisch bestand.
+### 2. De lengte van een POST
 
-Bekende beperking: een `ValueError` of `KeyError` die door een fout in de
-code ontstaat, telt als invoerfout en komt niet in het log. Dat is zo
-gebleven omdat `Store` die uitzonderingen bewust gebruikt voor meldingen aan
-de gebruiker.
+Voor alle POST-routes de strenge controle die `/api/rules` nu heeft, vóór
+`rfile.read()`:
 
-### 2. Afhandelen in de server
+- precies één kop `Content-Length`, alleen cijfers (`[0-9]{1,12}`, dus niet
+  negatief, geen `+`, geen `1e3`, niet leeg); anders 400 "Ongeldige lengte
+  van het verzoek";
+- **ontbreekt de lengte, dan 400** met dezelfde melding. De frontend stuurt
+  bij elk POST een lengte mee (`fetch` met een body). Nu telt een
+  ontbrekende lengte buiten `/api/rules` als 0;
+- grenzen, daarna 413: `/api/rules` 64 kB ("Verzoek te groot"),
+  `/api/import` 50 MB ("Bestand te groot"), de andere routes 50 MB
+  ("Verzoek te groot"), zoals nu;
+- een lengte groter dan wat er werkelijk komt: `rfile.read()` wacht dan tot
+  de browser de verbinding sluit; dat is nu ook zo en blijft buiten deze
+  wijziging.
 
-- `do_GET` en `do_POST` scheiden uitvoeren en versturen (zoals `do_POST` nu
-  al doet): het bepalen van het antwoord staat in een `try`, het versturen
-  erbuiten. Zo wordt een fout bij het versturen nooit als fout van de app
-  vastgelegd en wordt er nooit twee keer geantwoord.
-- In de `try` van GET en POST vangt één `except Exception` de onverwachte
-  fouten af en roept `self._fail(e)` aan: die legt de fout vast (zie 3) en
-  geeft `(500, {"error": <melding>, "code": <foutcode>})` terug.
-- De `Content-Length` wordt binnen de `try` gelezen, zodat een ongeldige
-  waarde 400 geeft.
-- `do_POST` blijft het bewaarde antwoord van `/api/data` in `finally`
-  ongeldig maken, ook bij een 500.
+### 3. Het antwoord in fasen
 
-### 3. Vastleggen zonder vastlopen
+`do_GET` en `do_POST` krijgen dezelfde vier fasen:
 
-Een nieuwe klasse `ErrorLog` in `app/app.py` (één per `Store`, als
-`store.errors`), met `record(method, route, exc)`, `list()` en `clear()`.
+1. **Controleren** (`_guard`, `X-FinApp`): zoals nu.
+2. **Uitvoeren**: de route afhandelen; voor POST ook de lengte en het
+   lezen van de body.
+3. **Voorbereiden**: van het antwoord bytes maken (`_prepare`: JSON, UTF-8,
+   gzip, kopregels). Fase 2 en 3 staan samen in één `try` met één
+   `except Exception` die `self._fail(e)` aanroept (zie 5). Een
+   `ConnectionError` uit `rfile.read()` wordt in fase 2 apart afgevangen:
+   dan stopt de afhandeling zonder antwoord en zonder log.
+4. **Versturen** (`_write`): `send_response`, kopregels, `wfile.write`. Is
+   het versturen begonnen, dan wordt er **nooit een tweede antwoord**
+   gestuurd. Een `ConnectionError` hier wordt genegeerd; een andere fout
+   wordt vastgelegd (zie 5), zonder antwoord.
 
-Volgorde in `record`:
-
-1. Een foutcode maken: zes tekens uit `ABCDEFGHJKMNPQRSTUVWXYZ23456789`
-   (zonder 0/O, 1/I/L) met `secrets.choice`. Niet uniek afgedwongen; met
-   het tijdstip erbij is een regel altijd terug te vinden.
-2. De velden opbouwen (zie 4) en ze **eerst naar `stderr`** schrijven, in
-   een eigen `try`: lukt `stderr` niet, dan gaat het verder.
-3. Daarna pas naar de database, in een eigen `try`. Mislukt dat, dan één
-   regel op `stderr`: "FinApp: fout ABC234 niet in het foutenlog bewaard
-   (OperationalError: database is locked)". Nooit een tweede poging en
-   nooit een nieuwe logregel over het loggen zelf.
-4. `record` gooit nooit een uitzondering en geeft altijd de code terug.
-
-Waarom dat niet vastloopt:
-
-- `record` neemt **nooit `Store.lock`**. Op het moment dat de handler de
-  fout afvangt, heeft de eigen thread het slot al losgelaten: alle
-  schrijfacties gebruiken `with self.lock, self.conn() as c:`, en `with`
-  laat het slot los voordat de uitzondering bij de handler aankomt (net zo
-  voor `DataCache._calc`). Een andere thread kan het slot wel hebben, bij
-  een lange import bijvoorbeeld; `record` wacht daar dan niet op. Ook als
-  later iemand `record` aanroept terwijl het slot vastgehouden wordt, kan
-  dat met een niet-herintredend slot niet vastlopen.
-- `record` opent een eigen verbinding met een korte wachttijd
-  (`sqlite3.connect(..., timeout=1.0)`) en sluit die altijd
-  (`contextlib.closing`). Heeft een andere verbinding de database op dat
-  moment voor schrijven vast, dan wacht `record` hooguit een seconde en
-  geeft het op (punt 3). Het antwoord aan de browser is dan hooguit een
-  seconde later.
-- Is de database zelf de oorzaak (vergrendeld, schijf vol, alleen-lezen,
-  beschadigd, de tabel weg), dan mislukt alleen stap 3. De fout staat al op
-  `stderr` en de browser krijgt gewoon zijn 500 met code.
-- Toevoegen en opruimen in één transactie: `INSERT`, daarna
-  `DELETE FROM error_log WHERE id <= (SELECT id FROM error_log ORDER BY id
-  DESC LIMIT 1 OFFSET 199)`. Twee gelijktijdige fouten worden door SQLite
-  na elkaar geschreven; er blijven er nooit meer dan 200.
-- `list()` en `clear()` nemen ook geen `Store.lock`, zodat het log ook te
-  lezen is als een lange import het slot heeft.
+De bestaande `except Exception` in `_post()` verdwijnt; de algemene
+afhandeling zit op één plek in `do_GET`/`do_POST`. `do_POST` maakt het
+bewaarde antwoord van `/api/data` nog steeds ongeldig in `finally` na
+fase 2, ook bij een 400 of 500, en vóór het versturen.
 
 ### 4. Wat er wordt vastgelegd
 
@@ -166,90 +173,225 @@ Tabel (in `SCHEMA`):
 ```sql
 CREATE TABLE IF NOT EXISTS error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
     code TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, error_type TEXT NOT NULL,
-    message TEXT NOT NULL, traceback TEXT NOT NULL, version TEXT NOT NULL DEFAULT '');
+    message TEXT NOT NULL DEFAULT '', traceback TEXT NOT NULL, version TEXT NOT NULL DEFAULT '');
 ```
 
-- `at`: tijdstip in UTC, `2026-12-24T13:05:09Z`. In Docker staat de klok
-  van de container vaak op UTC; de browser toont het in de eigen tijd.
-- `method`: `GET` of `POST`.
+- `at`: tijdstip in UTC, `datetime.now(timezone.utc)`, als
+  `2026-12-24T13:05:09Z`. De browser toont het in de eigen tijd.
+- `code`: de foutcode (zie 5).
+- `method`: `GET` of `POST`; leeg bij werk op de achtergrond.
 - `route`: `urlparse(self.path).path`, zonder querystring en fragment,
-  hooguit 200 tekens.
+  hooguit 200 tekens; bij werk op de achtergrond een vaste naam, zoals
+  `achtergrond: opwarmen`.
 - `error_type`: `type(e).__name__`, bijvoorbeeld `OperationalError`.
-- `message`: `str(e)`, hooguit 500 tekens.
-- `traceback`: `traceback.format_exception(type(e), e, e.__traceback__)`,
-  zonder lokale variabelen (de standaard; geen `capture_locals`), hooguit
-  20.000 tekens. Wordt het ingekort, dan blijft het eind staan: daar staat
-  de plek van de fout.
+- `traceback`: alleen **plekken in de code**, opgebouwd met
+  `traceback.extract_tb`: per regel bestand, regelnummer en functie, in de
+  vorm `File "app.py", line 1650, in _post`, zonder de regel broncode en
+  zonder lokale variabelen. Een bestand in `app/` staat er als `app.py`;
+  een bestand van Python zelf als `<python>/sqlite3/…`; anders alleen de
+  bestandsnaam. Zo komt er geen thuismap (met een gebruikersnaam) in het
+  log. Hooguit 100 regels; bij meer blijven de laatste staan. Met de
+  versie erbij is de broncode bij elke regel terug te vinden.
 - `version`: versie en de eerste 12 tekens van de codehash, zoals onder
-  Opslag (`1.2.0 · 3f2a…`). Zie de open keuzes.
+  Opslag (`1.2.0 · 3f2a9c1b7d4e`).
+- `message`: de **vrije tekst** van de uitzondering. Wat daarin komt,
+  hangt af van de keuze van de eigenaar:
+  - **Optie A (aanbevolen).** `stderr` en `docker logs` krijgen nooit vrije
+    tekst: alleen foutcode, tijdstip, methode, route, type, versie en de
+    plekken van de uitzondering zelf (zonder de keten van onderliggende
+    uitzonderingen). De tabel krijgt daarnaast de melding: `str(e)`, en van
+    elke onderliggende uitzondering (`__cause__`, `__context__`) het type
+    met de melding, met IBAN's vervangen door `[IBAN]` (ook met spaties,
+    zoals `NL00 ABCD 0123 4567 89`), samen ingekort tot 500 tekens. De
+    plekken van de keten staan ook in de tabel. Reden: de database bevat
+    al alle gegevens en het log is alleen te zien na inloggen; `docker
+    logs` staat buiten de gegevensmap op de NAS en blijft daar tot de
+    container verdwijnt.
+  - **Optie B.** Nergens vrije tekst, ook niet in de tabel. Alleen het type
+    en de plekken, en een vaste melding voor bekende fouten: een
+    `sqlite3.Error` waarvan de tekst precies één van een korte lijst is
+    ("database is locked", "database or disk is full", "attempt to write a
+    readonly database", "disk I/O error", "database disk image is
+    malformed"). Al het andere krijgt geen melding. Veiliger, maar bij een
+    onbekende fout mis je vaak de aanwijzing die in de melding stond.
 
-Niet vastgelegd: de inhoud van het verzoek, kopteksten (`Authorization`,
-`Cookie`, `X-Filename`, `Host`), de querystring, het IP-adres van de
-browser.
+Niet vastgelegd, in geen van beide opties: de inhoud van het verzoek,
+kopteksten (`Authorization`, `Cookie`, `X-Filename`, `Host`), de
+querystring, het IP-adres van de browser, lokale variabelen, broncode.
 
-Een melding of traceback kan toch een stukje invoer bevatten, omdat Python
-sommige waarden in de tekst van een uitzondering zet. Daarom:
-
-- is de melding ingekort;
-- worden IBAN's in melding en traceback vervangen door `[IBAN]` (een
-  eenvoudig patroon: twee letters, twee cijfers, 11 tot 30 letters of
-  cijfers), op `stderr` én in de tabel; zie de open keuzes;
-- staat het log alleen in de eigen database, net als de transacties zelf.
-
-`stderr` krijgt dezelfde velden:
+`stderr` krijgt per fout één blok (optie A en B gelijk):
 
 ```
 FinApp: onverwachte fout K7Q2MX bij POST /api/exclude (2026-12-24T13:05:09Z, versie 1.2.0 · 3f2a9c1b7d4e)
-Traceback (most recent call last):
-  …
-RuntimeError: voorbeeldfout bij opslaan
+RuntimeError
+  File "app.py", line 1650, in _post
+  File "app.py", line 1272, in set_exclude
 ```
 
-### 5. Routes
+### 5. Vastleggen zonder vastlopen of een tweede fout
+
+Een nieuwe klasse `ErrorLog` in `app/app.py` (één per `Store`, als
+`store.errors`) met `record(method, route, exc)`, `list()` en `clear()`.
+`_fail(e)` in de handler en `DataCache.warm()` gebruiken `record`.
+
+Volgorde in `_fail` en `record`:
+
+1. **Eerst de foutcode**: zes tekens uit `ABCDEFGHJKMNPQRSTUVWXYZ23456789`
+   (zonder 0/O, 1/I/L) met `secrets.choice`. Daarmee staat het antwoord
+   aan de browser al vast; het is een vaste tekst met alleen de code erin
+   en kan niet mislukken:
+   `{"error": "Er ging iets mis op de server (foutcode K7Q2MX). Kijk voor
+   meer informatie onder Instellingen → Foutenlog.", "code": "K7Q2MX"}`.
+   Niet uniek afgedwongen; met het tijdstip erbij is een regel altijd terug
+   te vinden.
+2. De velden opbouwen (zie 4), in een eigen `try`. Mislukt dat, dan blijven
+   code, tijdstip, methode, route en type over.
+3. **`stderr`**, in een eigen `try`.
+4. **De tabel**, in een eigen `try`, behalve als er een back-up wordt
+   teruggezet (zie 6). Mislukt het, dan één regel op `stderr`: "FinApp:
+   fout K7Q2MX niet in het foutenlog bewaard (OperationalError)", zonder
+   vrije tekst. Nooit een tweede poging en nooit een logregel in de tabel
+   over het loggen zelf.
+5. `record` gooit nooit een uitzondering en geeft altijd de code terug.
+
+Een fout in `GET /api/errors` of `POST /api/errors` zelf gaat alleen naar
+`stderr` (zelfde blok als hierboven), niet naar de tabel: die is op dat
+moment waarschijnlijk het probleem. De browser krijgt dezelfde 500 met
+code.
+
+**Begrensd wachten op databasevergrendeling:**
+
+- `record`, `list` en `clear` nemen **nooit `Store.lock`**. Op het moment
+  dat de handler een fout afvangt, heeft de eigen thread het slot al
+  losgelaten: alle schrijfacties gebruiken `with self.lock, self.conn() as
+  c:`, en `with` laat het slot los voordat de uitzondering bij de handler
+  aankomt (net zo voor `DataCache._calc`). Een andere thread kan het slot
+  wel hebben, bij een lange import bijvoorbeeld; het log wacht daar niet
+  op. Ook een latere aanroep terwijl het slot vastgehouden wordt, kan met
+  dit niet-herintredende slot dus niet vastlopen.
+- Elk van de drie opent een **eigen verbinding** met een korte wachttijd
+  (`sqlite3.connect(..., timeout=1.0, isolation_level=None)`), doet in
+  `finally` een `COMMIT` of `ROLLBACK` en sluit de verbinding expliciet.
+  Heeft een andere verbinding de database voor schrijven vast, dan wacht
+  het hooguit ongeveer een seconde en geeft het op. Het antwoord aan de
+  browser komt dan hooguit zo veel later.
+- Is de database zelf de oorzaak (vergrendeld, schijf vol, alleen-lezen,
+  beschadigd, de tabel weg), dan mislukt alleen stap 4.
+
+**De grens van 200**, in één transactie (`BEGIN IMMEDIATE`, zodat
+gelijktijdige aanroepen na elkaar schrijven):
+
+```sql
+INSERT INTO error_log (...) VALUES (...);
+DELETE FROM error_log WHERE id < (SELECT id FROM error_log ORDER BY id DESC LIMIT 1 OFFSET 199);
+```
+
+Met minder dan 200 regels geeft de subquery `NULL` en wordt er niets
+verwijderd; daarna blijven er precies 200, de nieuwste. `AUTOINCREMENT`
+zorgt dat een nieuwere fout altijd een hoger `id` heeft, ook na wissen.
+
+### 6. Koppelvlak met het terugzetten van een back-up (#17)
+
+Terwijl #17 een back-up terugzet, mag het log niet om SQLite-vergrendelingen
+concurreren, en mag er geen regel verloren gaan tussen de automatische kopie
+en het vervangen van de database (een regel die in die tussentijd in de oude
+database komt, is na het vervangen weg).
+
+- Deze PR legt de vlag aan: `Store.restoring = threading.Event()`, in
+  `Store.__init__`, standaard uit. Een `Event`, omdat lezen (`is_set()`)
+  nooit wacht en niets met `Store.lock` te maken heeft.
+- #17 zet de vlag met `store.restoring.set()` vóór de automatische kopie en
+  haalt hem in een `finally` weg met `store.restoring.clear()` als het
+  terugzetten klaar of mislukt is. Wordt #17 eerder gemerged, dan neemt
+  #65 de vlag van #17 over in plaats van een tweede te maken (bij `git
+  merge origin/main`); de naam en het gedrag blijven gelijk.
+- `ErrorLog` krijgt de `Store` mee en leest de vlag met
+  `self.store.restoring.is_set()`, zonder te wachten en zonder
+  `Store.lock`. Bestaat #17 nog niet, dan zet niemand de vlag en staat hij
+  altijd uit.
+- Staat de vlag aan:
+  - `record` doet stap 1 tot en met 3 zoals altijd, slaat stap 4 over en
+    schrijft "FinApp: fout K7Q2MX niet in het foutenlog bewaard (er wordt
+    een back-up teruggezet)" op `stderr`. Het wacht niet tot het
+    terugzetten klaar is;
+  - `list` en `clear` raken de database niet en geven 503 "Er wordt een
+    back-up teruggezet; probeer het zo opnieuw". Dat is een verwacht
+    antwoord en komt niet in het log.
+- Het vlagje is alleen voor het log. Of andere verzoeken tijdens het
+  terugzetten moeten wachten of worden geweigerd, bepaalt het plan van #17.
+
+### 7. Werk op de achtergrond
+
+`DataCache.warm()` gebruikt `record("", "achtergrond: opwarmen", e)` in
+plaats van de huidige regel met de tekst van de uitzondering. Een
+eenmalige fout bij het opwarmen blijft zo in het log zichtbaar; het
+volgende `GET /api/data` rekent gewoon opnieuw.
+
+### 8. Routes
 
 - `GET /api/errors` → `{"errors": [...], "max": 200}`, nieuwste eerst; elk
   item `{id, at, code, method, route, error_type, message, traceback,
-  version}`. Eigen route, dus het log zit niet in `/api/data` en
-  `/api/data` hoeft er niet voor opnieuw te rekenen.
+  version}`. Eigen route, dus het log zit niet in `/api/data`.
 - `POST /api/errors` met `{"action": "clear"}` → `{"ok": true}`; een
   andere actie → 400 "Onbekende actie". Zoals elk `POST`: met `X-FinApp: 1`
   en na de controles van host en inlog.
+- Tijdens het terugzetten van een back-up allebei 503 (zie 6).
 
-### 6. Het bewaarde antwoord van `/api/data`
+### 9. Het bewaarde antwoord van `/api/data`
 
+- De sleutel van `DataCache` blijft gelijk.
 - `record` roept `invalidate()` niet aan: de generatie gaat niet omhoog.
-- Het schrijven in de tabel verandert wel het databasebestand. De sleutel
-  van `DataCache` kijkt ook naar de toestand van dat bestand, dus de eerste
-  `GET /api/data` na een vastgelegde fout rekent één keer opnieuw. Dat is
-  bewust zo gelaten: fouten zijn zeldzaam, en een uitzondering in die
-  controle maakt het vangnet voor wijzigingen buiten de app zwakker.
+  Dat komt als opmerking in de docstring van `DataCache`: schrijven voor
+  diagnose (`error_log`) verandert de gegevens van `/api/data` niet en
+  hoeft het bewaarde antwoord niet ongeldig te maken.
+- Het schrijven in de tabel verandert wel het databasebestand, en de
+  sleutel kijkt ook naar dat bestand. De eerste `GET /api/data` daarna
+  rekent dus één keer opnieuw. Bewust zo gelaten: fouten zijn zeldzaam, en
+  een uitzondering in die controle zou het vangnet voor wijzigingen buiten
+  de app zwakker maken.
 - *Wissen* is een `POST` en maakt, zoals elk `POST`, het bewaarde antwoord
-  ongeldig. Eén keer opnieuw rekenen na het wissen is geen probleem; een
-  uitzondering op de regel "elk POST maakt ongeldig" zou meer kosten dan
-  opleveren.
+  ongeldig; één keer opnieuw rekenen daarna is geen probleem.
 
-### 7. De frontend
+### 10. De frontend
 
-- `api()` geeft de melding van de server door, met de code erin; bij een
-  500 met `code` zet het ook `err.code`.
-- `toast(msg, ms)`: een melding met een foutcode blijft 10 seconden staan
-  in plaats van 2,6, zodat de code te lezen is.
-- Een nieuw subtabblad *Foutenlog* onder Instellingen (zie *Scherm*). Het
-  laadt `/api/errors` pas bij het openen en hangt niet af van `S.data`.
-- Lukt het openen van de app niet (`/api/data` geeft een fout), dan staat
-  onder "Kan de gegevens niet laden" meteen het foutenlog. Instellingen is
-  dan niet te bereiken, omdat de tabbladen `S.data` nodig hebben.
+- `api()` geeft de melding van de server door en zet bij een antwoord met
+  `code` ook `err.code`.
+- Eén gedeelde functie `toastError(err)`: toont `err.message`, 10 seconden
+  als er een `err.code` is, anders 2,6 seconden zoals nu. Alle
+  `catch (err) { toast(err.message); }` gaan daarlangs. `toast(msg, ms)`
+  krijgt daarvoor een optionele duur.
+- Het subtabblad *Foutenlog* (zie *Scherm*):
+  - `errorLogHtml(state)` is een losse, synchrone functie die alleen HTML
+    opbouwt uit `{status: "laden" | "fout" | "klaar", errors, message}`;
+    elk veld uit de server gaat door `esc()`. Ze hangt niet af van
+    `S.data`.
+  - `loadErrorLog()` vraagt `/api/errors` op met een volgnummer, zoals
+    `reload()`: een antwoord dat binnenkomt na een nieuwere aanvraag (na
+    *Vernieuwen* of *Wissen*) wordt weggegooid, en een antwoord dat
+    binnenkomt terwijl een ander subtabblad open staat, verandert dat
+    tabblad niet.
+  - De knoppen (`data-errlog="refresh"`, `data-errlog="clear"`) worden in
+    de klikhandler afgehandeld vóór iets dat `S.data` nodig heeft. *Wissen*
+    vraagt eerst `confirm()`; daarna `POST /api/errors` en opnieuw laden.
+- **Een mislukte start**: niet meer heel `main` vervangen. Een eigen blok
+  bovenaan `main` (`#boot-error`) toont de melding, een knop *Opnieuw
+  proberen* en daaronder het paneel *Foutenlog*; de tabbladen blijven
+  verborgen tot de gegevens geladen zijn. *Opnieuw proberen* roept
+  `reload()` aan en haalt het blok weg als dat lukt.
+- **Import** (`importFiles()`): de uitkomst per bestand wordt bewaard en
+  getoond, ook als de afsluitende `reload()` mislukt; die staat nu ook in
+  een `try`. Mislukt hij, dan komt er onder de uitkomsten een regel met de
+  melding (met foutcode als die er is).
 
-### 8. Back-up (#17)
+### 11. Back-up (#17)
 
 Het foutenlog staat in de database en gaat dus mee in een back-up, en bij
 het terugzetten komt het log van de back-up terug. Dat is goed: het log
-bevat geen invoer, en wat er wel in staat (routes, tracebacks, een ingekorte
-melding) is minder persoonlijk dan de transacties in hetzelfde bestand. De
-fouten van vlak voor het terugzetten staan in de automatische kopie die #17
-vooraf maakt, en op `stderr`. Voor #17 één opmerking in dat plan: het
-foutenlog gaat mee, en een fout tijdens het terugzetten komt via dit log op
-`stderr` en in de tabel (van de database die er op dat moment is).
+bevat geen invoer, en wat er wel in staat, is minder persoonlijk dan de
+transacties in hetzelfde bestand. De fouten van vlak voor het terugzetten
+staan in de automatische kopie die #17 vooraf maakt, en op `stderr`; een
+fout tijdens het terugzetten komt alleen op `stderr` (zie 6). Voor #17 in
+dat plan: het foutenlog gaat mee, en #17 zet en wist `Store.restoring`.
 
 ## Omvang
 
@@ -258,12 +400,15 @@ Eén pull request op `feat/foutenlog` (vanuit het issue aangemaakt), met
 
 Wel:
 
-- `app/app.py`: `SCHEMA` (tabel `error_log`), klasse `ErrorLog`,
-  `do_GET`/`do_POST`/`_post` (uitvoeren en versturen gescheiden,
-  `_fail`, `Content-Length` binnen de `try`), routes `/api/errors`.
-- `app/static/app.js`: `api()`, `toast()`, subtabblad *Foutenlog*, het
-  foutenlog bij een mislukte start.
-- `app/static/style.css`: de tabel en de ingeklapte traceback.
+- `app/app.py`: `SCHEMA` (tabel `error_log`), `InvoerFout` en `_field`,
+  klasse `ErrorLog`, `Store.restoring`, `make_handler` (fasen, lengte,
+  `_fail`, `_prepare`, `_write`, routes `/api/errors`), `DataCache.warm`
+  en de docstring van `DataCache`; de `raise ValueError` in `Store`,
+  `validate_own_rule` en `_cents` worden `InvoerFout`.
+- `app/static/app.js`: `api()`, `toast()`, `toastError()`, subtabblad
+  *Foutenlog*, `#boot-error`, `importFiles()`.
+- `app/static/style.css`: de tabel, de ingeklapte plekken en het
+  startblok.
 - Tests (zie Taken).
 
 Niet:
@@ -271,10 +416,12 @@ Niet:
 - Geen logbestand, geen `logging`-configuratie, geen dependency.
 - Geen toegangslog van gewone verzoeken (`log_message` blijft uit).
 - Geen omzetting in `MIGRATIONS`, geen nieuwe `user_version`.
+- Het terugzetten zelf en het zetten van `Store.restoring`: dat is #17.
 - Fouten van de frontend zelf (JavaScript in de browser) vastleggen.
 - Een teller of waarschuwing elders in de app als er fouten zijn.
 - Kopiëren naar het klembord: werkt niet over gewone http op het
-  thuisnetwerk; de tekst in de traceback is wel te selecteren.
+  thuisnetwerk; de tekst is wel te selecteren.
+- Kleinere grenzen voor de grootte van JSON-verzoeken buiten `/api/rules`.
 - Wijzigingen in `README.md`: daar staat nu niets over fouten wat niet meer
   klopt.
 - `.github/workflows/`: geen wijziging nodig; een nieuw Python-testbestand
@@ -282,97 +429,210 @@ Niet:
 
 ## Taken
 
-1. Dit plan; Codex beoordeelt het; de eigenaar keurt het plan en het
-   voorstel op het canvas goed.
+1. Dit plan; Codex beoordeelt het (gedaan, zie *Review*); de eigenaar kiest
+   optie A of B en keurt het plan en het voorstel op het canvas goed.
 2. `SCHEMA`: tabel `error_log`.
-3. `ErrorLog` met `record`, `list`, `clear`, de grens van 200, inkorten,
-   IBAN's vervangen; `Store` maakt `self.errors` aan.
-4. `make_handler`: `_fail`, `do_GET` en `do_POST` met gescheiden uitvoeren
-   en versturen, `Content-Length` binnen de `try`, `ConnectionError`
-   doorlaten, de routes `/api/errors`.
-5. Frontend: `api()`, `toast()`, subtabblad *Foutenlog* (laden, lege
-   toestand, inklappen, *Vernieuwen*, *Wissen* met bevestiging), het log bij
-   een mislukte start; CSS.
-6. Tests in `tests/test_foutenlog.py` (nieuw). De server draait in een
+3. `InvoerFout` en `_field`. Elke plek in `_post` en in `Store` die velden
+   uit een verzoek leest (`body[...]`, `int()`, datums, lijsten), en elke
+   `raise ValueError`, nalopen en omzetten. Per route een test met een
+   ontbrekend veld, een verkeerd soort veld en een array als body: 400,
+   niet in het log.
+4. De lengte van een POST (Ontwerp 2).
+5. `ErrorLog` (Ontwerp 4 en 5), `Store.errors` en `Store.restoring`
+   (Ontwerp 6).
+6. `make_handler`: de fasen, `_fail`, `_prepare`, `_write`, de routes
+   `/api/errors`; de `except Exception` uit `_post()` weg.
+7. `DataCache.warm()` via `record`; de docstring van `DataCache`.
+8. Frontend (Ontwerp 10) en CSS.
+9. Tests in `tests/test_foutenlog.py` (nieuw). De server draait in een
    thread op een vrije poort met een wegwerpdatabase, zoals in
-   `tests/test_laadtijd.py`; elke `join()` en `wait()` heeft een
-   bovengrens. Een fout wordt opgewekt door een methode van `Store` te
-   vervangen (bijvoorbeeld `set_exclude` of `data`) door een functie die
-   `RuntimeError("voorbeeldfout")` gooit; `stderr` wordt opgevangen met
-   `contextlib.redirect_stderr`.
-   - POST met een fout → 500, `code` van zes tekens, `error` bevat de code
-     en niet "voorbeeldfout"; `GET /api/errors` heeft één regel met die
-     code, `POST`, `/api/exclude`, `RuntimeError`, "voorbeeldfout" en een
-     traceback; dezelfde code staat op `stderr`.
-   - GET `/api/data` met een fout → 500 met code in plaats van een
-     afgebroken verbinding; een fout bij een statisch bestand idem.
-   - Privacy: een verzoek met een herkenbare tekst in de body, een
-     wachtwoord via Basic-inlog, een `Cookie`, een `X-Filename` en een
-     querystring (`/api/data?iban=…`); geen van die waarden staat in de
-     tabel of op `stderr`, de route is zonder querystring.
-   - Een IBAN in de melding komt als `[IBAN]` in tabel en `stderr`.
-   - Verwachte fouten (ongeldige JSON, een `ValueError` uit `Store`, een
-     onbekende route, een ongeldige `Content-Length`, een geweigerde host)
-     komen niet in het log; de ongeldige `Content-Length` geeft 400.
-   - De grens: 205 keer `record` → 200 regels, de oudste vijf weg.
-   - *Wissen*: daarna een lege lijst; zonder `X-FinApp` → 403 en niets
+   `tests/test_laadtijd.py`. Elke `join()`, `wait()` en verbinding heeft
+   een bovengrens, en alles wat een test vastzet (sloten, transacties,
+   vervangen methoden, de vlag, de server) wordt in `finally` of met
+   `addCleanup` vrijgegeven. `stderr` wordt opgevangen met
+   `contextlib.redirect_stderr`. Een fout wordt opgewekt door een methode
+   van `Store` te vervangen door een functie die meteen gooit, dus vóór de
+   echte methode het slot zou nemen.
+   - **Fout bij POST** → 500 met een `code` van zes tekens; `error` is de
+     vaste tekst met die code. `GET /api/errors` heeft één regel met die
+     code, `POST`, `/api/exclude`, het type en de plekken; dezelfde code
+     staat op `stderr`.
+   - **Fout bij GET** `/api/data` en bij een statisch bestand → 500 met
+     code in plaats van een afgebroken verbinding.
+   - **Fout bij het voorbereiden** (een antwoord dat niet naar JSON kan) →
+     500 met code; **fout tijdens het versturen** → geen tweede antwoord,
+     wel in het log; **een verbroken verbinding** bij lezen en bij
+     versturen → niets in het log.
+   - **Privacy, per kanaal** (tabel, `stderr`, antwoord aan de browser): een
+     verzoek met een herkenbare tekst in de body, een wachtwoord via
+     Basic-inlog, een `Cookie`, een `X-Filename` en een querystring
+     (`/api/data?iban=…`), en een uitzondering waarvan de melding een
+     herkenbare tekst en een IBAN (met en zonder spaties) bevat, ook in een
+     onderliggende uitzondering (`raise … from …` en een fout in een
+     `except`). Nagaan wat waar wel en niet staat: met optie A staan de
+     meldingen alleen in de tabel, met de IBAN's als `[IBAN]`; op `stderr`
+     en in de browser geen enkele vrije tekst; nergens body, wachtwoord,
+     kopteksten, querystring of een pad buiten `app/`.
+   - **De grens van 400 en 500**: ongeldige JSON, een array als body, een
+     `InvoerFout` uit `Store`, een ontbrekend veld, een `ImportFout`, een
+     onbekende route en een geweigerde host komen niet in het log; een
+     `ValueError` en een `KeyError` die geen `InvoerFout` zijn, wel (500).
+   - **De lengte**, overgenomen uit `tests/test_own_rules.py`
+     (`test_size_limit`, `test_missing_or_double_length`) en nu voor een
+     JSON-route en `/api/import`: `-1`, `abc`, `1e3`, `+5`, leeg, `"9" *
+     5000`, ontbrekend en dubbel → 400; precies de grens → geen 413, één
+     byte erover → 413; niets in het log.
+   - **De grens van 200**: na 199, 200, 201 en 205 keer `record` staan er
+     199, 200, 200 en 200 regels, steeds de nieuwste. Ook met gelijktijdige
+     aanroepen (bijvoorbeeld 8 threads die elk 30 keer `record` doen, met
+     een `Barrier` om tegelijk te beginnen): precies 200, de 200 hoogste
+     `id`'s.
+   - **Wissen**: daarna een lege lijst; zonder `X-FinApp` → 403 en niets
      gewist; een onbekende actie → 400.
-   - Vastlopen: terwijl een testthread `Store.lock` vasthoudt, komt het
-     500-antwoord binnen de bovengrens en staat de fout in de tabel.
-     Terwijl een andere verbinding `BEGIN EXCLUSIVE` heeft, komt het
-     500-antwoord binnen een paar seconden, staat "niet in het foutenlog
-     bewaard" op `stderr` en werkt de server daarna gewoon verder.
-   - De database is de oorzaak: `record` met een verbinding die faalt
-     (alleen-lezen of een vervangen `connect`) gooit niets en geeft een
-     code terug.
-   - De cache: `record` verandert `DataCache._gen` niet.
-7. `tests/test_migrations.py`: een nieuwe database heeft `error_log`; een
-   bestaande database van de huidige versie zonder de tabel krijgt hem bij
-   de start, zonder back-up en met dezelfde `user_version` (zoals
-   `test_current_database_without_own_rules_gets_the_table`); een oude
-   database na het omzetten ook. `test_new_and_migrated_database_have_the_same_structure`
-   dekt de rest.
-8. JavaScript-tests in een bestaand bestand uit de JavaScript-job,
-   `tests/test_transacties_selectie.py` (dat gebruikt al `__fire` en
-   `__fetches`): het subtabblad vraagt `/api/errors` op; een lijst wordt
-   getoond met nieuwste eerst, HTML in melding en traceback is ontsnapt en
-   de traceback staat in een ingeklapt `<details>`; de lege toestand;
-   *Wissen* stuurt `{"action": "clear"}`. Geen nieuw testbestand, want dat
-   moet ook in `controle.yml`.
-9. Handmatig: de app met een wegwerpdatabase, een fout opwekken met een
-   tijdelijke wijziging die niet wordt gecommit, en het scherm in licht en
-   donker nalopen; ook de start met een falende `/api/data`.
-10. Canvas: voorstel volgens de sectie *Scherm*; na de merge *Ontwikkelversie
-    (main)* bijwerken (dat doet de orchestrator; deze agent raakt het canvas
-    niet aan).
+   - **Begrensd wachten**: terwijl een testthread `Store.lock` vasthoudt,
+     komt het 500-antwoord en staat de fout in de tabel. Terwijl een andere
+     verbinding de database met `BEGIN EXCLUSIVE` vasthoudt, duurt alleen
+     de aanroep van `record` hooguit de wachttijd plus een ruime marge,
+     staat "niet in het foutenlog bewaard" op `stderr`, en na het
+     vrijgeven wordt de volgende fout weer bewaard. Beide in de gewone
+     journalmodus én met `PRAGMA journal_mode=WAL`.
+   - **De database is de oorzaak**: `record` met een `connect` die faalt,
+     en met een alleen-lezen database, gooit niets en geeft een code terug;
+     `list()` die faalt → 500 met code en alleen een regel op `stderr`.
+   - **Terugzetten bezig**: met `store.restoring.set()` en een vervangen
+     `sqlite3.connect` die zou falen als hij wordt aangeroepen: `record`
+     geeft een code, er komt geen regel in de tabel, wel het blok en
+     "er wordt een back-up teruggezet" op `stderr`, en `record` wacht niet
+     (binnen een korte bovengrens klaar). `GET` en `POST /api/errors` geven
+     503 en komen niet in het log. Na `clear()` van de vlag wordt de
+     volgende fout weer bewaard. Standaard staat de vlag uit.
+   - **Achtergrond**: `Store.data` die één keer faalt → `warm()` legt de
+     fout vast met route `achtergrond: opwarmen`; het volgende `GET
+     /api/data` slaagt en de fout staat nog in het log.
+   - **De cache**: `record` verandert `DataCache._gen` niet.
+   - Tijden in de tests met `datetime.now(timezone.utc)`.
+10. `tests/test_migrations.py`: een nieuwe database heeft `error_log`; een
+    bestaande database van de huidige versie zonder de tabel krijgt hem bij
+    de start, zonder back-up en met dezelfde `user_version` (zoals
+    `test_current_database_without_own_rules_gets_the_table`); een oude
+    database na het omzetten ook; en fouten die er al staan, blijven bij
+    een tweede start bewaard.
+11. JavaScript-tests in een bestaand bestand uit de JavaScript-job,
+    `tests/test_transacties_selectie.py` (dat gebruikt al `__fire` en
+    `__fetches`). Een test die een antwoord nodig heeft, vervangt `fetch`
+    en `confirm` in de uitdrukking zelf.
+    - `errorLogHtml`: een lijst nieuwste eerst; HTML in elk veld is
+      ontsnapt; de plekken staan in een ingeklapt `<details>`; de lege
+      toestand; laden; een fout bij laden.
+    - Het subtabblad vraagt `/api/errors` op; een ouder antwoord na
+      *Vernieuwen* of *Wissen* wordt niet getoond; een antwoord na het
+      wisselen van subtabblad verandert dat tabblad niet.
+    - *Wissen*: met `confirm` → `true` gaat `{"action": "clear"}` weg, met
+      `false` niets.
+    - `toastError`: 10 seconden met `err.code`, 2,6 zonder.
+    - Een mislukte start: `main` blijft staan, `#boot-error` toont de
+      melding en het paneel; de knoppen werken zonder `S.data`.
+    - `importFiles`: een verwachte `ImportFout` (400), een onverwachte fout
+      in de parser (500 met code) en een mislukte `reload()`: de uitkomst
+      per bestand blijft zichtbaar.
+    Geen nieuw testbestand, want dat moet ook in `controle.yml`.
+12. Handmatig: de app met een wegwerpdatabase, een fout opwekken met een
+    tijdelijke wijziging die niet wordt gecommit, en het scherm in licht en
+    donker nalopen; ook de start met een falende `/api/data`.
+13. Canvas: voorstel volgens de sectie *Scherm*; na de merge
+    *Ontwikkelversie (main)* bijwerken (dat doet de orchestrator; deze agent
+    raakt het canvas niet aan).
 
 ## Risico's
 
 - **Gegevens in een melding.** Python zet soms waarden in de tekst van een
-  uitzondering. Beperkt door: verwachte invoerfouten komen niet in het log,
-  geen lokale variabelen, inkorten, IBAN's vervangen, alleen in de eigen
-  database. `docker logs` staat buiten de gegevensmap op de NAS en blijft
-  daar tot de container wordt verwijderd; daarom gelden dezelfde
-  beperkingen ook voor `stderr`.
-- **Vastlopen of een tweede fout.** Afgevangen door: nooit `Store.lock`,
-  een eigen verbinding met een korte wachttijd, `stderr` eerst, elk deel in
-  een eigen `try`, nooit loggen over het loggen. Getest met een vastgehouden
-  slot en een vergrendelde database.
+  uitzondering. Beperkt door: invoerfouten komen niet in het log; geen
+  lokale variabelen en geen broncode; paden ingekort; met optie A alleen
+  in de tabel, met IBAN's vervangen en ingekort; met optie B nergens.
+- **Een 400 die een 500 wordt.** Het omzetten naar `InvoerFout` raakt veel
+  plekken. Een plek die wordt vergeten, geeft voortaan de algemene
+  melding met foutcode in plaats van een duidelijke melding. Afgevangen
+  door het nalopen per route en de tests met ontbrekende en verkeerde
+  velden; een gemiste plek is daarna zichtbaar in het log.
+- **Een ontbrekende `Content-Length` wordt 400.** Een ander programma dat
+  FinApp zonder lengte aanroept, werkt dan niet meer. De frontend stuurt
+  altijd een lengte mee.
+- **Vastlopen of een tweede fout.** Afgevangen door: foutcode en antwoord
+  eerst, nooit `Store.lock`, eigen verbindingen met een korte wachttijd,
+  elk deel in een eigen `try`, nooit loggen over het loggen, nooit een
+  tweede antwoord, niet schrijven tijdens het terugzetten. Getest met een
+  vastgehouden slot, een vergrendelde database in beide journalmodi en de
+  vlag van #17.
+- **Samenloop met #17.** Beide PR's raken `Store`. De vlag heeft in beide
+  plannen dezelfde naam en hetzelfde gedrag; wie als tweede merget, neemt
+  die van de ander over bij `git merge origin/main`.
 - **Een stroom van dezelfde fout** (bijvoorbeeld bij elke keer openen).
-  De tabel blijft op 200 regels; `stderr` krijgt per verzoek één blok.
+  De tabel blijft op 200 regels; `stderr` krijgt per fout één kort blok.
 - **Eén keer extra rekenen** na een vastgelegde fout, omdat het
-  databasebestand verandert (zie Ontwerp 6). Bewust geaccepteerd.
-- **Een `ValueError` door een fout in de code** blijft een 400 zonder log
-  (zie Ontwerp 1).
+  databasebestand verandert (Ontwerp 9). Bewust geaccepteerd.
 - **Schemawijziging.** Alleen een nieuwe tabel met `CREATE TABLE IF NOT
   EXISTS`; een oudere FinApp negeert de tabel. Terug naar een oudere versie
   kan dus gewoon.
 - **Python 3.9.** Alleen standaardbibliotheek (`secrets`, `traceback`,
-  `datetime`, `contextlib`); geen nieuwere syntaxis.
+  `datetime`, `contextlib`, `threading`); geen nieuwere syntaxis.
+
+## Review
+
+Codex beoordeelde het eerste concept (c8a741a) op 24 december 2026:
+akkoord na aanpassingen. De orchestrator speelde punt 1 en 3 na; beide
+klopten. Verwerkt:
+
+1. **Bewaarlimiet**: `id <= … OFFSET 199` hield er 199 over; nu `id <`, in
+   één transactie met `BEGIN IMMEDIATE`, getest bij 199, 200, 201 en 205 en
+   met gelijktijdige aanroepen.
+2. **Privacy van de melding**: de eigenaar kiest tussen optie A (vrije
+   tekst alleen in de tabel, nooit op `stderr`) en optie B (nergens vrije
+   tekst); aanbeveling A. De traceback bestaat nu uit alleen plekken in de
+   code. Toegevoegd door deze agent: paden ingekort, zodat er geen thuismap
+   in het log komt. Getest per kanaal, ook met een onderliggende
+   uitzondering.
+3. **`Content-Length`**: de strenge controle van `/api/rules` geldt nu voor
+   alle POST-routes, vóór het lezen, met de grenzen en 413; een ontbrekende
+   lengte is 400. De testgevallen komen uit `tests/test_own_rules.py`.
+4. **Antwoord in fasen**: controleren, uitvoeren en voorbereiden binnen de
+   algemene afhandeling, versturen daarbuiten; nooit een tweede antwoord;
+   `ConnectionError` alleen bij netwerk-I/O genegeerd; de `except
+   Exception` in `_post()` verdwijnt.
+5. **Grens tussen 400 en 500**: `InvoerFout(ValueError)` voor validatie,
+   JSON- en veldfouten bij het inlezen, `ImportFout` blijft 400; een interne
+   `ValueError` of `KeyError` is nu onverwacht; een array als body geeft
+   400.
+6. **Wachten**: het criterium is nu "begrensd wachten op
+   databasevergrendeling"; `record`, `list` en `clear` met een eigen
+   verbinding, korte wachttijd, commit of rollback en expliciet sluiten.
+7. **Zelf falen**: de foutcode en het antwoord staan als eerste vast; fouten
+   in het loggen en in `/api/errors` alleen als veilige regel op `stderr`;
+   de nieuwe tekst voor de browser.
+8. **Opwarmen**: `warm()` via dezelfde logger, route `achtergrond:
+   opwarmen`, met een test.
+9. **Import in de frontend**: de afsluitende `reload()` in de bescherming,
+   uitkomsten per bestand bewaard, drie tests.
+10. **DataCache**: sleutel ongewijzigd; in de docstring dat schrijven voor
+    diagnose niet ongeldig hoeft te maken.
+11. **Migratietest**: ook dat bestaande fouten bij een tweede start blijven.
+12. **Tests**: fout vóór het slot, alleen de wachttijd van de logger meten,
+    beide journalmodi, bovengrenzen en vrijgeven in `finally`, UTC, een
+    synchrone `errorLogHtml` en een gesimuleerde bevestiging.
+13. **Frontend**: volgnummer bij het laden, één `toastError`, een paneel dat
+    zonder `S.data` werkt, `main` niet meer vervangen bij een mislukte
+    start, `esc()` om alle velden.
+
+Daarna vroeg de orchestrator om een koppelvlak met #17: tijdens het
+terugzetten van een back-up schrijft het log alleen naar `stderr`. Verwerkt
+in Ontwerp 6 (`Store.restoring`, een `threading.Event`, gelezen met
+`is_set()`, nooit wachten), met een test.
 
 ## Scherm
 
-Alle gegevens hieronder zijn verzonnen.
+Alle gegevens hieronder zijn verzonnen. Hieronder staat optie A; bij optie
+B vervalt de melding na het type in de kolom *Fout* en onder *Details*, en
+staat er alleen het type (of de vaste melding voor een bekende
+databasefout).
 
 ### Subtabblad
 
@@ -385,23 +645,24 @@ Foutenlog*.
 - Kop: **Foutenlog**
 - Uitleg (grijs, klein): "Onverwachte fouten op de server, nieuwste eerst.
   FinApp bewaart de laatste 200. Wat je invult of importeert en je
-  wachtwoord staan hier nooit in. In Docker staan dezelfde fouten ook in
-  `docker logs`."
-- Rechts boven het paneel, of onder de uitleg: knoppen **Vernieuwen** en
-  **Wissen**. *Wissen* vraagt eerst: "Alle 3 fouten uit het foutenlog
-  wissen?" (met het echte aantal). Daarna de toast "Foutenlog gewist".
-- Onder de knoppen, grijs: "3 fouten vastgelegd".
+  wachtwoord staan hier nooit in. In Docker staan de fouten, zonder
+  melding, ook in `docker logs`."
+- Onder de uitleg: knoppen **Vernieuwen** en **Wissen**. *Wissen* vraagt
+  eerst: "Alle 3 fouten uit het foutenlog wissen?" (met het echte aantal).
+  Daarna de toast "Foutenlog gewist".
+- Naast de knoppen, grijs: "3 fouten vastgelegd".
 - Tabel met vier kolommen:
 
 | Tijdstip | Foutcode | Verzoek | Fout |
 |---|---|---|---|
 | 24 dec 2026 14:05:09 | `K7Q2MX` | `POST /api/exclude` | **RuntimeError**: voorbeeldfout bij opslaan ▸ *Details* |
 | 23 dec 2026 09:41:52 | `P3WN8A` | `GET /api/data` | **OperationalError**: database is locked ▸ *Details* |
-| 20 dec 2026 21:17:03 | `HC4T2R` | `POST /api/import` | **IndexError**: list index out of range ▸ *Details* |
+| 20 dec 2026 21:17:03 | `HC4T2R` | `achtergrond: opwarmen` | **IndexError**: list index out of range ▸ *Details* |
 
   - *Tijdstip*: in de tijd van de browser, als `fmtDate` plus uur, minuut
     en seconde.
-  - *Foutcode* en *Verzoek*: in de monospace-letter (`.mono`).
+  - *Foutcode* en *Verzoek*: in de monospace-letter (`.mono`). Bij werk op
+    de achtergrond staat er geen methode.
   - *Fout*: het type vet, dan de melding; lange meldingen lopen door op de
     volgende regel.
   - *Details* is ingeklapt (`<details>`); uitgeklapt staat eronder, in
@@ -409,16 +670,16 @@ Foutenlog*.
 
     ```
     Versie 1.2.0 · 3f2a9c1b7d4e
-    Traceback (most recent call last):
-      File "/app/app.py", line 1650, in _post
-        return (200, store.set_exclude(body["uid"], bool(body.get("exclude"))))
-      File "/app/app.py", line 1272, in set_exclude
-        raise RuntimeError("voorbeeldfout bij opslaan")
     RuntimeError: voorbeeldfout bij opslaan
+      File "app.py", line 1650, in _post
+      File "app.py", line 1272, in set_exclude
     ```
 
+    Bij een onderliggende uitzondering staat die erboven, met een witregel
+    en "Daarvoor:" ervoor, net zo opgebouwd.
+
 - Op een smal scherm (telefoon) lopen *Verzoek* en *Fout* onder elkaar door
-  binnen de rij; de traceback scrollt horizontaal.
+  binnen de rij; de plekken scrollen horizontaal.
 
 ### Lege toestand
 
@@ -434,58 +695,79 @@ gecentreerd (`.empty`):
 - Tijdens het laden: "Foutenlog laden…" (grijs).
 - Lukt het laden niet: "Het foutenlog kon niet worden geladen (<melding>).
   In Docker staan de fouten ook in `docker logs`."
+- Tijdens het terugzetten van een back-up is dat: "Het foutenlog kon niet
+  worden geladen (Er wordt een back-up teruggezet; probeer het zo
+  opnieuw)."
 
 ### Melding in de browser
 
-- Bij een onverwachte fout tijdens een actie, als toast (10 seconden):
-  "Er ging iets mis op de server (foutcode K7Q2MX). De details staan onder
-  Instellingen → Foutenlog."
-- Bij het openen van de app, als `/api/data` een fout geeft: het bestaande
-  paneel "**Kan de gegevens niet laden**" met dezelfde zin, en daaronder
-  meteen het paneel *Foutenlog* zoals hierboven (met *Vernieuwen* en
-  *Wissen*), omdat Instellingen dan niet te openen is.
-- Bij een import: de bestaande foutregel per bestand ("<bestandsnaam>:
-  <melding>") met dezelfde zin als melding.
+- Bij een onverwachte fout tijdens een actie, als toast van 10 seconden:
+  "Er ging iets mis op de server (foutcode K7Q2MX). Kijk voor meer
+  informatie onder Instellingen → Foutenlog."
+- Andere meldingen (invoerfouten zonder foutcode) blijven 2,6 seconden.
+- Bij het openen van de app, als `/api/data` een fout geeft: bovenaan een
+  paneel "**Kan de gegevens niet laden**" met dezelfde zin en een knop
+  **Opnieuw proberen**, en daaronder meteen het paneel *Foutenlog* zoals
+  hierboven (met *Vernieuwen* en *Wissen*). De tabbladen zijn dan niet te
+  gebruiken; de kop van de app blijft staan.
+- Bij een import: de bestaande regel per bestand ("<bestandsnaam>:
+  <melding>") met dezelfde zin als melding. Lukt het verversen na de
+  import niet, dan blijven de regels per bestand staan, met daaronder:
+  "De gegevens konden niet opnieuw worden geladen: <melding>".
 
 ## Acceptatiecriteria
 
-- Een onverwachte fout bij GET of POST geeft een 500 met
-  `{"error": …, "code": …}`; de browser toont nooit de tekst van de
-  uitzondering.
+- Een onverwachte fout bij GET of POST, ook bij het voorbereiden van het
+  antwoord, geeft een 500 met `{"error": …, "code": …}` en de vaste tekst;
+  de browser krijgt nooit de tekst van de uitzondering en nooit twee
+  antwoorden.
 - Dezelfde fout staat met dezelfde code op `stderr` en in `error_log`, met
-  tijdstip, methode, route zonder querystring, type, melding en traceback.
+  tijdstip, methode, route zonder querystring, type, plekken en versie;
+  met optie A de melding alleen in de tabel, met IBAN's vervangen.
 - Inhoud van verzoeken, wachtwoorden, `Authorization`, `Cookie`,
-  `X-Filename` en querystrings staan nergens in het log of op `stderr`
-  (test).
-- Verwachte fouten (400, 401, 403, 404, 413) komen niet in het log.
-- Er blijven hooguit 200 fouten bewaard; *Wissen* maakt het log leeg.
-- Vastleggen loopt nooit vast en geeft nooit een tweede fout, ook niet als
-  `Store.lock` vastgehouden wordt of de database vergrendeld of onbruikbaar
-  is (tests met een bovengrens).
-- Vastleggen verandert de generatie van `DataCache` niet.
+  `X-Filename`, querystrings, lokale variabelen en paden buiten `app/`
+  staan nergens in het log of op `stderr` (test, per kanaal).
+- Invoerfouten (`InvoerFout`, JSON, velden, `ImportFout`, de lengte) geven
+  400 of 413 en komen niet in het log; een interne `ValueError` of
+  `KeyError` geeft 500 en komt er wel in.
+- Alle POST-routes controleren `Content-Length` zoals `/api/rules`.
+- Er blijven precies de laatste 200 fouten bewaard, ook bij gelijktijdige
+  fouten; *Wissen* maakt het log leeg.
+- Begrensd wachten op databasevergrendeling: vastleggen, lezen en wissen
+  nemen nooit `Store.lock` en wachten hooguit ongeveer een seconde op
+  SQLite; een fout in het loggen geeft nooit een tweede fout of een
+  hangend verzoek (tests, gewone journalmodus en WAL).
+- Met `Store.restoring` aan komt een fout wel op `stderr` en niet in de
+  tabel, zonder te wachten; standaard staat de vlag uit (test).
+- Een fout bij het opwarmen op de achtergrond staat in het log.
+- Vastleggen verandert de generatie en de sleutel van `DataCache` niet.
 - Een nieuwe en een bestaande database hebben de tabel na de start, zonder
-  omzetting, back-up of nieuwe `user_version` (test).
+  omzetting, back-up of nieuwe `user_version`; bestaande fouten blijven bij
+  een nieuwe start staan (test).
 - Instellingen → *Foutenlog* toont de fouten zoals op het canvas
   goedgekeurd, in licht en donker, met lege toestand; bij een mislukte
-  start staat het log onder de foutmelding.
+  start staat het log onder de melding en blijft de rest van de pagina
+  staan; na een import blijven de uitkomsten per bestand zichtbaar.
 - Alle tests slagen, ook de nieuwe; `node --check app/static/app.js`
   slaagt; `python3 tools/privacy_check.py` slaagt.
 
 ## Open keuzes
 
-1. **Plek**: een eigen subtabblad *Foutenlog* (aanbevolen) of een blok bij
-   *Opslag*. Eigen tabblad, omdat het log lang kan worden (tot 200 regels
-   met tracebacks), het pas laadt als je het opent, en *Opslag* door #17
-   al knoppen voor de back-up krijgt.
-2. **IBAN's vervangen** door `[IBAN]` in melding en traceback, ook op
-   `stderr` (aanbevolen: goedkoop vangnet, zeker voor `docker logs`).
-3. **Versie bij elke fout** vastleggen en tonen onder *Details*
-   (aanbevolen: na bijwerken zie je of een fout van vóór of na de update
-   is). Het is een extra kolom, geen gevoelig gegeven.
-4. **Tijdstip in UTC** bewaren en in de tijd van de browser tonen
-   (aanbevolen: klopt ook als de container op UTC staat).
-5. **Toast met foutcode 10 seconden** in plaats van 2,6 (aanbevolen: anders
-   is de code niet te lezen).
-6. **Een ongeldige `Content-Length` wordt 400** in plaats van een
-   afgebroken verbinding (aanbevolen: klein, en anders kwam die invoerfout
-   als onverwachte fout in het log).
+Voor de eigenaar:
+
+1. **Hoeveel van de foutmelding bewaren**: optie A of B (Ontwerp 4).
+   Aanbevolen: **A**. Bij een onbekende fout is de melding vaak de enige
+   aanwijzing, en de tabel staat in dezelfde database als alle gegevens,
+   achter dezelfde inlog. `docker logs` krijgt in beide opties geen vrije
+   tekst.
+2. **Een ontbrekende `Content-Length` wordt 400** voor alle POST-routes
+   (Ontwerp 2). Aanbevolen: ja; de frontend stuurt altijd een lengte mee,
+   en het is gelijk aan `/api/rules`.
+3. **Knop *Opnieuw proberen*** bij een mislukte start (Ontwerp 10).
+   Aanbevolen: ja; nu moet je de pagina zelf verversen.
+
+Besloten na de review (Codex en de orchestrator eens met de aanbevelingen
+uit het eerste concept): eigen subtabblad *Foutenlog*; IBAN's vervangen als
+extra bescherming; versie bij elke fout; tijdstip in UTC, getoond in de
+tijd van de browser; een toast van 10 seconden alleen bij fouten met een
+foutcode; de strenge controle van `Content-Length`.
