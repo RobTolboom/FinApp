@@ -135,7 +135,9 @@ class Categorizer:
         self.rules = [(re.compile(p, re.I), cat, opt) for p, cat, opt in default_rules.RULES]
         # Uitkomst van de standaardregels per (zoektekst, richting, bron): de
         # lus hieronder hangt van niets anders af, en veel transacties delen
-        # dezelfde tekst (#45). None betekent: geen regel past.
+        # dezelfde tekst (#45). None betekent: geen regel past. Dit gaat ervan
+        # uit dat self.rules niet verandert en dat een Categorizer één ronde
+        # categoriseren meegaat (Store maakt er per berekening een nieuwe).
         self._rule_memo = {}
         # eigen regels uit de database, al gevalideerd; in de volgorde van de lijst
         self.own_rules = prepare_own_rules(own_rules)

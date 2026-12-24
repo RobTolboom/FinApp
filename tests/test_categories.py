@@ -426,10 +426,40 @@ class RuleMemoTest(unittest.TestCase):
     per transactie; de uitkomst moet gelijk zijn aan een Categorizer die
     niets onthoudt."""
 
-    def tx(self, uid, amount, tx_type, counterparty, description, source="bank"):
-        return {"uid": uid, "source": source, "tx_type": tx_type, "date": "2026-03-10", "amount": amount,
-                "counterparty": counterparty, "counterparty_iban": "", "merchant_key": counterparty.upper(),
-                "description": description, "country": ""}
+    def tx(self, uid, amount, tx_type, counterparty, description, source="bank", d="2026-03-10"):
+        return {"uid": uid, "source": source, "tx_type": tx_type, "date": d, "amount": amount,
+                "counterparty": counterparty, "counterparty_iban": "",
+                "merchant_key": (counterparty or "").upper(), "description": description, "country": ""}
+
+    def test_richting_bron_en_tekst(self):
+        """Vaste verwachtingen, los van de nieuwe code: richting (Salaris alleen
+        bij een bijschrijving), bron (een Amex-aflossing alleen bij de bank),
+        None tegenover de tekst 'None', hoofdletters en Unicode, en dezelfde
+        tekst binnen en buiten een vakantie."""
+        cats = rules.catalog()
+        vac = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
+        pin = " VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00"     # opmaak van een pinbetaling
+        cases = [
+            (self.tx("s1", 320000, "overboeking", "Voorbeeld BV", "salaris maart"), ("Salaris", "standaardregel")),
+            (self.tx("s2", -320000, "overboeking", "Voorbeeld BV", "salaris maart"),
+             ("Overig", "geen regel")),
+            (self.tx("x1", -50000, "overboeking", "American Express", "aflossing"),
+             ("Creditcard aflossing", "standaardregel")),
+            (self.tx("x2", -50000, "", "American Express", "aflossing", source="amex"), ("Overig", "geen regel")),
+            (self.tx("n1", -1000, "pin", None, "voorbeeld"), ("Overig", "geen regel")),
+            (self.tx("n2", -1000, "pin", "None", "voorbeeld"), ("Overig", "geen regel")),
+            (self.tx("u1", -4599, "pin", "ALBERT HEIJN 1234", "Straße İ"), ("Boodschappen", "standaardregel")),
+            (self.tx("u2", -4599, "pin", "albert heijn 1234", "Straße İ"), ("Boodschappen", "standaardregel")),
+            (self.tx("v1", -1850, "pin", "Thuisbezorgd", "Thuisbezorgd " + pin, d="2026-07-10"),
+             (engine.TRAVEL_CAT, "vakantie: Zomer")),
+            (self.tx("v2", -1850, "pin", "Thuisbezorgd", "Thuisbezorgd " + pin, d="2026-08-10"),
+             ("Bezorging & afhaal", "standaardregel")),
+        ]
+        txs = [t for t, _ in cases]
+        cz = engine.Categorizer(cats, {}, {}, [], [], vac)
+        cz.prepare(txs)
+        for t, want in cases:
+            self.assertEqual(cz.categorize(t), want, t["uid"])
 
     def test_zelfde_sleutel_eigen_terugval(self):
         cats = rules.catalog()

@@ -121,6 +121,8 @@ class NetworthTest(unittest.TestCase):
 
     def test_peildatum_voor_de_eerste_boeking(self):
         self.same([tx("2026-05-01", -100)], [bal(A1, "2026-05-31", 0)], "2026-04-15")
+        # ook met een beschadigd anker zonder datum: een lege reeks, zoals vroeger
+        self.same([tx("2026-05-01", -100)], [bal(A1, None, 0)], "2026-04-15")
 
     def test_waarderingen(self):
         assets = [{"id": 1, "name": "Woning", "side": "bezit", "sort": 0}, {"id": 2, "name": "Lening", "side": "schuld", "sort": 1}]

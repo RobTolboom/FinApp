@@ -12,11 +12,21 @@
   "2024",
   "2025"
  ],
+ "_redenen": [
+  "aflossing volgens hypotheekschema",
+  "eigen naam",
+  "eigen regel",
+  "eigen rekening",
+  "handmatig",
+  "standaardregel",
+  "tegenpartij-regel",
+  "vakantie"
+ ],
  "accounts": "26318b63f9f5029c11eec545468410133c78ae811d4dfce3d0b4cac26736d3fe",
  "categories": "7477e10fd40527d9804a1ba972bf1672a4de948b7440059321e4e2a35f49233c",
  "end_date": "b6bc126c7974c6cb5938dce094a4c44cecfadf0acc706f303467eb6aa297526b",
  "excluded_recurring": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
- "home": "5e3450554542235de350d84c6d69904dce73109d5ce71e37b836e843d88bc3a3",
+ "home": "df91692aac5df1c5ca3d4c2edb59a572e0e49d7b48ef3997a1c6052076260667",
  "imports": "ee2ead05ed61b7602fdb43a632c718ce296f080032ae8f506d83e8bf17090145",
  "labels": "f2d465dc62174a755de4b1497e7e452dd24703a27e3162605dc517a89938a8da",
  "merchant_rules": "e8be78909c4917b69db001265c417988e18b1b5de0dfc08aa3ef3228d25eb9dc",
@@ -29,6 +39,6 @@
  "sections": "fad21255bb4f9b280a4ebaf91b33a3d992b89b37d6b6f84862342c8d4a231f11",
  "settings": "23fbfcd64a6b35b858083542773f2bcf0a5ca96676da8378988f2b56a3b0e0aa",
  "sources": "7faa499557815a27e1ddcee6c82ee6b87539131ba233bebe8c1cedd27255b4aa",
- "transactions": "de37e514da98e41d705e7c0b66d2a9930bff414e66d0bcb0eca1c7114355e420",
- "vacations": "2c9c57cb2163a043ddaa6fd11e94e2a42b4176a44ef9989e83cca2ac22a564fe"
+ "transactions": "988a746b7bbefada5c53cb99e9d98b27c4db4308bd0312b238bccc378f239a57",
+ "vacations": "79272403840d6e8bea146fa3112b3ec70dec8c14f2ada6987f203605e069e8f1"
 }

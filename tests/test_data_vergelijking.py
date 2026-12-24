@@ -1,7 +1,8 @@
 """Vergelijkingstest voor de versnellingen van #45 (PR 2).
 
 Bouwt met tools/demo_data.py tien jaar aan verzonnen gegevens op (seed 42,
-tot 30 november 2026), met eigen rekening en naam, een vakantie, een
+tot 30 november 2026), met eigen rekening en naam, een vakantie (die van de
+demogegevens, juli 2017, zodat de vakantiecorrectie meedoet), een
 hypotheekdeel met de hypotheeksplitsing, een woning met waarderingen, een
 tegenpartij-regel, een eigen regel, een handmatige keuze, een uitgesloten
 transactie en een label. Daarna rekent Store.data() met een vaste peildatum
@@ -62,7 +63,8 @@ def build(tmp):
         with open(os.path.join(demo, f), "rb") as fh:
             store.import_file(f, fh.read())
     store.save_settings({"own_ibans": [IBAN_SPAAR], "own_names": [EIGEN_NAAM]})
-    store.vacation({"name": "Lissabon", "start": "2024-07-06", "end": "2024-07-19"})
+    # tools/demo_data.py: twee weken vanaf de eerste zaterdag van juli in de periode
+    store.vacation({"name": "Lissabon", "start": "2017-07-01", "end": "2017-07-14"})
     store.vacation({"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"})
     store.mortgage_action({"action": "add_part", "name": "Deel 1", "principal": "250000", "rate": "3,5",
                            "years": "30", "start": "2023-06-01", "kind": "annuitair"})
@@ -72,7 +74,8 @@ def build(tmp):
     store.asset({"action": "value", "id": aid, "value": "402000", "date": "2026-06-01"})
 
     # vaste keuzes: de eerste transactie in uid-volgorde die aan de voorwaarde voldoet
-    txs = sorted(store.data()["transactions"], key=lambda t: t["uid"])
+    with mock.patch.object(app, "date", FakeDate):
+        txs = sorted(store.data()["transactions"], key=lambda t: t["uid"])
 
     def first(pred):
         return next(t for t in txs if pred(t))
@@ -104,6 +107,7 @@ def fingerprints(store):
         raw = json.dumps(v, ensure_ascii=False).encode("utf-8")
         out[k] = hashlib.sha256(raw).hexdigest()
     out["_aantal_transacties"] = len(d["transactions"])
+    out["_redenen"] = sorted({t["reason"].split(":")[0] for t in d["transactions"]})
     out["_jaareinden"] = sorted(d["recurring_year_end"])
     return out
 
@@ -117,6 +121,10 @@ class DataVergelijkingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             got = fingerprints(build(tmp))
         self.assertGreater(got["_aantal_transacties"], 4000)
+        # de situatie raakt alle stappen van het categoriseren
+        for reason in ("standaardregel", "eigen regel", "eigen rekening", "eigen naam", "tegenpartij-regel",
+                       "handmatig", "vakantie", "aflossing volgens hypotheekschema"):
+            self.assertIn(reason, got["_redenen"])
         self.assertEqual(sorted(got), sorted(want), "andere onderdelen")
         # per onderdeel, zodat de melding zegt wat er veranderd is
         for k in sorted(want):
