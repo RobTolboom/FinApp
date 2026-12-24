@@ -187,10 +187,6 @@ function matchesPick(pick, t, meta) {
   if (pick.cat) return t.category === pick.cat;
   return true;
 }
-function pickColor(pick, meta) {
-  if (pick.group) return ((S.data.sections || []).find((g) => g.name === pick.group) || {}).color || "#888";
-  return (meta[pick.cat] || {}).color || "#888";
-}
 
 // Opties per hoofdgroep. Zonder groups: een kop per groep (optgroup), want
 // een groep is dan niet te kiezen. Met groups (filters): de groep zelf als
@@ -279,12 +275,13 @@ function render() {
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + S.tab));
   const empty = !S.data.transactions.length;
   $("#period").disabled = empty;
-  // de periodekeuze geldt niet voor het Jaaroverzicht: dat heeft een eigen jaarkeuze (#100)
-  const ownCtl = S.tab === "year" && !empty;
+  // de periodekeuze geldt niet voor het Jaaroverzicht (eigen jaarkeuze, #100)
+  // en niet voor Trends (eigen horizon, #99)
+  const ownCtl = (S.tab === "year" || S.tab === "trends") && !empty;
   $("#period-box").hidden = ownCtl;
   const ctl = $("#tabctl");
   ctl.hidden = !ownCtl;
-  ctl.innerHTML = ownCtl ? yearPickHtml() : "";
+  ctl.innerHTML = !ownCtl ? "" : S.tab === "year" ? yearPickHtml() : horizonHtml();
   if (empty && !["import", "settings"].includes(S.tab)) {
     $("#tab-" + S.tab).innerHTML = `<div class="panel empty"><strong>Nog geen transacties</strong>
       Importeer eerst je exports van de bank en American Express.<br><br>
@@ -566,132 +563,334 @@ function niceStep(raw) {
   return 10 * p;
 }
 
-/* ---------- Trends */
-
-/* Som per maand van transacties die aan f voldoen (uitgaven positief). */
-function monthSums(months, f, sign = -1) {
-  const out = {};
-  months.forEach((k) => (out[k] = 0));
-  for (const t of S.data.transactions) {
-    if (t.excluded) continue;
-    const k = monthKey(t.date);
-    if (k in out && f(t)) out[k] += sign * t.amount;
-  }
-  return out;
-}
-
+/* Schaal voor een as van 0 tot boven max, met een rond getal per stap. */
 function axisScale(max) {
   const step = niceStep(Math.max(max, 1) / 4);
   return { step, top: Math.ceil(Math.max(max, 1) / step) * step };
 }
 
-/* Staafgrafiek met 1 of 2 series naast elkaar, optioneel een gemiddeldelijn. */
-function barChart(months, series, opts = {}) {
-  const W = opts.w || 640, H = opts.h || 230, pl = 56, pb = 26, pt = 12, pr = opts.avg != null ? 58 : 8;
-  const max = Math.max(1, ...series.flatMap((s) => months.map((k) => s.data[k])));
-  const { step, top } = axisScale(max);
-  const y = (v) => pt + (H - pt - pb) * (1 - Math.max(0, v) / top);
-  const cw = (W - pl - pr) / months.length;
-  const gap = 2, n = series.length;
-  const bw = Math.max(3, Math.min(n > 1 ? 16 : 30, (cw * 0.72 - gap * (n - 1)) / n));
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(opts.label || "")}">`;
-  for (let v = 0; v <= top; v += step) {
+/* ---------- Trends (#99) */
+
+const HORIZONS = [["2", "2 jaar", 24], ["5", "5 jaar", 60], ["all", "Alles", Infinity]];
+const NUM1 = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const pct1 = (v) => NUM1.format(v) + "%";
+
+/* De horizonkeuze in de kop, op de plek van de periodekeuze. */
+function horizonHtml() {
+  const h = S.trendHorizon || "all";
+  return `<div class="horizon"><span>Trends over</span><div class="subtabs" role="group" aria-label="Horizon">${HORIZONS.map(([v, label]) =>
+    `<button data-horizon="${v}" class="${v === h ? "active" : ""}" aria-pressed="${v === h}">${label}</button>`).join("")}</div></div>`;
+}
+
+/* Per maand, van de eerste maand met gegevens tot en met de laatste volledige
+   maand: uitgaven, inkomsten en uitgaven per hoofdgroep, en het gemiddelde
+   per maand over de 12 maanden tot en met die maand (null in de eerste 11).
+   Het gemiddelde gebruikt altijd alle gegevens; de horizon bepaalt alleen
+   wat er getoond wordt (keuze 10). Uitgesloten posten tellen niet mee. */
+function trendSeries() {
+  const txs = S.data.transactions, meta = catMeta();
+  if (!txs.length) return null;
+  const last = lastFullMonth(coverageEnd().through), first = monthKey(txs[txs.length - 1].date);
+  const months = first <= last ? monthsBetween(first, last) : [];
+  const idx = new Map(months.map((k, i) => [k, i]));
+  const zeros = () => months.map(() => 0);
+  const exp = zeros(), inc = zeros(), groups = Object.create(null), cats = Object.create(null);
+  for (const t of txs) {
+    if (t.excluded) continue;
+    const i = idx.get(monthKey(t.date));
+    if (i == null) continue;
+    if (t.kind === "expense") {
+      exp[i] -= t.amount;
+      const g = sectionOf(t.category, meta);
+      (groups[g] = groups[g] || zeros())[i] -= t.amount;
+      (cats[t.category] = cats[t.category] || zeros())[i] -= t.amount;
+    } else if (t.kind === "income") inc[i] += t.amount;
+  }
+  return { months, exp, inc, groups, cats, rollExp: rolling(exp), rollInc: rolling(inc), rate: savingsRate(inc, exp) };
+}
+
+/* Gemiddelde per maand over 12 maanden tot en met elke maand, met één
+   schuivend venster; null zolang er nog geen 12 maanden zijn. */
+function rolling(xs) {
+  let sum = 0;
+  return xs.map((v, i) => {
+    sum += v;
+    if (i >= 12) sum -= xs[i - 12];
+    return i >= 11 ? sum / 12 : null;
+  });
+}
+
+/* Spaarpercentage over de 12 maanden tot en met elke maand: 100 × (inkomsten
+   − uitgaven) / inkomsten; null zonder 12 maanden of bij inkomsten ≤ 0. */
+function savingsRate(inc, exp) {
+  let si = 0, se = 0;
+  return inc.map((v, i) => {
+    si += v; se += exp[i];
+    if (i >= 12) { si -= inc[i - 12]; se -= exp[i - 12]; }
+    return i >= 11 && si > 0 ? (100 * (si - se)) / si : null;
+  });
+}
+
+const sumRange = (xs, from, to) => { let s = 0; for (let i = Math.max(0, from); i < to; i++) s += xs[i]; return s; };
+
+/* Laatste 12 maanden en de 12 aansluitende maanden daarvoor (die alleen bij
+   minstens 24 maanden). */
+function trendKpis(ts) {
+  const n = ts.months.length;
+  if (n < 12) return null;
+  const cur = (xs) => sumRange(xs, n - 12, n), prev = (xs) => (n >= 24 ? sumRange(xs, n - 24, n - 12) : null);
+  return { exp: cur(ts.exp), inc: cur(ts.inc), prevExp: prev(ts.exp), prevInc: prev(ts.inc),
+    from: ts.months[n - 12], to: ts.months[n - 1], prevFrom: n >= 24 ? ts.months[n - 24] : null, prevTo: n >= 24 ? ts.months[n - 13] : null };
+}
+
+/* Verandering in procenten: null zonder vorige periode, "nieuw" als de
+   vorige periode 0 of minder was en nu uitgaven, "nvt" als beide 0 of minder
+   zijn en verschillen (bijvoorbeeld alleen terugbetalingen). */
+function changePct(cur, prev) {
+  if (prev == null) return null;
+  if (prev <= 0) return cur > 0 ? "nieuw" : cur === prev ? 0 : "nvt";
+  return ((cur - prev) / prev) * 100;
+}
+
+/* Kaartjes per hoofdgroep: bedrag per maand over de laatste 12 maanden, de
+   verandering tegenover de 12 maanden ervoor, het aandeel en het verloop. */
+function groupCards(ts) {
+  const n = ts.months.length, sections = (S.data.sections || []).filter((s) => s.kind === "expense");
+  if (n < 12) return [];
+  const cards = sections.map((s) => {
+    const xs = ts.groups[s.name];
+    if (!xs) return null;
+    const cur = sumRange(xs, n - 12, n), prev = n >= 24 ? sumRange(xs, n - 24, n - 12) : null;
+    if (!cur && !(prev > 0)) return null;
+    return { name: s.name, color: s.color, cur, prev, perMonth: cur / 12, change: changePct(cur, prev), roll: rolling(xs) };
+  }).filter(Boolean);
+  const pos = cards.reduce((a, c) => a + Math.max(0, c.cur), 0);
+  cards.forEach((c) => (c.share = pos > 0 ? (Math.max(0, c.cur) / pos) * 100 : null));
+  return cards.sort((a, b) => b.cur - a.cur);
+}
+
+/* Bronnen die binnen de gebruikte maanden later beginnen of eerder stoppen;
+   een bron waarvan alle rekeningen zijn afgesloten, telt niet. */
+function trendWarnings(firstK, lastK) {
+  const s = S.data.sources || {}, w = [];
+  for (const [name, src, key] of [["Bank", s.bank, "bank"], ["Amex", s.amex, "amex"]]) {
+    if (!src) continue;
+    const accts = (S.data.accounts || []).filter((a) => a.source === key), open = accts.filter((a) => !a.closed);
+    if (accts.length && !open.length) continue;
+    const to = open.length ? open.map((a) => a.to).sort().pop() : src.to;
+    if (monthKey(src.from) > firstK) w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de gemiddelden van daarvoor missen die posten.`);
+    if (monthKey(to) < lastK) w.push(`${name}-gegevens lopen tot ${fmtDate(to)}; de maanden daarna missen die posten.`);
+  }
+  return w;
+}
+
+/* Tekst en kleur bij een verandering uit changePct; "gelijk" alleen bij
+   precies 0, een kleine verandering met één decimaal. */
+const chgText = (c) => {
+  if (c == null) return { txt: "–", cls: "" };
+  if (c === "nieuw") return { txt: "nieuw", cls: "up" };
+  if (c === "nvt") return { txt: "niet in % te vergelijken", cls: "" };
+  if (c === 0) return { txt: "gelijk", cls: "" };
+  const a = Math.abs(c), sign = c > 0 ? "+" : "−";
+  const txt = a < 0.05 ? `${sign}<0,1%` : a < 1 ? `${sign}${NUM1.format(a)}%` : `${sign}${Math.round(a)}%`;
+  return { txt, cls: c > 0 ? "up" : "down" };
+};
+
+/* Lijngrafiek: het gemiddelde over 12 maanden als lijn, de losse maanden als
+   lichte punten, en een grijs vlak over de maanden zonder gemiddelde. */
+function trendLineChart(ts, from) {
+  const W = 1120, H = 300, pl = 64, pr = 16, pt = 14, pb = 34;
+  const ks = ts.months.slice(from), n = ks.length;
+  const pick = (xs) => xs.slice(from);
+  const exp = pick(ts.exp), inc = pick(ts.inc), re = pick(ts.rollExp), ri = pick(ts.rollInc);
+  const vals = [...exp, ...inc, ...re.filter((v) => v != null), ...ri.filter((v) => v != null)];
+  // de stap komt uit het hele bereik: bij vooral terugbetalingen ligt het
+  // grootste deel onder nul
+  const hi = Math.max(0, ...vals), lo0 = Math.min(0, ...vals);
+  const step = niceStep(Math.max(1, hi - lo0) / 4);
+  const top = Math.max(step, Math.ceil(hi / step) * step), lo = Math.floor(lo0 / step) * step;
+  const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - lo));
+  const cw = (W - pl - pr) / n, x = (i) => pl + cw * i + cw / 2;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Inkomsten en uitgaven, gemiddeld per maand over de 12 maanden tot en met elke maand">`;
+  for (let v = lo; v <= top; v += step) {
     s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
   }
-  const every = Math.ceil(months.length / 12);
-  months.forEach((k, i) => {
-    const x0 = pl + cw * i + (cw - (bw * n + gap * (n - 1))) / 2;
-    const tip = opts.tip ? opts.tip(k) : `${monthLabel(k)}: ` + series.map((se) => `${se.name} ${eur(se.data[k])}`).join(", ");
-    s += `<g class="hover"><title>${esc(tip)}</title>`;
-    s += `<rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
-    series.forEach((se, j) => {
-      const v = se.data[k], x = x0 + j * (bw + gap);
-      const h = Math.max(0, y(0) - y(v));
-      if (h > 0) s += `<path class="${se.cls}"${se.color ? ` style="fill:${se.color}"` : ""} d="${roundTop(x, y(v), bw, h)}"/>`;
-    });
-    s += `</g>`;
-    if (i % every === 0) s += `<text x="${pl + cw * i + cw / 2}" y="${H - 8}" text-anchor="middle">${monthLabel(k)}</text>`;
-  });
-  if (opts.avg != null) {
-    s += `<line class="avgline" x1="${pl}" x2="${W - pr}" y1="${y(opts.avg)}" y2="${y(opts.avg)}"/>`;
-    s += `<text class="avglabel" x="${W - pr + 6}" y="${y(opts.avg) - 2}">gem.</text>`;
-    s += `<text class="avglabel" x="${W - pr + 6}" y="${y(opts.avg) + 11}">${esc(EUR0.format(opts.avg / 100))}</text>`;
+  const noAvg = re.findIndex((v) => v != null);
+  const band = noAvg < 0 ? n : noAvg;
+  if (band > 0) {
+    s += `<rect class="startband" x="${pl}" y="${pt}" width="${cw * band}" height="${H - pt - pb}"/>`;
+    if (band >= 4) s += `<text x="${pl + 8}" y="${pt + 16}">${band === n ? "nog geen 12 maanden: nog geen gemiddelde" : `eerste ${band} maanden: nog geen gemiddelde over 12 maanden`}</text>`;
   }
+  ks.forEach((k, i) => {
+    const tip = `${monthLabel(k)}: uitgaven ${eur(exp[i])}${re[i] != null ? ` (gemiddeld ${eur(Math.round(re[i]))})` : ""}, inkomsten ${eur(inc[i])}${ri[i] != null ? ` (gemiddeld ${eur(Math.round(ri[i]))})` : ""}`;
+    s += `<g class="hover"><title>${esc(tip)}</title><rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
+    s += `<circle class="incm" cx="${x(i)}" cy="${y(inc[i])}" r="3"/><circle class="expm" cx="${x(i)}" cy="${y(exp[i])}" r="3"/></g>`;
+  });
+  const line = (xs, cls) => {
+    const pts = xs.map((v, i) => (v == null ? null : [x(i).toFixed(1), y(v).toFixed(1)])).filter(Boolean);
+    if (pts.length === 1) return `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="4" style="fill:var(${cls === "incl" ? "--ink" : "--exp"})"/>`;
+    return pts.length ? `<polyline class="${cls}" points="${pts.map((p) => p.join(",")).join(" ")}"/>` : "";
+  };
+  s += line(ri, "incl") + line(re, "expl");
+  if (re[n - 1] != null) {
+    const a = y(ri[n - 1]), b = y(re[n - 1]), up = a <= b;
+    s += `<text x="${x(n - 1)}" y="${a + (up ? -9 : 17)}" text-anchor="end" style="font-weight:600;fill:var(--ink)">${esc(EUR0.format(ri[n - 1] / 100))}</text>`;
+    s += `<text x="${x(n - 1)}" y="${b + (up ? 17 : -9)}" text-anchor="end" style="font-weight:600;fill:var(--exp)">${esc(EUR0.format(re[n - 1] / 100))}</text>`;
+  }
+  const every = Math.max(1, Math.ceil(n / 12));
+  ks.forEach((k, i) => { if ((n - 1 - i) % every === 0) s += `<text x="${x(i)}" y="${H - 12}" text-anchor="middle">${monthLabel(k)}</text>`; });
   return s + "</svg>";
 }
 
-/* Staaf met afgeronde bovenhoeken (4px), vlak op de basislijn. */
-function roundTop(x, y, w, h) {
-  const r = Math.min(4, w / 2, h);
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+/* Spaarpercentage als lijn; onderbroken waar het niet te berekenen is. */
+function rateChart(ts, from) {
+  const W = 880, H = 210, pl = 56, pr = 16, pt = 12, pb = 32;
+  const ks = ts.months.slice(from), r = ts.rate.slice(from), n = ks.length;
+  const vals = r.filter((v) => v != null);
+  const hi = Math.max(5, ...vals), lo0 = Math.min(0, ...vals);
+  const step = niceStep((hi - lo0) / 4), top = Math.ceil(hi / step) * step, lo = Math.floor(lo0 / step) * step;
+  const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - lo));
+  const cw = (W - pl - pr) / n, x = (i) => pl + cw * i + cw / 2;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Spaarpercentage over de 12 maanden tot en met elke maand">`;
+  for (let v = lo; v <= top + 1e-9; v += step) {
+    s += `<line class="${Math.abs(v) < 1e-9 ? "zero" : "gridline"}" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
+    s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(String(Math.round(v * 10) / 10).replace(".", ","))}%</text>`;
+  }
+  const band = r.findIndex((v) => v != null);
+  if (band > 0) s += `<rect class="startband" x="${pl}" y="${pt}" width="${cw * band}" height="${H - pt - pb}"/>`;
+  // onderbroken lijn: een nieuw stuk na elke maand zonder percentage
+  let seg = [];
+  const flush = () => {
+    if (seg.length === 1) { const [cx, cy] = seg[0].split(","); s += `<circle cx="${cx}" cy="${cy}" r="3" fill="var(--accent)"/>`; }
+    else if (seg.length) s += `<polyline class="rateline" points="${seg.join(" ")}"/>`;
+    seg = [];
+  };
+  r.forEach((v, i) => {
+    if (v == null) { flush(); return; }
+    seg.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    s += `<g class="hover"><title>${esc(`${monthLabel(ks[i])}: ${pct1(v)}`)}</title><rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/></g>`;
+  });
+  flush();
+  const ago = n - 13;
+  if (ago >= 0 && r[ago] != null) s += `<circle cx="${x(ago)}" cy="${y(r[ago])}" r="4" fill="var(--panel)" stroke="var(--accent)" stroke-width="2"/><text x="${x(ago)}" y="${y(r[ago]) - 10}" text-anchor="middle">${esc(pct1(r[ago]))}</text>`;
+  // het label onder de stip als die tegen de bovenrand zit
+  if (r[n - 1] != null) s += `<circle cx="${x(n - 1)}" cy="${y(r[n - 1])}" r="4.5" fill="var(--accent)"/><text x="${x(n - 1) - 8}" y="${y(r[n - 1]) < pt + 18 ? y(r[n - 1]) + 18 : y(r[n - 1]) - 9}" text-anchor="end" style="font-weight:600;fill:var(--accent)">${esc(pct1(r[n - 1]))}</text>`;
+  const every = Math.max(1, Math.ceil(n / 8));
+  ks.forEach((k, i) => { if ((n - 1 - i) % every === 0) s += `<text x="${x(i)}" y="${H - 12}" text-anchor="middle">${monthLabel(k)}</text>`; });
+  return s + "</svg>";
+}
+
+/* Klein verloop van één groep, op eigen schaal. */
+function sparkline(xs, color, label) {
+  const W = 196, H = 46, pts = xs.map((v, i) => [i, v]).filter(([, v]) => v != null);
+  if (!pts.length) return "";
+  const vs = pts.map(([, v]) => v), lo = Math.min(...vs), hi = Math.max(...vs);
+  const span = Math.max(1, pts[pts.length - 1][0] - pts[0][0]);
+  const x = (i) => 3 + ((W - 6) * (i - pts[0][0])) / span, y = (v) => (hi === lo ? H / 2 : 4 + (H - 8) * ((hi - v) / (hi - lo)));
+  const [li, lv] = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(label)}"><polyline class="spark" stroke="${color}" points="${pts.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="3" fill="${color}"/></svg>`;
 }
 
 function renderTrends() {
-  const r = periodRange();
-  const months = r.months, n = months.length;
+  const el = $("#tab-trends"), ts = trendSeries();
+  const n = ts ? ts.months.length : 0;
   if (!n) {
-    $("#tab-trends").innerHTML = `<div class="panel"><h2>Inkomsten en uitgaven</h2>
-      <p class="muted">Nog geen volledige maand in deze periode. Trends toont alleen volledige maanden.</p></div>`;
+    el.innerHTML = `<div class="panel"><h2>Uitgaven en inkomsten</h2><p class="muted">Nog geen volledige maand. Trends toont alleen volledige maanden.</p></div>`;
     return;
   }
   const meta = catMeta();
+  const hz = HORIZONS.find(([v]) => v === (S.trendHorizon || "all")) || HORIZONS[2];
+  const from = Math.max(0, n - hz[2]), shown = n - from;
+  // ook de maanden vóór de horizon die het eerste getoonde gemiddelde bepalen
+  const warns = trendWarnings(ts.months[Math.max(0, from - 11)], ts.months[n - 1]);
+  const k = trendKpis(ts), cards = groupCards(ts);
+  const span = `${monthLabel(ts.months[from])} t/m ${monthLabel(ts.months[n - 1])}`;
+  const fewer = shown < hz[2] && hz[2] !== Infinity ? ` · er zijn ${shown} maanden gegevens, minder dan ${hz[1]}` : "";
+  // colored: hoger in oranje, lager in blauw (alleen bij uitgaven)
+  const kpiChange = (cur, prev, colored) => {
+    if (prev == null) return `<div class="h">nog geen 12 maanden ervoor om mee te vergelijken</div>`;
+    if (prev <= 0) return `<div class="h">de 12 maanden ervoor: ${eur(prev, 1)}</div>`;
+    const c = ((cur - prev) / prev) * 100, cls = !colored || Math.abs(c) < 0.05 ? "" : c > 0 ? "up" : "down";
+    return `<div class="h ${cls}">${Math.abs(c) < 0.05 ? "gelijk aan" : `${NUM1.format(Math.abs(c))}% ${c > 0 ? "hoger" : "lager"} dan`} de 12 maanden ervoor (${eur(prev, 1)})</div>`;
+  };
 
-  // 1. Inkomsten tegenover uitgaven
-  const inc = monthSums(months, (t) => t.kind === "income", 1);
-  const exp = monthSums(months, (t) => t.kind === "expense");
-  const totInc = months.reduce((a, k) => a + inc[k], 0), totExp = months.reduce((a, k) => a + exp[k], 0);
-  const rate = totInc > 0 ? Math.round(((totInc - totExp) / totInc) * 100) : 0;
-
-  // 2. Categorie door de tijd
-  const expenseCats = S.data.categories.filter((c) => c.kind === "expense");
-  const totals = Object.create(null);
-  for (const t of S.data.transactions)
-    if (!t.excluded && t.kind === "expense" && months.includes(monthKey(t.date))) totals[t.category] = (totals[t.category] || 0) - t.amount;
-  const shownCats = expenseCats.filter((c) => totals[c.name] > 0);
-  const ranked = shownCats.map((c) => c.name).sort((a, b) => totals[b] - totals[a]);
-  const choices = new Set(shownCats.flatMap((c) => ["c:" + c.name, "g:" + c.section]));
-  // standaard de grootste uitgavencategorie behalve de woonlasten
-  if (!S.trendCat || !choices.has(S.trendCat)) {
-    const first = ranked.find((c) => c !== "Huur & hypotheek") || ranked[0];
-    S.trendCat = first ? "c:" + first : "";
-  }
-  const pick = parsePick(S.trendCat);
-  const cat = pick.label;
-  const catData = cat ? monthSums(months, (t) => matchesPick(pick, t, meta) && t.kind === "expense") : {};
-  const catAvg = cat ? months.reduce((a, k) => a + catData[k], 0) / n : 0;
-  const col = pickColor(pick, meta);
-
-  $("#tab-trends").innerHTML = `
+  // 1. Uitgaven en inkomsten
+  let html = warns.map((w) => `<div class="notice">${esc(w)}</div>`).join("") + `
     <div class="panel">
-      <div class="row" style="justify-content:space-between;align-items:baseline">
-        <h2 style="margin:0">Inkomsten en uitgaven</h2>
-        <span class="muted" style="font-size:13px">${monthLabel(r.from)} t/m ${monthLabel(r.to)}</span>
+      <div class="row spread">
+        <h2 style="margin:0">Uitgaven en inkomsten</h2>
+        <span class="muted" style="font-size:13px">${esc(span)} · gemiddeld per maand over de 12 maanden tot en met elke maand${esc(fewer)}</span>
       </div>
-      <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin:14px 0 10px">
-        <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(totInc, 1)}</div></div>
-        <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(totExp, 1)}</div></div>
-        <div class="kpi"><div class="l">${isDeficit(totInc - totExp) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(totInc - totExp) ? "deficit" : "surplus"}" style="font-size:20px">${eur(balanceShown(totInc - totExp), 1)}</div></div>
-        <div class="kpi"><div class="l">Spaarpercentage</div><div class="v" style="font-size:20px">${rate}%</div><div class="h">overschot als deel van inkomsten</div></div>
-      </div>
-      <div class="legend"><span><i class="sw-inc"></i>Inkomsten</span><span><i class="sw-exp"></i>Uitgaven</span></div>
-      ${barChart(months, [{ name: "inkomsten", data: inc, cls: "bar-inc" }, { name: "uitgaven", data: exp, cls: "bar-exp" }], {
-        label: "Inkomsten en uitgaven per maand", w: 1120, h: 280,
-        tip: (k) => `${monthLabel(k)}: inkomsten ${eur(inc[k])}, uitgaven ${eur(exp[k])}, overschot ${eur(inc[k] - exp[k])}` +
-          (inc[k] > 0 ? ` (${Math.round(((inc[k] - exp[k]) / inc[k]) * 100)}%)` : ""),
-      })}
-      <p class="muted" style="font-size:12px;margin:8px 0 0">Beweeg over een maand voor het overschot. Uitgesloten posten (auto, schenkingen) tellen niet mee.</p>
-    </div>
-
-    <div class="panel">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">Categorie door de tijd</h2>
-        <select id="trend-cat">${groupedOptions(shownCats, S.trendCat, { groups: true })}</select>
-      </div>
-      <p class="muted" style="font-size:12.5px;margin:6px 0 10px">${cat ? `Gemiddeld ${eur(catAvg, 1)} per maand, ${eur(catAvg * 12, 1)} per jaar` : ""}</p>
-      ${cat ? barChart(months, [{ name: cat, data: catData, cls: "bar-cat", color: col }], { label: cat + " per maand", avg: catAvg, h: 210 }) : ""}
-      <p style="margin:8px 0 0"><button class="link small" data-cat="${esc(S.trendCat || "")}">Transacties bekijken</button></p>
+      ${k ? `<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:14px 0 10px">
+        <div class="kpi"><div class="l">Uitgaven, laatste 12 maanden</div><div class="v sm">${eur(k.exp, 1)}</div>${kpiChange(k.exp, k.prevExp, true)}</div>
+        <div class="kpi"><div class="l">Inkomsten, laatste 12 maanden</div><div class="v sm">${eur(k.inc, 1)}</div>${kpiChange(k.inc, k.prevInc, false)}</div>
+        <div class="kpi"><div class="l">${isDeficit(k.inc - k.exp) ? "Tekort" : "Overschot"}, laatste 12 maanden</div><div class="v sm ${isDeficit(k.inc - k.exp) ? "deficit" : "surplus"}">${eur(balanceShown(k.inc - k.exp), 1)}</div>
+          <div class="h">${k.prevExp == null ? "nog geen 12 maanden ervoor om mee te vergelijken" : `de 12 maanden ervoor: ${isDeficit(k.prevInc - k.prevExp) ? "tekort " : ""}${eur(balanceShown(k.prevInc - k.prevExp), 1)}`}</div></div>
+      </div>` : `<p class="notice info" style="margin:12px 0">Nog geen 12 volledige maanden (${n} ${n === 1 ? "maand" : "maanden"}). Het gemiddelde begint bij de twaalfde maand; tot dan staan alleen de losse maanden in de grafiek.</p>`}
+      <div class="legend"><span><i style="background:var(--ink)"></i>Inkomsten</span><span><i style="background:var(--exp)"></i>Uitgaven</span><span><i class="dotkey"></i>losse maanden</span></div>
+      <div class="scroll-x">${trendLineChart(ts, from)}</div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Elk punt op de lijn is het gemiddelde per maand over de 12 maanden tot en met die maand; zo vallen een vakantie of een jaarlast niet op als uitschieter. Uitgesloten posten tellen niet mee.</p>
     </div>`;
+
+  // 2. Spaarpercentage
+  const rate = ts.rate[n - 1], ago = n >= 24 ? ts.rate[n - 13] : null;
+  html += `
+    <div class="panel">
+      <div class="row spread">
+        <h2 style="margin:0">Spaarpercentage</h2>
+        <span class="muted" style="font-size:13px">overschot als deel van de inkomsten, over de 12 maanden tot en met elke maand</span>
+      </div>
+      ${n < 12 ? '<p class="muted" style="margin:8px 0 0">Komt er na 12 volledige maanden.</p>' : `
+      <div class="ratebox">
+        <div class="kpi"><div class="l">Laatste 12 maanden</div><div class="v">${rate == null ? "–" : esc(pct1(rate))}</div>
+          <div class="h">${rate == null ? "niet te berekenen: de inkomsten in deze maanden zijn netto € 0 of minder" : n < 24 ? "nog geen jaar eerder om mee te vergelijken" : ago == null ? "een jaar eerder niet te berekenen" :
+            Math.abs(rate - ago) < 0.05 ? `gelijk aan een jaar eerder (${esc(pct1(ago))})` : `${NUM1.format(Math.abs(rate - ago))} procentpunt ${rate > ago ? "hoger" : "lager"} dan een jaar eerder (${esc(pct1(ago))})`}</div></div>
+        <div class="scroll-x">${rateChart(ts, from)}</div>
+      </div>`}
+    </div>`;
+
+  // 3. Hoofdgroepen door de tijd
+  const sel = cards.find((c) => c.name === S.trendGroup);
+  let detail = "";
+  if (sel) {
+    const rows = Object.keys(ts.cats).filter((c) => sectionOf(c, meta) === sel.name).map((c) => {
+      const xs = ts.cats[c];
+      return { c, cur: sumRange(xs, n - 12, n), prev: n >= 24 ? sumRange(xs, n - 24, n - 12) : null };
+    }).filter((r) => r.cur || r.prev).sort((a, b) => b.cur - a.cur);
+    const maxD = Math.max(1, ...rows.map((r) => (r.prev == null ? 0 : Math.abs(r.cur - r.prev))));
+    detail = `<div class="detail">
+      <div class="row spread"><h3 style="margin:0"><span class="dot" style="background:${sel.color}"></span>${esc(sel.name)} per categorie</h3>
+        <button class="link small" data-cat="${esc("g:" + sel.name)}" data-period="12">Transacties bekijken (laatste 12 maanden)</button></div>
+      <div class="scroll-x"><table class="cmp"><tr><th>Categorie</th><th class="num">12 mnd ervoor</th><th class="num">Laatste 12 mnd</th><th style="width:34%">Verschil</th></tr>
+      ${rows.map((r) => {
+        const d = r.prev == null ? null : r.cur - r.prev, w = d == null ? 0 : (Math.abs(d) / maxD) * 50;
+        const bar = d > 0 ? `<span class="dbar up" style="left:50%;width:${w}%"></span>` : d < 0 ? `<span class="dbar down" style="left:${50 - w}%;width:${w}%"></span>` : "";
+        const ch = chgText(changePct(r.cur, r.prev));
+        return `<tr><td><span class="dot" style="background:${(meta[r.c] || {}).color || "#999"}"></span><button class="link" data-cat="${esc("c:" + r.c)}" data-period="12" title="Transacties van de laatste 12 maanden">${esc(r.c)}</button></td>
+          <td class="num muted">${r.prev == null ? "–" : eur(r.prev, 1)}</td><td class="num">${eur(r.cur, 1)}</td>
+          <td>${d == null ? '<span class="muted">–</span>' : `<div class="dtrack"><span class="dmid"></span>${bar}</div><div class="dval ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d ? `${signed(d)} · ${ch.txt}` : "gelijk"}</div>`}</td></tr>`;
+      }).join("")}</table></div></div>`;
+  }
+  html += `
+    <div class="panel">
+      <div class="row spread">
+        <h2 style="margin:0">Hoofdgroepen door de tijd</h2>
+        <span class="muted" style="font-size:13px">gemiddeld per maand, 12 maanden voortschrijdend · elke groep op eigen schaal</span>
+      </div>
+      ${!cards.length ? `<p class="muted" style="margin:8px 0 0">${n < 12 ? "Komt er na 12 volledige maanden." : "Geen uitgaven in de laatste 12 maanden."}</p>` : `
+      <p class="muted" style="font-size:12.5px;margin:6px 0 12px">Laatste 12 maanden (${esc(monthLabel(k.from))} t/m ${esc(monthLabel(k.to))})${k.prevFrom ? ` tegenover de 12 maanden ervoor (${esc(monthLabel(k.prevFrom))} t/m ${esc(monthLabel(k.prevTo))})` : "; nog geen 12 maanden ervoor om mee te vergelijken"}. Kies een groep voor de categorieën.</p>
+      <div class="minis">${cards.map((c) => {
+        const ch = chgText(c.change);
+        return `<button class="mini ${c === sel ? "sel" : ""}" data-trendgroup="${esc(c.name)}" aria-pressed="${c === sel}">
+          <div class="gn"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</div>
+          <div class="gv">${eur(c.perMonth, 1)} <span class="gs">per maand</span></div>
+          <div class="chg ${ch.cls}">${c.change == null ? "nog geen jaar eerder" : c.change === "nvt" ? (c.prev === 0 ? "geen uitgaven een jaar eerder" : "niet in % te vergelijken met een jaar eerder") : `${ch.txt} t.o.v. een jaar eerder`}</div>
+          ${sparkline(c.roll.slice(from), c.color, `${c.name}, verloop over de getoonde maanden`)}
+          <div class="gs">${c.share == null ? "–" : esc(pct1(c.share))} van de uitgaven</div></button>`;
+      }).join("")}</div>${detail}`}
+    </div>`;
+  el.innerHTML = html;
 }
 
 
@@ -2172,6 +2371,17 @@ document.addEventListener("click", async (e) => {
       const again = [...document.querySelectorAll("#tab-overview [data-section]")].find((x) => x.dataset.section === b.dataset.section);
       if (again) again.focus();
     }
+    else if (b.dataset.horizon) {
+      S.trendHorizon = b.dataset.horizon; render();
+      const again = document.querySelector(`#tabctl [data-horizon="${b.dataset.horizon}"]`);
+      if (again && again.focus) again.focus();
+    }
+    else if (b.dataset.trendgroup) {
+      const g = b.dataset.trendgroup;
+      S.trendGroup = S.trendGroup === g ? "" : g; renderTrends();
+      const again = [...document.querySelectorAll("#tab-trends [data-trendgroup]")].find((x) => x.dataset.trendgroup === g);
+      if (again && again.focus) again.focus();
+    }
     else if (b.dataset.yeargroup) {
       const open = S.openYearGroups || (S.openYearGroups = new Set()), g = b.dataset.yeargroup;
       if (open.has(g)) open.delete(g); else open.add(g);
@@ -2318,7 +2528,6 @@ document.addEventListener("change", async (e) => {
   const f = S.txFilter;
   try {
     if (el.id === "period") { S.period = el.value; render(); }
-    else if (el.id === "trend-cat") { S.trendCat = el.value; renderTrends(); }
     else if (el.id === "f-cat") { f.cat = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-source") { f.source = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-flow") { f.flow = el.value; f.limit = 300; renderTx(); }
