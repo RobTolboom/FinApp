@@ -420,6 +420,77 @@ class VacationTest(unittest.TestCase):
         self.assertIn("Declaraties werkgever", {c["name"] for c in cats if c["section"] == "Overige uitgaven"})
 
 
+class RuleMemoTest(unittest.TestCase):
+    """#45: de uitkomst van de standaardregels wordt per (zoektekst, richting,
+    bron) onthouden. De terugval zonder regel gebruikt ook tx_type en blijft
+    per transactie; de uitkomst moet gelijk zijn aan een Categorizer die
+    niets onthoudt."""
+
+    def tx(self, uid, amount, tx_type, counterparty, description, source="bank", d="2026-03-10"):
+        return {"uid": uid, "source": source, "tx_type": tx_type, "date": d, "amount": amount,
+                "counterparty": counterparty, "counterparty_iban": "",
+                "merchant_key": (counterparty or "").upper(), "description": description, "country": ""}
+
+    def test_richting_bron_en_tekst(self):
+        """Vaste verwachtingen, los van de nieuwe code: richting (Salaris alleen
+        bij een bijschrijving), bron (een Amex-aflossing alleen bij de bank),
+        None tegenover de tekst 'None', hoofdletters en Unicode, en dezelfde
+        tekst binnen en buiten een vakantie."""
+        cats = rules.catalog()
+        vac = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
+        pin = " VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00"     # opmaak van een pinbetaling
+        cases = [
+            (self.tx("s1", 320000, "overboeking", "Voorbeeld BV", "salaris maart"), ("Salaris", "standaardregel")),
+            (self.tx("s2", -320000, "overboeking", "Voorbeeld BV", "salaris maart"),
+             ("Overig", "geen regel")),
+            (self.tx("x1", -50000, "overboeking", "American Express", "aflossing"),
+             ("Creditcard aflossing", "standaardregel")),
+            (self.tx("x2", -50000, "", "American Express", "aflossing", source="amex"), ("Overig", "geen regel")),
+            (self.tx("n1", -1000, "pin", None, "voorbeeld"), ("Overig", "geen regel")),
+            (self.tx("n2", -1000, "pin", "None", "voorbeeld"), ("Overig", "geen regel")),
+            (self.tx("u1", -4599, "pin", "ALBERT HEIJN 1234", "Straße İ"), ("Boodschappen", "standaardregel")),
+            (self.tx("u2", -4599, "pin", "albert heijn 1234", "Straße İ"), ("Boodschappen", "standaardregel")),
+            (self.tx("v1", -1850, "pin", "Thuisbezorgd", "Thuisbezorgd " + pin, d="2026-07-10"),
+             (engine.TRAVEL_CAT, "vakantie: Zomer")),
+            (self.tx("v2", -1850, "pin", "Thuisbezorgd", "Thuisbezorgd " + pin, d="2026-08-10"),
+             ("Bezorging & afhaal", "standaardregel")),
+        ]
+        txs = [t for t, _ in cases]
+        cz = engine.Categorizer(cats, {}, {}, [], [], vac)
+        cz.prepare(txs)
+        for t, want in cases:
+            self.assertEqual(cz.categorize(t), want, t["uid"])
+
+    def test_zelfde_sleutel_eigen_terugval(self):
+        cats = rules.catalog()
+        # dezelfde tekst, richting en bron; alleen tx_type verschilt
+        txs = [self.tx("a", 2500, "overboeking", "Voorbeeld Persoon", "nummer 12 voorbeeld"),
+               self.tx("b", 2500, "terugboeking kaart", "Voorbeeld Persoon", "nummer 12 voorbeeld"),
+               self.tx("c", -2500, "overboeking", "Voorbeeld Persoon", "nummer 12 voorbeeld"),
+               self.tx("d", -2500, "pin", "Voorbeeld Persoon", "nummer 12 voorbeeld"),
+               # een standaardregel past: voor beide tx_types dezelfde uitkomst
+               self.tx("e", -4599, "pin", "Albert Heijn 1234", "boodschappen"),
+               self.tx("f", -4599, "ideal", "Albert Heijn 1234", "boodschappen"),
+               self.tx("g", -4599, "pin", "Albert Heijn 1234", "boodschappen", source="amex")]
+        cz = engine.Categorizer(cats, {}, {}, [], [], [])
+        cz.prepare(txs)
+        got = [cz.categorize(t) for t in txs]
+        fresh = []
+        for t in txs:
+            one = engine.Categorizer(cats, {}, {}, [], [], [])
+            one.prepare(txs)
+            fresh.append(one.categorize(t))
+        self.assertEqual(got, fresh)
+        self.assertEqual(got[0], ("Overige inkomsten", "geen regel"))
+        self.assertEqual(got[1], ("Overig", "terugbetaling"))
+        self.assertEqual(got[2], ("Betalingen aan personen", "geen regel"))
+        self.assertEqual(got[3], ("Overig", "geen regel"))
+        self.assertEqual(got[4], got[5])
+        self.assertEqual(got[4][1], "standaardregel")
+        # één sleutel per (tekst, richting, bron)
+        self.assertEqual(len(cz._rule_memo), 4)
+
+
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

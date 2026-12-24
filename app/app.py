@@ -993,17 +993,25 @@ class Store:
                 continue
             anchor = max(anchors, key=lambda b: b["date"])
             months = _months(min(t["date"] for t in rows)[:7], today[:7])
+            # Het saldo op een einddatum is het ankersaldo plus alle boekingen
+            # na het anker tot en met die datum, of min alle boekingen na die
+            # datum tot en met het anker. Beide zijn gelijk aan
+            #     anker + som(t/m einddatum) - som(t/m ankerdatum),
+            # zodat één oplopende doorloop over de boekingen volstaat (#45).
+            # Een gesplitste hypotheektermijn telt met het oorspronkelijke bedrag.
             series = {}
-            for mk in months:
-                end = min(_month_end(mk), today)
-                bal = anchor["amount"]
-                for t in rows:
-                    amt = t.get("orig_amount", t["amount"])
-                    if end < t["date"] <= anchor["date"]:
-                        bal -= amt
-                    elif anchor["date"] < t["date"] <= end:
-                        bal += amt
-                series[mk] = bal
+            if months:
+                # op datum gesorteerd; bij een gelijke datum maakt de volgorde
+                # voor de som niet uit (gehele centen)
+                flow = sorted(((t["date"], t.get("orig_amount", t["amount"])) for t in rows), key=lambda x: x[0])
+                at_anchor = sum(amt for d, amt in flow if d <= anchor["date"])
+                i, upto = 0, 0
+                for mk in months:
+                    end = min(_month_end(mk), today)
+                    while i < len(flow) and flow[i][0] <= end:
+                        upto += flow[i][1]
+                        i += 1
+                    series[mk] = anchor["amount"] + upto - at_anchor
             accounts.append({"account": acct, "anchor_date": anchor["date"], "anchor": anchor["amount"],
                              "monthly": series})
         for a in assets:
