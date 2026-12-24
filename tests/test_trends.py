@@ -1,0 +1,272 @@
+"""Tests voor Trends (#99): het gemiddelde per maand over 12 maanden
+(trendSeries, rolling), het spaarpercentage (savingsRate), de kerncijfers
+(trendKpis), de kaartjes per hoofdgroep (groupCards), de bronmeldingen
+(trendWarnings), de horizon en de render met de horizon in de kop.
+
+De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md
+(Ontwerp #99, keuze 10). De functies staan in app/static/app.js; de test
+draait ze met node via jsdriver.py. Alle gegevens zijn verzonnen.
+
+Draaien vanuit de hoofdmap:
+    python3 -m unittest discover -s tests
+"""
+import calendar
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from jsdriver import JSTestCase  # noqa: E402
+from test_jaaroverzicht import data, months, tx  # noqa: E402  (alleen de hulpfuncties)
+
+
+def month_end(k):
+    y, m = int(k[:4]), int(k[5:7])
+    return "%s-%02d" % (k, calendar.monthrange(y, m)[1])
+
+
+def series(n, last="2026-11", exp=lambda i: 1000 * (i + 1), inc=lambda i: 300000, cat="Boodschappen"):
+    """n maanden tot en met 'last': per maand één uitgave en één inkomen met
+    bekende bedragen, zodat het gemiddelde met de hand na te rekenen is."""
+    y, m = int(last[:4]), int(last[5:7])
+    m0 = y * 12 + m - 1 - (n - 1)
+    ks = ["%04d-%02d" % divmod(m0 + i, 12) for i in range(n)]
+    ks = ["%s-%02d" % (k[:4], int(k[5:]) + 1) for k in ks]
+    out = []
+    for i, k in enumerate(ks):
+        if exp(i):
+            out.append(tx(k + "-10", -exp(i), cat, "Supermarkt"))
+        if inc(i):
+            out.append(tx(k + "-25", inc(i), "Salaris", "Werkgever"))
+    return ks, out
+
+
+def dataset(n, **kw):
+    ks, txs = series(n, **{k: v for k, v in kw.items() if k in ("last", "exp", "inc", "cat")})
+    extra = {k: v for k, v in kw.items() if k not in ("last", "exp", "inc", "cat")}
+    return ks, data(txs, end=month_end(ks[-1]), **extra)
+
+
+SERIES = "(() => { const t = trendSeries(); return t && { months: t.months, rollExp: t.rollExp, rate: t.rate }; })()"
+
+
+class Gemiddelde(JSTestCase):
+    def test_tegen_handberekening(self):
+        cases, expect = [], []
+        for n in (1, 11, 12, 13, 23, 24, 25):
+            ks, d = dataset(n)
+            cases.append({"data": d, "expr": SERIES})
+            exp = [1000 * (i + 1) for i in range(n)]
+            expect.append([None if i < 11 else sum(exp[i - 11:i + 1]) / 12 for i in range(n)])
+        for n, got, want in zip((1, 11, 12, 13, 23, 24, 25), self.run_js(cases), expect):
+            self.assertEqual(len(got["months"]), n)
+            for g, w in zip(got["rollExp"], want):
+                if w is None:
+                    self.assertIsNone(g, n)
+                else:
+                    self.assertAlmostEqual(g, w, places=6, msg=n)
+
+    def test_geen_gegevens(self):
+        d = data([tx("2026-01-10", -100, "Boodschappen")])
+        d["transactions"] = []
+        self.assertIsNone(self.run_js([{"data": d, "expr": SERIES}])[0])
+
+    def test_maand_zonder_uitgaven_telt_als_nul(self):
+        ks, d = dataset(13, exp=lambda i: 0 if i == 5 else 1200)
+        r = self.run_js([{"data": d, "expr": SERIES}])[0]
+        self.assertAlmostEqual(r["rollExp"][11], 1200 * 11 / 12)
+        self.assertAlmostEqual(r["rollExp"][12], 1200 * 11 / 12)
+
+    def test_onvolledige_maand_telt_niet_mee(self):
+        # gegevens tot 17 december: december is onvolledig en valt weg
+        ks, txs = series(13)
+        txs.append(tx("2026-12-05", -99900, "Boodschappen"))
+        r = self.run_js([{"data": data(txs, end="2026-12-17"), "expr": SERIES}])[0]
+        self.assertEqual(r["months"][-1], "2026-11")
+
+    def test_uitgesloten_tellen_niet_mee(self):
+        ks, txs = series(12)
+        txs.append(tx("2026-06-02", -500000, "Boodschappen", excluded=True))
+        r = self.run_js([{"data": data(txs, end="2026-11-30"), "expr": SERIES}])[0]
+        self.assertAlmostEqual(r["rollExp"][11], sum(1000 * (i + 1) for i in range(12)) / 12)
+
+
+class Spaarpercentage(JSTestCase):
+    def rate(self, inc, n=14):
+        ks, d = dataset(n, inc=inc, exp=lambda i: 100000)
+        return self.run_js([{"data": d, "expr": SERIES}])[0]["rate"]
+
+    def test_wisselende_inkomsten_en_maand_zonder_inkomen(self):
+        inc = lambda i: 0 if i == 3 else (500000 if i % 2 else 200000)  # noqa: E731
+        r = self.rate(inc)
+        for i in range(11, 14):
+            si = sum(inc(j) for j in range(i - 11, i + 1))
+            self.assertAlmostEqual(r[i], 100 * (si - 12 * 100000) / si)
+        self.assertEqual(r[:11], [None] * 11)
+
+    def test_geen_inkomsten_geeft_geen_percentage(self):
+        r = self.rate(lambda i: 0)
+        self.assertEqual(r, [None] * 14)
+
+    def test_negatief_percentage(self):
+        r = self.rate(lambda i: 50000)
+        self.assertAlmostEqual(r[-1], -100.0)
+
+
+KPIS = "trendKpis(trendSeries())"
+CARDS = ("groupCards(trendSeries()).map((c) => ({ name: c.name, cur: c.cur, prev: c.prev, perMonth: c.perMonth,"
+         " change: c.change, share: c.share }))")
+
+
+class Kerncijfers(JSTestCase):
+    def test_laatste_12_en_ervoor(self):
+        ks, d = dataset(25)
+        k = self.run_js([{"data": d, "expr": KPIS}])[0]
+        exp = [1000 * (i + 1) for i in range(25)]
+        self.assertEqual(k["exp"], sum(exp[13:]))
+        self.assertEqual(k["prevExp"], sum(exp[1:13]))
+        self.assertEqual((k["from"], k["to"], k["prevFrom"], k["prevTo"]), (ks[13], ks[24], ks[1], ks[12]))
+
+    def test_onder_24_maanden_geen_vergelijking(self):
+        ks, d = dataset(23)
+        k = self.run_js([{"data": d, "expr": KPIS}])[0]
+        self.assertIsNone(k["prevExp"])
+        self.assertIsNone(k["prevFrom"])
+
+    def test_onder_12_maanden_geen_kerncijfers(self):
+        ks, d = dataset(11)
+        self.assertIsNone(self.run_js([{"data": d, "expr": KPIS}])[0])
+
+
+class Kaartjes(JSTestCase):
+    def cards(self, extra, n=24):
+        ks, txs = series(n, exp=lambda i: 0)
+        txs += extra(ks)
+        return self.run_js([{"data": data(txs, end=month_end(ks[-1])), "expr": CARDS}])[0]
+
+    def test_volgorde_aandeel_en_verandering(self):
+        def extra(ks):
+            out = []
+            for i, k in enumerate(ks):
+                out.append(tx(k + "-03", -60000 if i >= 12 else -50000, "Huur & hypotheek"))   # Wonen +20%
+                out.append(tx(k + "-04", -20000, "Boodschappen"))                              # Huishouden gelijk
+                if i >= 12:
+                    out.append(tx(k + "-05", -10000, "Uit eten & drinken"))                    # Vrije tijd nieuw
+                else:
+                    out.append(tx(k + "-06", -5000, "Laden & tanken"))                              # Vervoer −100%
+            return out
+        c = {x["name"]: x for x in self.cards(extra)}
+        names = [x["name"] for x in self.cards(extra)]
+        self.assertEqual(names, ["Wonen", "Huishouden", "Vrije tijd", "Vervoer"])
+        self.assertAlmostEqual(c["Wonen"]["change"], 20.0)
+        self.assertAlmostEqual(c["Huishouden"]["change"], 0.0)
+        self.assertEqual(c["Vrije tijd"]["change"], "nieuw")
+        self.assertAlmostEqual(c["Vervoer"]["change"], -100.0)
+        self.assertEqual(c["Wonen"]["perMonth"], 60000)
+        total = 12 * (60000 + 20000 + 10000)
+        self.assertAlmostEqual(c["Wonen"]["share"], 100 * 12 * 60000 / total)
+        self.assertAlmostEqual(c["Vervoer"]["share"], 0.0)
+
+    def test_netto_negatieve_groep(self):
+        # Overige uitgaven: eerder € 100 per maand, nu één terugbetaling van
+        # € 1.500: de groep blijft staan, achteraan, met aandeel 0 en een
+        # verandering onder −100%
+        def extra(ks):
+            out = [tx(k + "-04", -20000, "Boodschappen") for k in ks]
+            out += [tx(ks[i] + "-05", -10000, "Winkelen") for i in range(12)]
+            out += [tx(ks[20] + "-05", 150000, "Winkelen")]
+            return out
+        cards = self.cards(extra)
+        c = {x["name"]: x for x in cards}
+        self.assertEqual([x["name"] for x in cards], ["Huishouden", "Overige uitgaven"])
+        self.assertEqual(c["Overige uitgaven"]["cur"], -150000)
+        self.assertAlmostEqual(c["Overige uitgaven"]["change"], -225.0)
+        self.assertAlmostEqual(c["Overige uitgaven"]["share"], 0.0)
+        self.assertAlmostEqual(c["Huishouden"]["share"], 100.0)
+
+    def test_onder_24_maanden_geen_verandering(self):
+        c = self.cards(lambda ks: [tx(k + "-04", -20000, "Boodschappen") for k in ks], n=18)
+        self.assertEqual([(x["name"], x["prev"], x["change"]) for x in c], [("Huishouden", None, None)])
+
+    def test_onder_12_maanden_geen_kaartjes(self):
+        self.assertEqual(self.cards(lambda ks: [tx(k + "-04", -20000, "Boodschappen") for k in ks], n=11), [])
+
+
+class Horizon(JSTestCase):
+    def html(self, d, horizon):
+        return self.run_js([{"data": d, "expr": "S.trendHorizon = %r; renderTrends(); __el('#tab-trends')" % horizon}])[0]
+
+    def test_horizon_en_minder_gegevens(self):
+        ks, d = dataset(36)
+        h2, h5, alle = self.html(d, "2"), self.html(d, "5"), self.html(d, "all")
+        self.assertIn("dec &#39;24 t/m nov &#39;26", h2)
+        self.assertIn("dec &#39;23 t/m nov &#39;26", h5)
+        self.assertIn("er zijn 36 maanden gegevens, minder dan 5 jaar", h5)
+        self.assertIn("dec &#39;23 t/m nov &#39;26", alle)
+        self.assertNotIn("minder dan", alle)
+        # bij 2 jaar loopt het gemiddelde vanaf de eerste getoonde maand (de
+        # oudere gegevens tellen mee): geen grijs vlak
+        self.assertNotIn("startband", h2.split("Spaarpercentage")[0])
+        self.assertIn("startband", alle.split("Spaarpercentage")[0])
+
+    def test_meldingen_onder_12_en_24(self):
+        out = {}
+        for n in (11, 23):
+            ks, d = dataset(n)
+            out[n] = self.html(d, "all")
+        self.assertIn("Nog geen 12 volledige maanden (11 maanden)", out[11])
+        self.assertIn("Komt er na 12 volledige maanden", out[11])
+        self.assertNotIn("Laatste 12 maanden", out[11])
+        self.assertIn("nog geen 12 maanden ervoor om mee te vergelijken", out[23])
+        self.assertIn("nog geen jaar eerder om mee te vergelijken", out[23])
+        self.assertNotIn("NaN", out[11] + out[23])
+        self.assertNotIn("undefined", out[11] + out[23])
+
+    def test_bronmelding(self):
+        # Amex begint pas in 2026; ook de maanden vóór de horizon die het
+        # eerste gemiddelde bepalen, tellen mee
+        ks, d = dataset(36, amex=("2026-01-05", "2026-11-28"))
+        w = self.run_js([{"data": d, "expr": "S.trendHorizon = '2'; renderTrends();"
+                                              "trendWarnings(trendSeries().months[13 - 11], trendSeries().months[35])"}])[0]
+        self.assertEqual(w, ["Amex-gegevens beginnen pas op 5 jan 2026; de gemiddelden van daarvoor missen die posten."])
+        ks, d = dataset(36, amex=("2023-12-02", "2026-11-28"))
+        self.assertEqual(self.run_js([{"data": d, "expr": "trendWarnings('2023-12', '2026-11')"}])[0], [])
+
+    def test_horizon_in_de_kop(self):
+        ks, d = dataset(24)
+        expr = ("S.tab = %r; render(); [$('#period-box').hidden, $('#tabctl').hidden,"
+                " __el('#tabctl').includes('data-horizon=\"all\" class=\"active\" aria-pressed=\"true\"')]")
+        out = self.run_js([{"data": d, "expr": expr % "trends"}, {"data": d, "expr": expr % "overview"}])
+        self.assertEqual(out, [[True, False, True], [False, True, False]])
+
+    def test_kiezen(self):
+        ks, d = dataset(24)
+        out = self.run_js([{"data": d, "expr":
+                            "S.tab = 'trends'; S.trendGroup = ''; render();"
+                            "__fire('click', { dataset: { horizon: '2' } });"
+                            "__fire('click', { dataset: { trendgroup: 'Huishouden' } });"
+                            "const h = __el('#tab-trends');"
+                            "const a = [S.trendHorizon, S.trendGroup, h.includes('Huishouden per categorie'),"
+                            " h.includes('data-cat=\"g:Huishouden\" data-period=\"12\"')];"
+                            "__fire('click', { dataset: { trendgroup: 'Huishouden' } });"
+                            "a.concat([S.trendGroup, __el('#tab-trends').includes('per categorie')])"}])[0]
+        self.assertEqual(out, ["2", "Huishouden", True, True, "", False])
+
+    def test_escaping_en_geen_oude_blokken(self):
+        ks, d = dataset(24)
+        d["sections"] = [dict(s) for s in d["sections"]]
+        for s in d["sections"]:
+            if s["name"] == "Huishouden":
+                s["name"] = "<b>Huis</b>"
+        d["categories"] = [dict(c, section="<b>Huis</b>") if c.get("section") == "Huishouden" else c for c in d["categories"]]
+        h = self.html(d, "all")
+        self.assertIn("&lt;b&gt;Huis&lt;/b&gt;", h)
+        self.assertNotIn("<b>Huis", h)
+        for old in ("Categorie door de tijd", "trend-cat", "Vergeleken met een jaar eerder"):
+            self.assertNotIn(old, h)
+
+
+if __name__ == "__main__":
+    unittest.main()

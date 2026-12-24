@@ -484,7 +484,8 @@ class Render(JSTestCase):
         expr = ("S.tab = %r; render(); [$('#period-box').hidden, $('#tabctl').hidden, __el('#tabctl').includes('year-pick')]")
         out = self.run_js([{"data": d, "expr": expr % "year"}, {"data": d, "expr": expr % "overview"},
                            {"data": d, "expr": expr % "trends"}])
-        self.assertEqual(out, [[True, False, True], [False, True, False], [False, True, False]])
+        # Trends heeft sinds #99 een eigen horizon in de kop (tests/test_trends.py)
+        self.assertEqual(out, [[True, False, True], [False, True, False], [True, False, False]])
 
     def test_lege_dataset(self):
         d = data([tx("2026-01-01", -1, "Boodschappen")])
@@ -513,7 +514,7 @@ class Render(JSTestCase):
 
     def test_trends_zonder_jaarvergelijking(self):
         html = self.run_js([{"data": data(base(), end="2026-11-30"), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
-        self.assertIn("Categorie door de tijd", html)
+        self.assertIn("Hoofdgroepen door de tijd", html)
         self.assertNotIn("Vergeleken met een jaar eerder", html)
         self.assertNotIn("review-year", html)
 
