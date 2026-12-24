@@ -5,6 +5,7 @@ vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
 Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
+En de melding bij het hypotheekpatroon op het tabblad Vermogen (#104).
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -13,6 +14,7 @@ gedeelde opzet in jsdriver.py. Alle gegevens zijn verzonnen.
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import json
 import os
 import sys
 import unittest
@@ -616,6 +618,49 @@ class Projecttotalen(JSTestCase):
                  data(whole, labels=LABELS, settings=on, mortgage=mort)]    # leningdeel, alleen ongesplitste termijn
         out = self.run_js([{"data": d, "expr": expr} for d in cases])
         self.assertEqual(out, [[True, False, True], [True, False, False], [True, False, False], [True, False, True]])
+
+
+class Hypotheekpatroon(JSTestCase):
+    """#104: het hypotheekpatroon zoekt letterlijk. Bevat het opgeslagen
+    patroon tekens die in een regex iets betekenden, dan staat er onder het
+    veld een melding (mortgageMatchNote); alleen | en gewone tekens niet."""
+
+    PART = {"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 3.5, "rates": [],
+            "corrections": [], "kind": "annuitair", "start": "2023-06-01", "term_months": 360,
+            "end_month": "2053-05", "balance_now": 19500000}
+    NOTE = "Het hypotheekpatroon zoekt nu letterlijk"
+
+    def test_tekens(self):
+        special = list(".*+?^${}()[]\\")
+        plain = ["", "HYPOTHE", "HYPOTHE|LENING", "A-B", "-", "|", "a b", "é", "B V"]
+        out = self.run_js([{"data": data(base()), "expr":
+                            "[%s, %s, mortgageMatchNote(undefined), mortgageMatchNote(null)]"
+                            % (json.dumps(["x" + c + "y" for c in special]) + ".map(mortgageMatchNote)",
+                               json.dumps(plain) + ".map(mortgageMatchNote)")}])[0]
+        self.assertEqual(dict(zip(special, out[0])), {c: True for c in special})
+        self.assertEqual(dict(zip(plain, out[1])), {p: False for p in plain})
+        self.assertEqual(out[2:], [False, False])
+
+    def render(self, settings):
+        mort = {"parts": [dict(self.PART)], "monthly_balance": {}, "interest_by_month": {}, "repaid_by_month": {}}
+        d = data(base(), end="2026-11-30", mortgage=mort, settings=dict({"own_ibans": []}, **settings))
+        return self.run_js([{"data": d, "expr": "localToday = () => '2026-11-20'; renderNetworth(); __el('#tab-networth')"}])[0]
+
+    def test_melding_bij_oud_regexpatroon(self):
+        html = self.render({"mortgage_split": True, "mortgage_match": "HYPOTHE.*BANK"})
+        self.assertIn(self.NOTE, html)
+        self.assertIn('value="HYPOTHE.*BANK"', html)
+        self.assertIn("width:24ch;max-width:100%", html)
+        self.assertIn("meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.", html)
+        self.assertIn("Tekens als . * ( ) [ ] en \\ zijn gewone tekens", html)
+        self.assertIn("pas het patroon zo nodig aan", html)
+
+    def test_geen_melding(self):
+        for st in ({"mortgage_split": True, "mortgage_match": "HYPOTHE|LENING"},
+                   {"mortgage_split": True, "mortgage_match": "HYPOTHE"}, {}):
+            html = self.render(st)
+            self.assertIn('id="m-match"', html)
+            self.assertNotIn(self.NOTE, html, st)
 
 
 if __name__ == "__main__":

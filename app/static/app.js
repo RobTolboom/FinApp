@@ -1189,10 +1189,20 @@ function mortgagePanel() {
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
       <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
       <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
-      Herkend aan de tekst <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:110px;padding:2px 6px"> in de omschrijving.
-      <button class="link small" data-savemsettings="1">opslaan</button></span>
-    </label>` : ""}
+      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.
+      <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px">
+        <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
+        <button class="link small" data-savemsettings="1">opslaan</button></span></span>
+    </label>
+    ${mortgageMatchNote(st.mortgage_match) ? `<p class="notice info" style="margin:8px 0 0">Het hypotheekpatroon zoekt nu letterlijk, zonder verschil tussen hoofd- en kleine letters. Tekens als . * ( ) [ ] en \\ zijn gewone tekens; alleen | betekent 'of'. Controleer of je hypotheektermijnen nog worden gesplitst en pas het patroon zo nodig aan.</p>` : ""}` : ""}
   </div>`;
+}
+
+// Het hypotheekpatroon zoekt letterlijk (#104); bevat het tekens die in een
+// regex iets betekenden, dan legt een melding uit hoe het nu werkt. Alleen |
+// (of) en gewone tekens zoals - geven geen melding.
+function mortgageMatchNote(pattern) {
+  return /[.*+?^${}()[\]\\]/.test(pattern || "");
 }
 
 function lineChart(series) {
