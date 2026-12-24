@@ -1,7 +1,8 @@
 # Plan: back-up downloaden en terugzetten (#17)
 
-Datum: 2026-12-24. Concept, twee keer beoordeeld door Codex (zie *Review*).
-De eigenaar keurt plan en canvas goed voordat er gebouwd wordt.
+Datum: 2026-12-24. Concept, drie keer beoordeeld door Codex (zie *Review*); bij de
+eindcontrole goedgekeurd. De eigenaar keurt plan en canvas goed voordat er
+gebouwd wordt.
 
 ## Doel
 
@@ -92,10 +93,25 @@ Python 3.9 van macOS, SQLite 3.54, wegwerpbestanden:
 - **`copy_db(src, dst, deadline)`**: `backup()` in stappen van 256
   pagina's, met een eigen bron- en doelverbinding (busy-timeout 200 ms) die
   in `finally` sluiten. De `progress`-callback geeft een `TimeoutError` als
-  de monotone klok de deadline (`COPY_DEADLINE`, 120 s) passeert, **behalve
-  bij `remaining == 0`**: dan is de laatste stap gedaan en wordt er nooit
-  meer afgebroken. `copy_db` houdt bij of die callback is gezien; dat is het
-  commitmoment (gebruikt in §4).
+  de monotone klok de deadline (`COPY_DEADLINE`, 120 s) passeert, maar
+  **alleen bij status `SQLITE_OK`, `SQLITE_BUSY` of `SQLITE_LOCKED`**: dan
+  is er nog niets vastgelegd en draait `sqlite3_backup_finish` de kopie
+  terug. Bij elke andere status gooit de callback nooit.
+- **Wat Python doorgeeft** (nagelezen in `Modules/_sqlite/connection.c`
+  van 3.9.0, 3.10.0, 3.11.0 en 3.12.0, en uitgeprobeerd met 3.9.6): na elke
+  `sqlite3_backup_step` roept Python de callback aan met `(status,
+  remaining, pagecount)`, waarbij `status` de returnwaarde van die stap is,
+  dus ook `SQLITE_DONE` (101) na de laatste stap en een foutcode als de stap
+  mislukt. Gooit de callback, dan roept Python `sqlite3_backup_finish` aan
+  en geeft de uitzondering door, ook na `SQLITE_DONE`: uitgeprobeerd, het
+  doel is dan wél vervangen. Keert `backup()` zonder fout terug, dan was de
+  laatste stap `SQLITE_DONE`. `remaining == 0` bewijst niets.
+- **De uitkomst van `copy_db`**, uit wat de callback zag en hoe `backup()`
+  eindigde: *gekopieerd* (`backup()` zonder fout, of `SQLITE_DONE` gezien);
+  *niet gekopieerd* (onze eigen `TimeoutError` bij `OK`/`BUSY`/`LOCKED`,
+  of een fout vóór de eerste stap); *onzeker* (al het andere, zoals een
+  stap die een foutcode gaf: dan is niet vast te stellen of de commit
+  gelukt is).
 - **Klok** (`time.monotonic`, `datetime.now`) vervangbaar in de `Store`,
   voor tests.
 - **Beveiligingskoppen**: één helper (`no-store`, `nosniff`, CSP) voor
@@ -139,10 +155,12 @@ direct weg):
 2. Openen met `file:<pad>?mode=ro&immutable=1`, `trusted_schema=OFF` en
    nalezen dat het 0 is (anders weigeren: te oude SQLite), plus de
    authorizer van fase *lezen* (zie hieronder).
-3. Objecten via `PRAGMA table_list` (SQLite 3.37+; anders `sqlite_master`):
-   alleen gewone tabellen en indexen, geen triggers, views, virtuele of
-   schaduwtabellen. Dan `integrity_check`, dan `user_version`: 0 tot en met
-   `len(MIGRATIONS)`.
+3. Objecten: **altijd** `sqlite_master` voor alle typen (`PRAGMA
+   table_list` toont geen triggers), met alleen `table` en `index`; geen
+   `trigger` of `view`, en geen tabel waarvan `sql` met `CREATE VIRTUAL`
+   begint. Daarnaast, waar beschikbaar (SQLite 3.37+), `PRAGMA table_list`:
+   alleen type `table`, geen `virtual` of `shadow`. Dan `integrity_check`,
+   dan `user_version`: 0 tot en met `len(MIGRATIONS)`.
 4. Verplichte tabellen per versie (`REQUIRED_TABLES`): versie 0
    `transactions`; versie 1 en 2 de 17 tabellen die `SCHEMA` sinds de eerste
    versie heeft. `own_rules` en later toegevoegde tabellen zijn niet
@@ -154,8 +172,14 @@ direct weg):
 | Fase | Toegestaan | Geweigerd |
 |---|---|---|
 | lezen (upload) | `SELECT`, lezen, een vaste lijst `PRAGMA`'s (`table_list`, `table_info`, `index_list`, `integrity_check`, `user_version`, `trusted_schema`) en functies (`count`, `min`, `max`, `typeof`, `length`) | al het andere, ook `ATTACH`, `DETACH`, schrijven |
-| werkkopie | daarbij schrijven, `CREATE TABLE`/`INDEX`, `ALTER TABLE`, transacties, `PRAGMA user_version` zetten | `ATTACH`, `DETACH`, triggers, views, virtuele tabellen, andere `PRAGMA`'s |
+| werkkopie | daarbij wat `SCHEMA` en `MIGRATIONS` echt doen: `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`/`INDEX`, `ALTER TABLE` (`ADD COLUMN` in `_migrate_1`), transacties, `PRAGMA table_info` en `user_version`, en de functies die daarbij nodig zijn (`like` uit `_migrate_1`, plus wat SQLite zelf voor `ALTER TABLE` aanroept), elk uitdrukkelijk in de lijst | `ATTACH`, `DETACH`, triggers, views, virtuele tabellen, andere `PRAGMA`'s en functies |
 | verse database | geen authorizer op de eigen verse database; de leesverbinding op de werkkopie houdt die van *werkkopie* | |
+
+De lijsten zijn vast in de code. Een test draait elke omzetting (vanaf
+versie 0 en vanaf versie 1, op de testbestanden uit *Testen*) onder de echte
+authorizer, zodat een handeling die ontbreekt meteen opvalt. Een nieuwe
+omzetting die iets anders nodig heeft, breidt de lijst uit (opmerking bij
+`MIGRATIONS`).
 
 **Werkkopie.** `copy_db` van de upload naar `finapp.tmp-work-…`; een eigen
 schrijfverbinding met `trusted_schema=OFF` en de authorizer; `SCHEMA` en de
@@ -221,28 +245,40 @@ alleen op hun eigen token.
    foutenlog is klaar, een nieuwe gaat alleen naar stderr. Lukt dat niet op
    tijd: mislukt vóór de vervanging.
 6. **Automatische kopie**: `copy_db` naar `finapp.tmp-backup-…`,
-   `integrity_check`, sluiten, rechten van de database, en dan onder de naam
-   `finapp.backup-v2-20261224-140512-voor-terugzetten.db`. Naam en
-   volgnummer met dezelfde helper als `_backup()`; het hernoemen overschrijft
-   nooit (`os.link` en dan het tijdelijke bestand weg; waar harde links niet
-   kunnen, `os.rename` na een controle op bestaan, onder `restore_lock`).
+   `integrity_check`, sluiten, rechten van de database. Dan publiceren onder
+   `finapp.backup-v2-20261224-140512-voor-terugzetten.db`, met naam en
+   volgnummer uit dezelfde helper als `_backup()`, en alleen op een manier
+   waarbij overschrijven onmogelijk is:
+   - `os.link(tmp, final)` en daarna `os.unlink(tmp)`; bestaat `final`
+     (`FileExistsError`), dan het volgende volgnummer;
+   - kan de map geen harde links (bijvoorbeeld `EPERM`, `ENOTSUP`): de naam
+     reserveren met `os.open(final, O_CREAT|O_EXCL|O_WRONLY, 0o600)`
+     (bestaat hij, dan het volgende volgnummer), de descriptor sluiten, en
+     `os.replace(tmp, final)` over dat eigen, gereserveerde bestand;
+   - lukt geen van beide: afbreken, "Je gegevens zijn niet veranderd".
+   Nooit `os.rename` na een controle op bestaan.
 7. **Vervangen**: `copy_db` van de verse database naar de live database, als
    laatste handeling op de database. Geen bestanden verwisselen: naam,
    eigenaar, rechten, ACL's en journaalmodus van de live database blijven.
 8. **Nacontrole** op een nieuwe verbinding: `quick_check`, `user_version`.
+   In WAL-modus daarna `PRAGMA wal_checkpoint(TRUNCATE)`, zodat de `-wal`
+   niet zo groot blijft als de verse database; lukt dat niet (een lezer),
+   dan is dat geen fout: SQLite doet het later bij een checkpoint.
 9. `finally`: `store.restoring.clear()`; verse database weg; een regel in de
    uitvoer ("Back-up teruggezet uit …; kopie van daarvoor: … (12,3 MB)").
 
-**Drie uitkomsten:**
+**Vier uitkomsten**, uit de uitkomst van `copy_db` (§1) in stap 7:
 
-- *mislukt vóór de vervanging* (stap 1 tot en met 6, of 7 vóór het
-  commitmoment uit §1): gegevens ongewijzigd;
-- *teruggezet*: `{"ok": true, "backup_path", "backup_size", "migrated_from"}`;
-- *vervangen, nacontrole mislukt* (`500`, `reason:
-  restore_replaced_check_failed`, met `backup_path` en `backup_size`). Ook
-  elke fout na het commitmoment, en elke fout in stap 7 waarbij het
-  commitmoment niet zeker is uitgebleven: na dat moment meldt de app nooit
-  meer "ongewijzigd".
+- *mislukt vóór de vervanging* (stap 1 tot en met 6, of 7 met *niet
+  gekopieerd*): gegevens ongewijzigd;
+- *teruggezet* (*gekopieerd* en de nacontrole goed): `{"ok": true,
+  "backup_path", "backup_size", "migrated_from"}`;
+- *vervangen, nacontrole mislukt* (*gekopieerd*, nacontrole fout, of een
+  fout ná de kopie): `500`, `reason: restore_replaced_check_failed`, met
+  `backup_path` en `backup_size`;
+- *onzeker* (*onzeker*): `500`, `reason: restore_uncertain`, met
+  `backup_path` en `backup_size`. De app zegt dan niet "ongewijzigd" en ook
+  niet "teruggezet".
 
 Daarna maakt `do_POST` zoals altijd het bewaarde antwoord van `/api/data`
 ongeldig.
@@ -265,9 +301,14 @@ foutenlog tellen daar mee) en geen `DataCache._gen`.
 
 - vóór het lezen van de upload: upload + werkkopie + verse database (elk de
   aangekondigde lengte);
-- vóór bevestigen (de verse database bestaat al en telt niet): automatische
-  kopie (live database met `-wal`) + journaal van de vervanging (hooguit
-  max(live, vers)).
+- vóór bevestigen (de verse database bestaat al en telt niet), met *live* de
+  database met `-wal` en *vers* de verse database:
+  - de automatische kopie: *live*;
+  - de groei van het live bestand: max(0, *vers* − *live*);
+  - het journaal van de vervanging: zonder WAL een rollbackjournaal, in
+    WAL-modus de `-wal`; beide kunnen tot ongeveer *vers* groeien. Een
+    `-wal` krimpt pas bij een checkpoint (stap 8 in §4);
+  - plus de marge.
 
 **Tijdelijke bestanden van SQLite zelf** komen in Docker in de `tmpfs`. Dit
 ontwerp gebruikt geen `VACUUM` en geen sorteerwerk, `backup()` maakt geen
@@ -278,7 +319,11 @@ dat.
 **Een crash:**
 
 - *vóór de vervanging*: live database ongewijzigd; tijdelijke bestanden
-  (ook een halve `tmp-backup`) ruimt de volgende start op;
+  (ook een halve `tmp-backup`) ruimt de volgende start op. Valt de crash
+  precies tussen het reserveren van de naam en `os.replace` (alleen zonder
+  harde links), dan blijft onder de definitieve naam een leeg bestand
+  staan; de app ruimt het niet op, maar het is aan de grootte (0 bytes) te
+  herkennen;
 - *tijdens de vervanging*: zonder WAL draait SQLite bij het volgende openen
   het hete journaal terug; in WAL-modus telt een transactie zonder
   commitframe niet mee. In beide gevallen weer de oude gegevens; de
@@ -321,8 +366,8 @@ In `app/static/app.js` (`settingsStorage()` en de klik-handler) en
   #65 (de foutcode van een 500, pas vanaf #65 PR 2; in #65 PR 1 is er bij
   een 500 een algemene melding zonder code). Daarom gebruiken de redenen van
   #17 een eigen veld `reason` (`restore_busy`, `restore_changed`,
-  `restore_replaced_check_failed`; de laatste met `backup_path` en
-  `backup_size` in `data`). Code zonder `reason` valt terug op `message`, en
+  `restore_replaced_check_failed`, `restore_uncertain`; de laatste twee met
+  `backup_path` en `backup_size` in `data`). Code zonder `reason` valt terug op `message`, en
   bij een 500 zonder `code` op de algemene melding. De PR die als tweede
   merget, brengt dit samen met `toastError(err)` van #65.
 - **Downloaden** (PR 1): `fetch("/api/backup", {headers: {"X-FinApp": "1"}})`;
@@ -376,7 +421,7 @@ PR 2 (na #65 PR 2, met `git merge origin/main`):
 2. Ontvangen, lezen, werkkopie, verse database, waarden, instellingen,
    leesproef, samenvatting, token, revisie.
 3. Bevestigen met vlag, `wait_idle`, ruimte, kopie, vervangen, nacontrole,
-   drie uitkomsten.
+   vier uitkomsten.
 4. Frontend terugzetten; README.
 5. Tests; meting van piekgeheugen en doorlooptijd van de leesproef met 40
    jaar demogegevens (`tools/demo_data.py`) en van tijdelijke bestanden van
@@ -401,8 +446,12 @@ PR 1:
 - de download maakt het bewaarde antwoord van `/api/data` niet ongeldig;
 - een geblokkeerde bron (een andere verbinding met `BEGIN IMMEDIATE` en een
   met een open leestransactie): na de deadline een melding, niets achter;
-- `copy_db`: een geblokkeerd doel apart; de klok passeert de deadline
-  precies bij de laatste callback (`remaining == 0`): de kopie slaagt;
+- `copy_db`: een geblokkeerd doel apart; een klok die precies bij de
+  callback met `SQLITE_DONE` over de deadline gaat: de kopie slaagt en heet
+  *gekopieerd*; een eigen `TimeoutError` bij `SQLITE_BUSY`: *niet
+  gekopieerd*, doel ongewijzigd; een stap die een foutcode geeft (een helper
+  rond `backup()` die de echte kopie doet en daarna een `OperationalError`
+  geeft zonder dat `SQLITE_DONE` is gezien): *onzeker*;
 - schijf vol (`ENOSPC`) en een afgebroken verbinding: niets achter;
 - opruimen bij het starten: passende `tmp-download`-bestanden weg, een
   migratieback-up en bestanden met een net andere naam blijven;
@@ -416,8 +465,12 @@ PR 2, controle:
   `Store`, precies `store.backup_path` terugzetten; ook de automatische kopie
   van een terugzetting terugzetten;
 - versie 0 met alleen `transactions`: werkt;
+- alle omzettingen (vanaf versie 0 en vanaf 1) draaien onder de echte
+  authorizer van fase *werkkopie*; een handeling buiten de lijst wordt
+  geweigerd;
 - geweigerd: geen database, beschadigd, afgekapt, geen FinApp-tabellen,
-  trigger (niet uitgevoerd), view, virtuele tabel, een afwijkende
+  trigger (niet uitgevoerd; ook gevonden waar `table_list` bestaat), view,
+  virtuele tabel, een afwijkende
   tabeldefinitie, `user_version` te hoog en negatief, `trusted_schema` niet
   uit te zetten (vervangen), een omzetting die faalt;
 - kolommen: een ontbrekende kolom, een afwijkend type en een andere
@@ -437,22 +490,32 @@ PR 2, controle:
   ongeldige lengte en `Transfer-Encoding` geweigerd, verbinding dicht; te
   groot `413` zonder lezen; een langzame upload (over de totale deadline) en
   een die stilvalt: `400`; een tweede tijdens de eerste: `409
-  restore_busy`; te weinig ruimte.
+  restore_busy`; te weinig ruimte;
+- ruimte: een back-up die flink groter is dan de live database (tien keer):
+  de berekening telt de groei van het live bestand en het journaal of de
+  `-wal` mee; met een vervangen `shutil.disk_usage` net te weinig: geweigerd
+  vóór de automatische kopie.
 
 PR 2, bevestigen:
 - de live database bevat de gegevens van de verse database, versie de
   nieuwste, `integrity_check` ok; een oudere back-up is omgezet;
 - automatische kopie: bestaat, oude gegevens, rechten van de database; met
   een vaste klok krijgt een tweede kopie een volgnummer en wordt niets
-  overschreven; mislukt ze (`ENOSPC`), dan niets teruggezet en alleen een
-  `tmp-backup` dat wordt opgeruimd;
+  overschreven; ook in de weg zonder harde links (`os.link` vervangen door
+  een functie die `EPERM` geeft); kan geen van beide (ook de reservering
+  faalt): "Je gegevens zijn niet veranderd"; mislukt de kopie (`ENOSPC`),
+  dan niets teruggezet en alleen een `tmp-backup` dat wordt opgeruimd;
 - `wait_idle` lukt niet op tijd: niets veranderd, vlag weer uit;
 - gelijktijdig schrijven van het foutenlog tijdens het terugzetten: geen
   vastloper, de regel gaat naar stderr, `/api/errors` geeft 503;
 - een geblokkeerd doel tijdens het vervangen: na de deadline "mislukt vóór
-  de vervanging", ongewijzigd; de deadline precies bij de laatste callback:
+  de vervanging", ongewijzigd; de deadline precies bij `SQLITE_DONE`:
   teruggezet;
-- een mislukte nacontrole: `restore_replaced_check_failed` met pad;
+- apart: een mislukte nacontrole na *gekopieerd* geeft
+  `restore_replaced_check_failed`, en *onzeker* uit `copy_db` geeft
+  `restore_uncertain`, elk met pad en grootte van de kopie;
+- WAL-modus: na het terugzetten is de `-wal` door het checkpoint klein; een
+  lezer die dat tegenhoudt, maakt het terugzetten niet mislukt;
 - verouderd: een categoriecorrectie en een gewijzigde instelling bij gelijke
   aantallen geven `restore_changed`; ook een wijziging die vóór de
   samenvatting begon en erna schreef; daarna lukt bevestigen;
@@ -583,6 +646,7 @@ technische oorzaak; `/data` de map van de database.
 | Automatische kopie mislukt | "Er kon geen kopie van de huidige gegevens worden gemaakt (…), dus er is niets teruggezet. Controleer de schijfruimte en de schrijfrechten op /data." |
 | Mislukt vóór de vervanging (ook `wait_idle` of een slot) | "Het terugzetten is mislukt (…). Je gegevens zijn niet veranderd." |
 | `restore_replaced_check_failed` | "De back-up is teruggezet, maar de controle daarna is mislukt (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Is die kopie kleiner dan 200 MiB, dan erbij: "Die kopie kun je hier op dezelfde manier terugzetten." |
+| `restore_uncertain` | "Het terugzetten is mogelijk gelukt, maar dat kon niet worden vastgesteld (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Kleiner dan 200 MiB: dezelfde zin over terugzetten via dit scherm. |
 | Download mislukt | "De back-up kon niet worden gemaakt (…). Controleer de schijfruimte en de schrijfrechten op /data." |
 
 ## Open keuzes voor de eigenaar
@@ -615,7 +679,7 @@ technische oorzaak; `/data` de map van de database.
 | Splitsen | PR 1 downloaden, PR 2 terugzetten na #65 PR 2 |
 | Kolommen en waarden | `table_info` als referentie, `HISTORICAL_COLUMN_EXCEPTIONS`, waardecontrole (§3) |
 | `sqlite_sequence` | Buiten de lus, teller op max (§3) |
-| `SQLITE_DONE` | Nooit afbreken bij `remaining == 0`, commitmoment (§1, §4) |
+| `SQLITE_DONE` | Nooit afbreken bij `remaining == 0`, commitmoment (§1, §4); bij de eindcontrole herzien |
 | Verouderde samenvatting | `revision` met `writes_in_flight` (§5) |
 | Fouten in de frontend | `status` en `data`, eigen veld `reason` naast `code` van #65 (§8) |
 | Unieke veiligheidskopie | Gedeelde naamgeving met `_backup()`, nooit overschrijven (§4) |
@@ -628,6 +692,16 @@ technische oorzaak; `/data` de map van de database.
 | #65 | `restoring.set()`, `wait_idle`, kopie, vervangen, `clear()` in `finally`; 503 bij `/api/errors` (§6) |
 | JS-tests | Klasse `BackupUITests` in `tests/test_trends.py`; async na de jsdriver van #65 |
 | Hersteltest, WAL, README | Toegevoegd (*Testen*, §5, §9) |
+
+**Eindcontrole** (Codex, op 03202cd): goedgekeurd op voorwaarde van vier
+punten voor PR 2, verwerkt in deze versie:
+
+| Bevinding | Verwerkt |
+|---|---|
+| `remaining == 0` bewijst geen commit | `SQLITE_DONE` of een `backup()` zonder fout als criterium; nagelezen in de broncode van Python 3.9 tot en met 3.12 en uitgeprobeerd; vierde uitkomst `restore_uncertain` (§1, §4, *Scherm*) |
+| `table_list` toont geen triggers; authorizer te krap voor de omzettingen | Altijd ook `sqlite_master`; de handelingen en functies van `MIGRATIONS` (zoals `like`) uitdrukkelijk toegestaan; alle omzettingen getest onder de authorizer (§3) |
+| Publiceren van de veiligheidskopie | `os.link`, anders `O_CREAT\|O_EXCL` en `os.replace` over het eigen gereserveerde bestand, anders afbreken; geen `os.rename` na een bestaanscontrole (§4) |
+| Ruimte voor de groei van het live bestand | max(0, vers − live), journaal of `-wal` tot de grootte van vers, kopie en marge; checkpoint na het terugzetten; test met een veel grotere back-up (§4, §5) |
 
 ## Acceptatiecriteria
 
@@ -650,7 +724,8 @@ PR 2:
   `SCHEMA`, met gecontroleerde waarden (test).
 - Vóór elke terugzetting een gecontroleerde automatische kopie met unieke
   naam; zonder kopie, ruimte of `wait_idle` geen terugzetting (test).
-- Na het commitmoment meldt de app nooit "ongewijzigd" (test).
+- "Ongewijzigd" alleen als vaststaat dat de vervanging niet is vastgelegd;
+  na `SQLITE_DONE` nooit, en bij twijfel `restore_uncertain` (test).
 - Deze pagina toont daarna de teruggezette gegevens; wachtwoord en toegang
   zijn ongewijzigd (test).
 - README beschrijft terugzetten, opruimen en de handmatige weg; alle tests
