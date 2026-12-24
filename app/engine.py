@@ -91,9 +91,10 @@ def own_search_text(tx):
 
 
 def normalize_text(text):
-    """Tekst voor eigen regels: zonder verschil tussen hoofd- en kleine
-    letters, en elke reeks witruimte als één spatie. Alleen voor eigen
-    regels; de standaardregels zoeken op de oorspronkelijke tekst."""
+    """Tekst voor letterlijk zoeken: zonder verschil tussen hoofd- en kleine
+    letters, en elke reeks witruimte als één spatie. Voor de eigen regels en
+    het hypotheekpatroon (#104); de standaardregels zoeken op de
+    oorspronkelijke tekst."""
     return " ".join(str(text or "").casefold().split())
 
 
