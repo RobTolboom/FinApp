@@ -1,7 +1,9 @@
 """Tests voor Trends (#99): het gemiddelde per maand over 12 maanden
 (trendSeries, rolling), het spaarpercentage (savingsRate), de kerncijfers
 (trendKpis), de kaartjes per hoofdgroep (groupCards), de bronmeldingen
-(trendWarnings), de horizon en de render met de horizon in de kop.
+(trendWarnings), de horizon en de render met de horizon in de kop. Verder de
+maandlabels van de vermogensgrafiek (lineChart, #72), omdat dit bestand al
+in de job JavaScript van controle.yml draait.
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md
 (Ontwerp #99, keuze 10). De functies staan in app/static/app.js; de test
@@ -12,6 +14,7 @@ Draaien vanuit de hoofdmap:
 """
 import calendar
 import os
+import re
 import sys
 import unittest
 
@@ -380,6 +383,54 @@ class ReloadVolgorde(JSTestCase):
             "S.reloadSeq = 5; reload(); reload();"
             "[S.reloadSeq, n() - n0]"}])[0]
         self.assertEqual(out, [7, 2])
+
+
+MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+MONTH_LABEL = re.compile(r"^[a-z]{3} '\d\d$")
+
+
+class Vermogensgrafiek(JSTestCase):
+    """#72: in "Netto vermogen per maand" (lineChart) viel het maandlabel
+    onder het laatste punt over de rechterrand. Rechts is nu ruimte voor een
+    gecentreerd label; welke maanden een label krijgen, blijft gelijk. Staat
+    hier omdat dit bestand al in de job JavaScript van controle.yml draait."""
+
+    LENGTHS = (2, 10, 13, 14, 19, 40, 83, 92)
+
+    @staticmethod
+    def reeks(n):
+        """n verzonnen maanden vanaf januari 2019 met oplopende bedragen."""
+        ks = ["%04d-%02d" % (2019 + i // 12, i % 12 + 1) for i in range(n)]
+        return ks, [{"k": k, "net": 100000 + 5000 * i, "assetsSum": 150000 + 5000 * i, "debt": 50000}
+                    for i, k in enumerate(ks)]
+
+    def labels(self, svg):
+        """De maandlabels op de horizontale as: (x, text-anchor, tekst). Alleen
+        <text>-elementen met een maand als tekst, dus niet de bedragen op de
+        verticale as en niet de <title>-elementen voor de tooltip."""
+        out = []
+        for attrs, txt in re.findall(r"<text([^>]*)>([^<]*)</text>", svg):
+            if MONTH_LABEL.match(txt):
+                a = dict(re.findall(r'([\w-]+)="([^"]*)"', attrs))
+                out.append((float(a["x"]), a.get("text-anchor"), txt))
+        return out
+
+    def test_labels_binnen_de_rand(self):
+        cases = [{"data": {}, "expr": "lineChart(__case.series)", "series": self.reeks(n)[1]} for n in self.LENGTHS]
+        for n, svg in zip(self.LENGTHS, self.run_js(cases)):
+            with self.subTest(n=n):
+                W = float(re.search(r'viewBox="0 0 ([\d.]+) ', svg).group(1))
+                ks = self.reeks(n)[0]
+                every = -(-n // 10)
+                # dezelfde selectie als voor #72: vanaf de eerste maand, elke 'every'
+                want = ["%s '%s" % (MONTHS[int(k[5:]) - 1], k[2:4]) for i, k in enumerate(ks) if i % every == 0]
+                got = self.labels(svg)
+                self.assertEqual([t for _, _, t in got], want)
+                for x, anchor, txt in got:
+                    self.assertEqual(anchor, "middle", txt)
+                    # een half label (ongeveer 20) plus marge tot beide randen
+                    self.assertGreaterEqual(x, 24, txt)
+                    self.assertLessEqual(x, W - 24, txt)
 
 
 if __name__ == "__main__":
