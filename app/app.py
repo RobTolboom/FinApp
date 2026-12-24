@@ -286,6 +286,9 @@ OWN_RULE_MIN = 2            # tekens na normaliseren
 OWN_RULE_MAX = 100          # tekens, zonder witruimte aan de randen
 OWN_RULE_SOURCES = ("", "bank", "amex")
 OWN_RULE_SIGNS = ("", "in", "out")
+# Hypotheekpatroon (#104): ook letterlijk zoeken, met | als "of".
+MORTGAGE_MATCH_DEFAULT = "HYPOTHE"
+MORTGAGE_MATCH_MAX = 500    # tekens, zonder witruimte aan de randen
 RULES_MAX_BODY = 64 * 1024  # grootte van een verzoek aan /api/rules
 CHANGED_EXAMPLES = 10       # zo veel gewijzigde transacties toont Testen
 
@@ -334,6 +337,13 @@ def validate_own_rule(rule, allowed):
     if sign not in OWN_RULE_SIGNS:
         raise ValueError("Kies als richting af, bij of beide")
     return {"mode": "contains", "pattern": pattern, "category": category, "source": source, "sign": sign}
+
+
+def mortgage_terms(pattern):
+    """De zoekteksten van het hypotheekpatroon (#104): het patroon opgedeeld
+    bij |, elk deel genormaliseerd zoals bij de eigen regels (engine.normalize_text).
+    Lege delen vallen weg; zonder terugval, dus een leeg patroon geeft []."""
+    return [t for t in (engine.normalize_text(p) for p in str(pattern or "").split("|")) if t]
 
 
 def _migrate_1(c):
@@ -743,7 +753,7 @@ class Store:
         s.setdefault("own_names", [])
         s.setdefault("closed_accounts", [])
         s.setdefault("mortgage_split", True)
-        s.setdefault("mortgage_match", "HYPOTHE")
+        s.setdefault("mortgage_match", MORTGAGE_MATCH_DEFAULT)
         s.setdefault("home_learn", True)
         s.setdefault("home_places", [])
         s.setdefault("never_learn", [])
@@ -809,7 +819,7 @@ class Store:
                          for k, v in sorted(m_rules.items(), key=lambda kv: (name_of.get(kv[0], "").casefold(), kv[0]))]
         mort = self._mortgage(m_parts, m_rates, m_corr, today)
         if st.get("mortgage_split") and mort["repay_by_month"] and "Aflossing hypotheek" in kind_of:
-            txs = self._split_mortgage(txs, mort, st.get("mortgage_match") or "HYPOTHE", cat_of)
+            txs = self._split_mortgage(txs, mort, st.get("mortgage_match") or MORTGAGE_MATCH_DEFAULT, cat_of)
         end_date = txs[0]["date"] if txs else None
         closed = {(a[0], a[1]) for a in st["closed_accounts"]}
         recurring, member = engine.find_recurring(txs, cat_of, kind_of, rec_ov, end_date, closed)
@@ -1094,15 +1104,18 @@ class Store:
         """Splitst de hypotheektermijn op de bankrekening in rente (blijft een
         uitgave onder Huur & hypotheek) en aflossing (vermogensopbouw, telt niet mee).
         Bij meerdere afschrijvingen in een maand krijgt elke afschrijving de
-        aflossing van haar eigen leningdelen (zie mortgage.split_repayments)."""
-        try:
-            rx = re.compile(pattern, re.I)
-        except re.error:
-            rx = re.compile("HYPOTHE", re.I)
+        aflossing van haar eigen leningdelen (zie mortgage.split_repayments).
+        Een afschrijving telt mee als de tegenpartij of omschrijving een van de
+        zoekteksten van het patroon bevat: letterlijk, zonder verschil tussen
+        hoofd- en kleine letters, met | als "of" (#104; geen regex, zodat een
+        patroon de server niet kan laten vastlopen)."""
+        terms = mortgage_terms(pattern) or mortgage_terms(MORTGAGE_MATCH_DEFAULT)
         by_month = {}
         for t in sorted(txs, key=lambda t: (t["date"], t["uid"])):
-            if (t["source"] == "bank" and t["amount"] < 0 and t["category"] == MORTGAGE_CAT
-                    and rx.search("%s %s" % (t["counterparty"], t["description"]))):
+            if t["source"] != "bank" or t["amount"] >= 0 or t["category"] != MORTGAGE_CAT:
+                continue
+            text = engine.normalize_text(engine.own_search_text(t))
+            if any(term in text for term in terms):
                 by_month.setdefault(t["date"][:7], []).append(t)
         reps = mortgage.split_repayments({m: [-t["amount"] for t in ts] for m, ts in by_month.items()},
                                          mort["terms_by_month"])
@@ -1169,9 +1182,14 @@ class Store:
             elif act == "del_corr":
                 c.execute("DELETE FROM mortgage_corrections WHERE part_id=? AND date=?", (int(body["id"]), body["date"]))
             elif act == "settings":
+                # letterlijk zoeken (#104): geen regex om te controleren; zonder
+                # zoektekst (leeg, of alleen |) geldt weer de standaard
+                pat = str(body.get("match") or "").strip()
+                if len(pat) > MORTGAGE_MATCH_MAX:
+                    raise ValueError("Het hypotheekpatroon is hooguit %d tekens" % MORTGAGE_MATCH_MAX)
+                if not mortgage_terms(pat):
+                    pat = MORTGAGE_MATCH_DEFAULT
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_split", json.dumps(bool(body.get("split")))))
-                pat = (body.get("match") or "HYPOTHE").strip()
-                re.compile(pat)
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_match", json.dumps(pat)))
             else:
                 raise ValueError("Onbekende actie")
