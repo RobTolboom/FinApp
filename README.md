@@ -58,6 +58,10 @@ een kopie naast de database, bijvoorbeeld
 staat. Gaat het omzetten mis, dan blijft je database zoals hij was en
 start de app niet.
 
+Zet je zelf een back-up terug of bewerk je de database met een ander
+programma, stop FinApp dan eerst. De app bewaart het laatst berekende
+overzicht en merkt een wijziging buiten de app om niet altijd op.
+
 De app gooit deze kopieën niet weg; dat doe je zelf als alles goed werkt.
 Ze bevatten al je gegevens, dus behandel ze net als de database zelf.
 

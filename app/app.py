@@ -11,6 +11,7 @@ Alles draait op je eigen computer. De server luistert standaard alleen op
 import argparse
 import base64
 import errno
+import gzip
 import hmac
 import ipaddress
 import json
@@ -531,9 +532,14 @@ class Store:
                          "sort": 1000 + i, "section": section, "own": True})
         return cats
 
-    def settings(self):
-        with self.conn() as c:
-            s = {r["k"]: json.loads(r["v"]) for r in c.execute("SELECT k, v FROM settings")}
+    def settings(self, c=None):
+        """De instellingen, met standaardwaarden. Met een verbinding leest het
+        via die verbinding (zoals catalog). Neemt zelf nooit self.lock: het
+        wordt ook aangeroepen door methoden die dat slot al hebben."""
+        if c is None:
+            with self.conn() as c:
+                return self.settings(c)
+        s = {r["k"]: json.loads(r["v"]) for r in c.execute("SELECT k, v FROM settings")}
         s.setdefault("own_ibans", [])
         s.setdefault("own_names", [])
         s.setdefault("closed_accounts", [])
@@ -545,8 +551,19 @@ class Store:
         s.setdefault("renamed_categories", [])
         return s
 
-    def data(self):
-        with self.conn() as c:
+    def data(self, today=None):
+        """Alle gegevens voor de frontend. today (JJJJ-MM-DD, standaard
+        vandaag) is de peildatum voor hypotheek en vermogen; één datum voor
+        de hele berekening, ook rond middernacht.
+
+        Alle invoer wordt onder self.lock op één verbinding verzameld (net als
+        bij _test_own_rule), zodat een gelijktijdige wijziging geen antwoord
+        oplevert dat half van vóór en half van na die wijziging is. Het
+        rekenwerk daarna gebeurt zonder slot, zodat een wijziging daar niet op
+        hoeft te wachten. Geen methode die self.lock heeft, mag data()
+        aanroepen: het slot is niet herintredend."""
+        today = today or date.today().isoformat()
+        with self.lock, self.conn() as c:
             cats = self.catalog(c)
             txs = [dict(r) for r in c.execute("SELECT * FROM transactions ORDER BY date DESC, uid")]
             tx_ov = {r["uid"]: r["category"] for r in c.execute("SELECT * FROM tx_overrides")}
@@ -567,7 +584,7 @@ class Store:
             m_corr = [dict(r) for r in c.execute("SELECT * FROM mortgage_corrections ORDER BY date")]
             allowed = rule_categories(cats)
             own_rows = self._own_rules(c, allowed)
-        st = self.settings()
+            st = self.settings(c)
         res = self._categorize_all(txs, cats, st, tx_ov, m_rules, [r for r in own_rows if r["valid"]], vacations)
         home = res["home"]
         kind_of = {c["name"]: c["kind"] for c in cats}
@@ -591,7 +608,7 @@ class Store:
             name_of.setdefault(t["merchant_key"], t["counterparty"] or "")
         merchant_list = [{"key": k, "category": v, "hits": merchant_hits.get(k, 0), "name": name_of.get(k, "")}
                          for k, v in sorted(m_rules.items(), key=lambda kv: (name_of.get(kv[0], "").casefold(), kv[0]))]
-        mort = self._mortgage(m_parts, m_rates, m_corr)
+        mort = self._mortgage(m_parts, m_rates, m_corr, today)
         if st.get("mortgage_split") and mort["repay_by_month"] and "Aflossing hypotheek" in kind_of:
             txs = self._split_mortgage(txs, mort, st.get("mortgage_match") or "HYPOTHE", cat_of)
         end_date = txs[0]["date"] if txs else None
@@ -625,7 +642,7 @@ class Store:
             "accounts": [accounts[k] for k in sorted(accounts)],
             "db_path": str(self.path), "vacations": vacations, "home": home,
             "version": app_version.VERSION, "code_hash": _code_hash(), "build": build_info(),
-            "labels": labels, "networth": self._networth(txs, balances, assets, vals),
+            "labels": labels, "networth": self._networth(txs, balances, assets, vals, today),
             "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"],
                          "interest_by_month": mort["interest_by_month"], "repaid_by_month": mort["repaid_by_month"]},
             "recurring_year_end": self._recurring_year_end(txs, cat_of, kind_of, rec_ov, end_date),
@@ -832,8 +849,8 @@ class Store:
         return out
 
     # ------------------------------------------------------------ hypotheek
-    def _mortgage(self, parts, rates, corrs):
-        today = date.today().isoformat()[:7]
+    def _mortgage(self, parts, rates, corrs, today):
+        today = today[:7]
         out, repay, interest, bal_total, terms, repaid = [], {}, {}, {}, {}, {}
         if not parts:
             return {"parts": [], "repay_by_month": {}, "interest_by_month": {}, "monthly_balance": {},
@@ -961,10 +978,10 @@ class Store:
                 raise ValueError("Onbekende actie")
         return {"ok": True}
 
-    def _networth(self, txs, balances, assets, vals):
+    def _networth(self, txs, balances, assets, vals, today):
         """Maandelijkse eindstanden van de bankrekeningen (teruggerekend vanaf
-        het laatste eindsaldo) en de handmatige waarderingen."""
-        today = date.today().isoformat()
+        het laatste eindsaldo) en de handmatige waarderingen, tot en met de
+        peildatum today (JJJJ-MM-DD)."""
         accounts = []
         by_acct = {}
         for t in txs:
@@ -1269,6 +1286,144 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
+# ---------------------------------------------------------------- laadtijd (#45)
+GZIP_MIN = 1024                                   # kleinere antwoorden niet comprimeren
+GZIP_TYPES = {".html", ".js", ".css", ".svg"}     # statische bestanden die gzip krijgen
+
+
+def _gzip(body):
+    """Gzip met vaste instellingen: dezelfde invoer geeft dezelfde bytes."""
+    return gzip.compress(body, compresslevel=6, mtime=0)
+
+
+def accepts_gzip(header):
+    """Mag het antwoord met gzip? Leest Accept-Encoding hoofdletterongevoelig,
+    met q-waarden: 'gzip;q=0' betekent nee. Een expliciete gzip wint van '*'.
+    Alleen de codering 'gzip' zelf telt, niet een naam waar gzip in staat."""
+    q_gzip = q_star = None
+    for item in (header or "").split(","):
+        name, _, params = item.partition(";")
+        name = name.strip().lower()
+        q = 1.0
+        for p in params.split(";"):
+            k, _, v = p.partition("=")
+            if k.strip().lower() == "q":
+                try:
+                    q = float(v.strip())
+                except ValueError:
+                    q = 0.0
+        if name == "gzip":
+            q_gzip = q
+        elif name == "*":
+            q_star = q
+    q = q_gzip if q_gzip is not None else q_star
+    return q is not None and q > 0
+
+
+class DataCache:
+    """Het laatst berekende antwoord van GET /api/data, bewaard als JSON- en
+    gzip-bytes, tot er iets verandert (#45).
+
+    De sleutel is (generatie, peildatum, toestand van het databasebestand):
+    - de generatie gaat omhoog met invalidate(), na elk POST dat door de
+      controles komt en vóórdat het antwoord teruggaat. Alle wijzigingen
+      lopen via POST; een nieuw schrijfpad buiten POST om moet ook
+      invalidate() aanroepen;
+    - de peildatum: op een nieuwe dag wordt opnieuw gerekend;
+    - st_mtime_ns, st_size, st_ino en st_ctime_ns van de database en van
+      -wal: een extra vangnet voor wijzigingen buiten de app, geen garantie
+      (wie de database met de hand verandert, stopt FinApp eerst). Een lege
+      -wal telt als geen -wal: in WAL-modus maakt elke lezer hem aan en
+      verdwijnt hij als de laatste verbinding sluit, zonder dat er iets
+      veranderd is. Lukt stat() niet, dan wordt er niets bewaard of
+      hergebruikt.
+
+    Twee sloten. Het korte slot (_lock) beschermt generatie en bewaard
+    antwoord en wordt nooit vastgehouden tijdens rekenen of versturen. Het
+    rekenslot (_calc) zorgt dat er maar één aanvraag tegelijk rekent. Het
+    korte slot wordt altijd losgelaten vóór het wachten op het rekenslot of
+    op Store.lock; binnen het rekenslot neemt Store.data() Store.lock alleen
+    voor het verzamelen van de invoer."""
+
+    def __init__(self, store, extra=None):
+        self.store = store
+        self.extra = dict(extra or {})   # per server constant, zoals "network"
+        self._lock = threading.Lock()
+        self._calc = threading.Lock()
+        self._gen = 0
+        self._entry = None               # (sleutel, json-bytes, gzip-bytes)
+        self.computed = 0                # aantal berekeningen, voor de tests
+
+    def _file_state(self):
+        out = []
+        for p in (str(self.store.path), str(self.store.path) + "-wal"):
+            try:
+                st = os.stat(p)
+            except FileNotFoundError:
+                out.append(None)
+                continue
+            except OSError:
+                return None
+            if p.endswith("-wal") and st.st_size == 0:
+                out.append(None)
+                continue
+            out.append((st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
+        return tuple(out)
+
+    def _key(self, today):
+        """De huidige sleutel, of None als die niet te bepalen is."""
+        fs = self._file_state()
+        with self._lock:
+            gen = self._gen
+        return None if fs is None else (gen, today, fs)
+
+    def _lookup(self, key):
+        if key is None:
+            return None
+        with self._lock:
+            e = self._entry
+            if e is not None and e[0] == key and key[0] == self._gen:
+                return e[1], e[2]
+        return None
+
+    def invalidate(self):
+        with self._lock:
+            self._gen += 1
+            self._entry = None
+
+    def get(self):
+        """(json-bytes, gzip-bytes) van het actuele antwoord."""
+        hit = self._lookup(self._key(date.today().isoformat()))
+        if hit:
+            return hit
+        with self._calc:
+            # een andere aanvraag kan intussen hebben gerekend
+            today = date.today().isoformat()
+            key = self._key(today)
+            hit = self._lookup(key)
+            if hit:
+                return hit
+            d = self.store.data(today=today)
+            d.update(self.extra)
+            raw = json.dumps(d, ensure_ascii=False).encode("utf-8")
+            gz = _gzip(raw)
+            self.computed += 1
+            # alleen bewaren als er tijdens het rekenen niets veranderd is
+            fs = self._file_state()
+            with self._lock:
+                if (key is not None and fs is not None and key[0] == self._gen
+                        and key[1] == date.today().isoformat() and key[2] == fs):
+                    self._entry = (key, raw, gz)
+            return raw, gz
+
+    def warm(self):
+        """Vooruit rekenen na het starten. Een fout houdt de server niet tegen."""
+        try:
+            self.get()
+        except Exception as e:  # pragma: no cover - alleen een melding
+            print("FinApp: vooruit rekenen mislukt: %s" % e, file=sys.stderr)
+
+
 def page(html, dev):
     """index.html zoals de browser hem krijgt. Een ontwikkelversie verwijst
     naar het oranje logo, zodat je aan het tabblad en de kop ziet dat het
@@ -1315,13 +1470,18 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
+def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
     """lan=False: alleen bereikbaar op deze computer (127.0.0.1).
     lan=True: ook vanaf het thuisnetwerk. Dan worden alleen verzoeken van
     privé-IP-adressen geaccepteerd, met een Host-header die een privé-IP,
     een lokale naam (.local, .lan, ...) of een expliciet toegestane naam is.
     Dat blokkeert DNS-rebinding en verzoeken van buitenaf.
-    auth=(gebruiker, wachtwoord): optionele extra inlog (HTTP Basic)."""
+    auth=(gebruiker, wachtwoord): optionele extra inlog (HTTP Basic).
+    cache: het bewaarde antwoord van /api/data (DataCache); standaard een
+    nieuwe. De handler-klasse heeft hem als H.cache, voor het vooruit rekenen."""
+    if cache is None:
+        # hoe de app bereikbaar is, voor de tekst onder Instellingen → Opslag
+        cache = DataCache(store, {"network": {"lan": lan, "login": auth is not None}})
     allowed_hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
     dev = build_info()["dev"]
     extra = {h.strip().lower() for h in extra_hosts if h.strip()}
@@ -1335,16 +1495,30 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
 
     class H(BaseHTTPRequestHandler):
         server_version = "FinApp"
+        data_cache = cache
 
         def log_message(self, fmt, *args):
             pass
 
-        def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
+        def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None,
+                  compressible=False, gz=None):
+            """compressible: dit antwoord mag met gzip (dan altijd Vary);
+            gz: de gzip-bytes als die er al zijn (uit DataCache)."""
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            encoding = None
+            if compressible and accepts_gzip(self.headers.get("Accept-Encoding")):
+                if gz is None and len(body) >= GZIP_MIN:
+                    gz = _gzip(body)
+                if gz is not None:
+                    body, encoding = gz, "gzip"
             self.send_response(code)
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
+            if compressible:
+                self.send_header("Vary", "Accept-Encoding")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -1383,10 +1557,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 return
             path = urlparse(self.path).path
             if path == "/api/data":
-                d = store.data()
-                # hoe de app bereikbaar is, voor de tekst onder Instellingen → Opslag
-                d["network"] = {"lan": lan, "login": auth is not None}
-                return self._send(200, d)
+                raw, gz = cache.get()
+                return self._send(200, raw, compressible=True, gz=gz)
             if path in ("/", "/index.html"):
                 path = "/static/index.html"
             if path.startswith("/static/"):
@@ -1395,7 +1567,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                     body = f.read_bytes()
                     if f.name == "index.html":
                         body = page(body, dev)
-                    return self._send(200, body, MIME.get(f.suffix, "application/octet-stream"))
+                    return self._send(200, body, MIME.get(f.suffix, "application/octet-stream"),
+                                      compressible=f.suffix in GZIP_TYPES)
             self._send(404, {"error": "Niet gevonden"})
 
         def do_POST(self):
@@ -1403,63 +1576,76 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 return
             if self.headers.get("X-FinApp") != "1":
                 return self._send(403, {"error": "Ontbrekende header"})
+            # Uitvoeren en versturen apart: het bewaarde antwoord van
+            # /api/data vervalt na elk POST dat door de controles komt, ook
+            # bij een fout of als er niets geschreven is, en vóórdat het
+            # antwoord teruggaat. Zo krijgt een GET die de browser daarna
+            # doet altijd de wijziging.
+            try:
+                code, body = self._post()
+            finally:
+                cache.invalidate()
+            self._send(code, body)
+
+        def _post(self):
+            """Voert het POST uit en geeft (status, antwoord) terug."""
             path = urlparse(self.path).path
             if path == "/api/rules":
                 # een kleine grens, en precies één geldig, niet-negatief getal
                 # van hooguit 8 cijfers (int() weigert heel lange getallen)
                 lens = self.headers.get_all("Content-Length") or []
                 if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,8}", lens[0].strip()):
-                    return self._send(400, {"error": "Ongeldige lengte van het verzoek"})
+                    return (400, {"error": "Ongeldige lengte van het verzoek"})
                 if int(lens[0]) > RULES_MAX_BODY:
-                    return self._send(413, {"error": "Verzoek te groot"})
+                    return (413, {"error": "Verzoek te groot"})
             length = int(self.headers.get("Content-Length") or 0)
             if length > 50 * 1024 * 1024:
-                return self._send(413, {"error": "Bestand te groot"})
+                return (413, {"error": "Bestand te groot"})
             raw = self.rfile.read(length)
             try:
                 if path == "/api/import":
                     fname = unquote(self.headers.get("X-Filename") or "upload")
-                    return self._send(200, store.import_file(fname, raw))
+                    return (200, store.import_file(fname, raw))
                 try:
                     body = json.loads(raw or b"{}")
                 except (ValueError, RecursionError):
                     # ook UnicodeDecodeError (een ValueError) en te diep geneste JSON
-                    return self._send(400, {"error": "Ongeldig verzoek: geen geldige JSON"})
+                    return (400, {"error": "Ongeldig verzoek: geen geldige JSON"})
                 if path == "/api/categorize":
-                    return self._send(200, store.categorize(body["uid"], body.get("category"),
+                    return (200, store.categorize(body["uid"], body.get("category"),
                                                             body.get("scope", "tx")))
                 if path == "/api/recurring":
-                    return self._send(200, store.set_recurring(body["key"], body.get("state")))
+                    return (200, store.set_recurring(body["key"], body.get("state")))
                 if path == "/api/settings":
-                    return self._send(200, store.save_settings(body))
+                    return (200, store.save_settings(body))
                 if path == "/api/account":
-                    return self._send(200, store.set_account_closed(body["source"], body.get("account"),
+                    return (200, store.set_account_closed(body["source"], body.get("account"),
                                                                     bool(body.get("closed"))))
                 if path == "/api/exclude":
-                    return self._send(200, store.set_exclude(body["uid"], bool(body.get("exclude"))))
+                    return (200, store.set_exclude(body["uid"], bool(body.get("exclude"))))
                 if path == "/api/vacations":
-                    return self._send(200, store.vacation(body))
+                    return (200, store.vacation(body))
                 if path == "/api/home":
-                    return self._send(200, store.home(body))
+                    return (200, store.home(body))
                 if path == "/api/labels":
-                    return self._send(200, store.label(body))
+                    return (200, store.label(body))
                 if path == "/api/tx_labels":
-                    return self._send(200, store.tx_labels(body))
+                    return (200, store.tx_labels(body))
                 if path == "/api/assets":
-                    return self._send(200, store.asset(body))
+                    return (200, store.asset(body))
                 if path == "/api/mortgage":
-                    return self._send(200, store.mortgage_action(body))
+                    return (200, store.mortgage_action(body))
                 if path == "/api/rules":
-                    return self._send(200, store.rules_action(body))
+                    return (200, store.rules_action(body))
                 if path == "/api/delete_import":
-                    return self._send(200, store.delete_import(int(body["id"])))
-                return self._send(404, {"error": "Niet gevonden"})
+                    return (200, store.delete_import(int(body["id"])))
+                return (404, {"error": "Niet gevonden"})
             except parsers.ImportFout as e:
-                return self._send(400, {"error": str(e)})
+                return (400, {"error": str(e)})
             except (ValueError, KeyError) as e:
-                return self._send(400, {"error": str(e)})
+                return (400, {"error": str(e)})
             except Exception as e:  # pragma: no cover
-                return self._send(500, {"error": "Interne fout: %s" % e})
+                return (500, {"error": "Interne fout: %s" % e})
 
     return H
 
@@ -1521,6 +1707,9 @@ def main():
             port += 1
     else:
         sys.exit("Poort %d is niet beschikbaar." % port)
+    # het antwoord van /api/data alvast berekenen, één keer, pas nu de poort
+    # gelukt is; een aanvraag die eerder binnenkomt, wacht erop (#45)
+    threading.Thread(target=srv.RequestHandlerClass.data_cache.warm, daemon=True).start()
 
     url = "http://%s:%d/" % ("127.0.0.1" if not lan else "<ip-van-dit-apparaat>", port)
     if lan:
