@@ -626,7 +626,9 @@ class Store:
             "db_path": str(self.path), "vacations": vacations, "home": home,
             "version": app_version.VERSION, "code_hash": _code_hash(), "build": build_info(),
             "labels": labels, "networth": self._networth(txs, balances, assets, vals),
-            "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"]},
+            "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"],
+                         "interest_by_month": mort["interest_by_month"], "repaid_by_month": mort["repaid_by_month"]},
+            "recurring_year_end": self._recurring_year_end(txs, cat_of, kind_of, rec_ov, end_date),
             "own_rules": [dict(r, hits=own_hits.get(r["id"], 0)) for r in own_rows],
             "merchant_rules": merchant_list, "rule_categories": allowed,
         }
@@ -802,13 +804,40 @@ class Store:
         return {"ok": True, "hits": hits, "blocked": blocked, "changed": len(changed),
                 "examples": changed[:CHANGED_EXAMPLES]}
 
+    # Velden per vaste last die het Jaaroverzicht nodig heeft (#100).
+    YEAR_END_FIELDS = ("key", "merchant_key", "name", "category", "period", "amount", "monthly",
+                       "per_year", "active", "first", "last")
+
+    @staticmethod
+    def _recurring_year_end(txs, cat_of, kind_of, overrides, end_date):
+        """De vaste lasten zoals ze op 31 december van elk eerder jaar werden
+        herkend, voor het Jaaroverzicht (#100): dezelfde herkenning op de
+        transacties tot en met die dag, met de handmatige keuzes van nu. Alle
+        rekeningen gelden als afgesloten, zodat 31 december voor elke rekening
+        de peildatum is; of een last dan nog actief is, bepaalt de termijn
+        van de engine. Het jaar van de nieuwste gegevens staat er niet in: daar
+        geldt de huidige stand ('recurring')."""
+        if not end_date:
+            return {}
+        accounts = {(t.get("source"), t.get("account") or "") for t in txs}
+        first_year = int(min(t["date"] for t in txs)[:4])
+        out = {}
+        for y in range(first_year, int(end_date[:4])):
+            day = "%04d-12-31" % y
+            upto = [t for t in txs if t["date"] <= day]
+            if not upto:
+                continue
+            found, _ = engine.find_recurring(upto, cat_of, kind_of, overrides, day, accounts)
+            out[str(y)] = [{k: r[k] for k in Store.YEAR_END_FIELDS} for r in found]
+        return out
+
     # ------------------------------------------------------------ hypotheek
     def _mortgage(self, parts, rates, corrs):
         today = date.today().isoformat()[:7]
-        out, repay, interest, bal_total, terms = [], {}, {}, {}, {}
+        out, repay, interest, bal_total, terms, repaid = [], {}, {}, {}, {}, {}
         if not parts:
             return {"parts": [], "repay_by_month": {}, "interest_by_month": {}, "monthly_balance": {},
-                    "terms_by_month": {}}
+                    "terms_by_month": {}, "repaid_by_month": {}}
         first = min(p["start"][:7] for p in parts)
         months = _months(first, today)
         for p in parts:
@@ -818,6 +847,8 @@ class Store:
             for row in sched:
                 repay[row["month"]] = repay.get(row["month"], 0) + row["repayment"]
                 interest[row["month"]] = interest.get(row["month"], 0) + row["interest"]
+                # afgelost volgens het schema, met wat een correctie extra aflost (of erbij zet)
+                repaid[row["month"]] = repaid.get(row["month"], 0) + row["repayment"] + row["extra"]
                 # per leningdeel, voor de splitsing van de afschrijvingen
                 terms.setdefault(row["month"], []).append((row["interest"] + row["repayment"], row["repayment"]))
             for mk in months:
@@ -841,7 +872,7 @@ class Store:
             })
             out.append(q)
         return {"parts": out, "repay_by_month": repay, "interest_by_month": interest, "monthly_balance": bal_total,
-                "terms_by_month": terms}
+                "terms_by_month": terms, "repaid_by_month": repaid}
 
     def _split_mortgage(self, txs, mort, pattern, cat_of):
         """Splitst de hypotheektermijn op de bankrekening in rente (blijft een

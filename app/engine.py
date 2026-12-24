@@ -400,6 +400,8 @@ def find_recurring(txs, cat_of, kind_of, overrides, end_date, closed=()):
             "amount": amount,
             "monthly": int(round(amount * period[4] / 12)),
             "yearly": int(round(amount * period[4])),
+            "per_year": period[4],   # keer per jaar (niet altijd een geheel getal)
+            "merchant_key": last["merchant_key"],
             "count": len(group),
             "first": group[0]["date"],
             "last": last["date"],
