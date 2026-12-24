@@ -96,7 +96,8 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
   `ValueError` en `OverflowError` vangt en `inf`/`nan` weigert;
   `re.compile` → `re.error` wordt `InvoerFout("Ongeldig patroon")`. Dit punt
   vervalt zodra PR #120 (#104, het hypotheekpatroon letterlijk) gemerged is;
-  dan is er geen `re.compile` meer.
+  dan is er geen `re.compile` meer. (#120 is gemerged en in deze branch
+  opgenomen; de lengtegrens van #104 geeft nu een `InvoerFout`.)
 - **Grenzen voor de hypotheek**, vóór het opslaan, elk een `InvoerFout`.
   Zonder grens laat `_number()` extreem grote eindige waarden door: dan kan
   `years * 12` overlopen, en een enorme looptijd laat `mortgage.schedule()`
@@ -209,7 +210,9 @@ vastgelegd*), zonder vrije tekst.
    - na de hercontrole: `update_part`, `delete_part`, `add_rate` en
      `add_corr` voor een leningdeel dat niet (meer) bestaat → 400 *Dit
      leningdeel bestaat niet meer; ververs de pagina*, tabellen ongewijzigd;
-     het patroon `a{999…}` (5000 negens) → *Ongeldig patroon*; XML met
+     het patroon `a{999…}` (5000 negens) → *Ongeldig patroon* (vervallen
+     na de merge van #120: het patroon is nu letterlijk, een te lang
+     patroon is een 400 *hooguit 500 tekens*); XML met
      `encoding="shift_jis"` → 400 bij import en `[]` uit `camt_balances`;
      een opgeslagen rente `1e-14` (ook bij een lineair deel dat annuïtair
      wordt) → hetzelfde schema als bij rente 0.

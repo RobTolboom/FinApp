@@ -283,7 +283,7 @@ class InvalidRequestsTest(HttpBase):
     def test_conversions(self):
         self.bad("/api/assets", {"action": "add", "name": "x", "side": "bezit", "value": "9" * 5000})
         self.bad("/api/settings", {"own_ibans": [1]})
-        self.bad("/api/mortgage", {"action": "settings", "match": "("})
+        self.bad("/api/mortgage", {"action": "settings", "match": "x" * (app.MORTGAGE_MATCH_MAX + 1)})
         self.bad("/api/labels", {"action": "delete", "id": app.SQLITE_INT_MAX + 1})
         self.bad("/api/vacations", {"start": ["2026-07-01"], "end": "2026-07-10"})
 
@@ -564,10 +564,16 @@ class ReviewTest(HttpBase):
         self.ok("/api/mortgage", dict(body, years="1", rate="5", start="2024-01-01"))
         self.assertEqual(self.parts()[0][3:6], (5.0, 12, "2024-01-01"))
 
-    def test_regex_overflow_and_recursion(self):
-        for pat in ("a{4294967296}", "(" * 3000, "["):
+    def test_mortgage_match_is_literal(self):
+        """Sinds #104 is het hypotheekpatroon letterlijk: wat eerder een regexfout gaf, wordt nu
+        gewoon bewaard; te lang of geen tekst is een 400."""
+        for pat in ("a{4294967296}", "(" * 300, "[", "a{" + "9" * 400 + "}"):
             with self.subTest(pat=pat[:15]):
-                self.assertEqual(self.bad("/api/mortgage", {"action": "settings", "match": pat}), "Ongeldig patroon")
+                self.ok("/api/mortgage", {"action": "settings", "match": pat})
+                self.assertEqual(self.store.settings()["mortgage_match"], pat)
+        too_long = "a{" + "9" * 5000 + "}"
+        self.assertIn("hooguit", self.bad("/api/mortgage", {"action": "settings", "match": too_long}))
+        self.assertIn("veld match", self.bad("/api/mortgage", {"action": "settings", "match": 5}))
 
     def test_xml_unknown_encoding_and_amex_superscript(self):
         msg = self.bad("/api/import", raw=b'<?xml version="1.0" encoding="bogus"?><Document/>')
@@ -632,11 +638,6 @@ class ReviewTest(HttpBase):
         c.close()
         d = same_as_zero()
         self.assertEqual(d[0]["payment_now"], 12000000 // 360)
-
-    def test_regex_repeat_too_large_for_int(self):
-        """Hercontrole: a{999…} geeft op nieuwere Python een ValueError, op 3.9 een OverflowError."""
-        pat = "a{" + "9" * 5000 + "}"
-        self.assertEqual(self.bad("/api/mortgage", {"action": "settings", "match": pat}), "Ongeldig patroon")
 
     def test_xml_multibyte_encoding(self):
         """Hercontrole: shift_jis geeft in ElementTree een ValueError, geen ParseError."""
