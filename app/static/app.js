@@ -1096,7 +1096,7 @@ function networthYear(ym) {
   const a = networthAt(`${ym.prevY}-12`, today), b = networthAt(endK, today);
   const sum = (x) => (x.accounts.length && x.accounts.every((r) => r.value != null) ? x.accounts.reduce((s, r) => s + r.value, 0) : null);
   const rows = [];
-  if (a.accounts.length) rows.push({ name: "Rekeningen", begin: sum(a), end: sum(b), side: "bezit" });
+  if (a.accounts.length && (sum(a) != null || sum(b) != null)) rows.push({ name: "Rekeningen", begin: sum(a), end: sum(b), side: "bezit" });
   // een post die er toen nog niet was, telt als 0; bestond hij op geen van beide momenten, dan valt hij weg
   b.posts.forEach((p, i) => {
     if (p.value != null || a.posts[i].value != null) rows.push({ name: p.name, begin: a.posts[i].value || 0, end: p.value || 0, side: p.side });
@@ -1193,15 +1193,18 @@ function yearWarnings(ym) {
   for (const [name, src, key] of [["Bank", s.bank, "bank"], ["Amex", s.amex, "amex"]]) {
     if (!src) continue;
     const accts = (S.data.accounts || []).filter((a) => a.source === key);
-    const closed = accts.length && accts.every((a) => a.closed);
+    const open = accts.filter((a) => !a.closed), closed = accts.length && !open.length;
+    // zoals coverageEnd: de nieuwste open rekening, zodat een afgesloten kaart
+    // met recente posten een achterlopende open kaart niet verbergt
+    const to = open.length ? open.map((a) => a.to).sort().pop() : src.to;
     if (monthKey(src.from) > first)
       w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de maanden daarvoor missen die posten.`);
     else if (cmpFirst && monthKey(src.from) > cmpFirst)
       w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de vergelijking met ${ym.prevY} is daardoor vertekend.`);
     // een bron die een paar dagen voor het maandeinde ophoudt, valt al onder
     // de grens van de laatste volledige maand; dit gaat over een stilgevallen bron
-    if (!closed && monthKey(src.to) < last)
-      w.push(`${name}-gegevens lopen tot ${fmtDate(src.to)}; latere maanden missen die posten.`);
+    if (!closed && monthKey(to) < last)
+      w.push(`${name}-gegevens lopen tot ${fmtDate(to)}; latere maanden missen die posten.`);
   }
   return w;
 }
@@ -1216,13 +1219,16 @@ function yearBars(ym, sums) {
   const curK = (m) => `${ym.Y}-${m}`, prevK = (m) => `${ym.prevY}-${m}`;
   const nums = MONTHS.map((_, i) => String(i + 1).padStart(2, "0"));
   const val = (map, k) => (k in map ? map[k] : null);
-  const max = Math.max(1, ...nums.flatMap((m) => [val(sums.expByMonth, curK(m)) || 0, val(sums.prevExpByMonth, prevK(m)) || 0]));
-  const { step, top } = axisScale(max);
-  const y = (v) => pt + (H - pt - pb) * (1 - Math.max(0, v) / top);
+  const all = nums.flatMap((m) => [val(sums.expByMonth, curK(m)) || 0, val(sums.prevExpByMonth, prevK(m)) || 0]);
+  const { step, top } = axisScale(Math.max(1, ...all));
+  // een maand met meer terugbetaald dan uitgegeven krijgt een staaf onder de nullijn
+  const bottom = -Math.ceil(-Math.min(0, ...all) / step) * step;
+  const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - bottom));
+  const bar = (cls, x, v) => `<rect class="${cls}" x="${x}" y="${Math.min(y(v), y(0))}" width="${bw}" height="${Math.abs(y(0) - y(v))}" rx="2"/>`;
   const cw = (W - pl - pr) / 12, bw = Math.min(28, cw * 0.32);
   const part = new Set(ym.partial);
   let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand in ${ym.Y} naast ${ym.prevY}">`;
-  for (let v = 0; v <= top; v += step) {
+  for (let v = bottom; v <= top; v += step) {
     s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
   }
@@ -1230,8 +1236,8 @@ function yearBars(ym, sums) {
     const x0 = pl + cw * i + cw / 2 - bw - 1, a = val(sums.prevExpByMonth, prevK(m)), b = val(sums.expByMonth, curK(m));
     const tip = `${MONTHS_FULL[i]}: ${ym.prevY} ${a == null ? "geen gegevens" : eur(a)}, ${ym.Y} ${b == null ? (part.has(curK(m)) ? "onvolledig" : "nog geen gegevens") : eur(b)}`;
     s += `<g class="hover"><title>${esc(tip)}</title><rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
-    if (a != null && a > 0) s += `<rect class="bar-prev" x="${x0}" y="${y(a)}" width="${bw}" height="${y(0) - y(a)}" rx="2"/>`;
-    if (b != null && b > 0) s += `<rect class="bar-exp" x="${x0 + bw + 2}" y="${y(b)}" width="${bw}" height="${y(0) - y(b)}" rx="2"/>`;
+    if (a) s += bar("bar-prev", x0, a);
+    if (b) s += bar("bar-exp", x0 + bw + 2, b);
     // boven de staaf van het vorige jaar, zodat de tekst die niet raakt
     else if (b == null) s += `<text x="${x0 + bw + 2}" y="${(a > 0 ? y(a) : y(0)) - 6}" text-anchor="middle" class="barnote">${part.has(curK(m)) ? "onvolledig" : "nog geen"}</text>`;
     s += `</g><text x="${pl + cw * i + cw / 2}" y="${H - 8}" text-anchor="middle">${MONTHS[i]}</text>`;
@@ -1329,11 +1335,12 @@ function renderYear() {
     <div class="panel">
       <div class="row spread"><h2 style="margin:0">Per hoofdgroep ten opzichte van ${esc(ym.prevY)}</h2>
         ${ym.common.length ? `<span class="muted" style="font-size:13px">zelfde maanden: ${esc(cmpTxt)}</span>` : ""}</div>
-      ${ym.common.length ? `<p class="muted" style="font-size:12.5px;margin:6px 0 10px">Totaal ${eur(totCur, 1)} tegenover ${eur(totPrev, 1)} (${pctChange(totCur, totPrev)}). Klik op een groep voor de categorieën.${partCmp ? ` De bedragen gaan over ${esc(cmpTxt)}; <em>Transacties bekijken</em> toont heel ${esc(Y)}.` : ""}</p>
+      ${ym.common.length && !groupRows ? `<p class="muted" style="margin:8px 0 0">Geen uitgaven in ${esc(cmpTxt)} van beide jaren.</p>`
+      : ym.common.length ? `<p class="muted" style="font-size:12.5px;margin:6px 0 10px">Totaal ${eur(totCur, 1)} tegenover ${eur(totPrev, 1)} (${pctChange(totCur, totPrev)}). Klik op een groep voor de categorieën.${partCmp ? ` De bedragen gaan over ${esc(cmpTxt)}; <em>Transacties bekijken</em> toont heel ${esc(Y)}.` : ""}</p>
       <div class="legend"><span><i class="sw-exp"></i>Meer uitgegeven</span><span><i class="sw-inc"></i>Minder uitgegeven</span></div>
       <div class="scroll-x"><table class="cmp">
         <tr><th>Hoofdgroep</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th style="width:34%">Verschil</th></tr>
-        ${groupRows || '<tr><td colspan="4" class="muted">Geen uitgaven in deze maanden.</td></tr>'}
+        ${groupRows}
       </table></div>`
       : `<p class="muted" style="margin:8px 0 0">Geen gegevens over dezelfde maanden in ${esc(ym.prevY)}; er valt nog niets te vergelijken.</p>`}
     </div>

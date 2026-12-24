@@ -182,6 +182,16 @@ class Bedragen(JSTestCase):
         self.assertNotIn("Retour", html)
         self.assertIn("Duur", html)
 
+    def test_maand_met_meer_terug_dan_uitgegeven(self):
+        # maart 2026: € 100 boodschappen en € 250 terug, netto −€ 150: de
+        # maand krijgt een staaf (onder de nullijn) en de as loopt onder nul
+        d = data(base() + [tx("2026-03-20", 25000, "Boodschappen")], end="2026-11-30")
+        out = self.run_js([{"data": d, "expr": "(() => { const ym = yearMonths('2026'), r = yearSums(ym);"
+                            " return [r.expByMonth['2026-03'], yearBars(ym, r)]; })()"}])[0]
+        self.assertEqual(out[0], -15000)
+        self.assertEqual(out[1].count('class="bar-exp"'), 11)
+        self.assertIn("€\u00a0-150</text>", out[1])   # onderste aslabel
+
     def test_projecten(self):
         # meerjarig project: alleen 2026 telt; een uitgesloten uitgave telt
         # wel mee, een terugbetaling gaat eraf
@@ -219,13 +229,20 @@ class VermogenEnHypotheek(JSTestCase):
         self.assertEqual(r["end"], 134000 + 32000000 - 1000000 - 19500000)
 
     def test_gelijk_aan_vermogen(self):
-        # networthAt geeft voor de laatste maand hetzelfde netto vermogen als
-        # het tabblad Vermogen toont
-        nw, _ = self.nw()
-        d = data(base(), end="2026-11-30", networth=nw)
+        # het kerncijfer Netto vermogen op het tabblad Vermogen is gelijk aan
+        # networthAt en aan het eind van het Jaaroverzicht, met hypotheek
+        nw, mort = self.nw()
+        mort["parts"] = [{"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 3.5,
+                          "rates": [], "corrections": [], "kind": "annuitair", "start": "2023-06-01",
+                          "term_months": 360, "end_month": "2053-05", "balance_now": 19500000}]
+        d = data(base(), end="2026-11-30", networth=nw, mortgage=mort)
+        expected = 134000 + 32000000 - 1000000 - 19500000
         out = self.run_js([{"data": d, "expr":
-                            "renderNetworth(); const n = networthAt('2026-11'); [n.net, __el('#tab-networth').includes(eur(n.net))]"}])[0]
-        self.assertEqual(out, [134000 + 32000000 - 1000000, True])
+                            "localToday = () => '2026-11-20'; renderNetworth();"
+                            "const m = __el('#tab-networth').match(/Netto vermogen<\\/div><div class=\"v\">([^<]*)</);"
+                            "[networthAt('2026-11').net, networthYear(yearMonths('2026')).end, m && m[1], eur(%d, 1)]" % expected}])[0]
+        self.assertEqual(out[:2], [expected, expected])
+        self.assertEqual(out[2], out[3])
 
     def test_ontbrekend_begin(self):
         nw, _ = self.nw()
@@ -243,6 +260,16 @@ class VermogenEnHypotheek(JSTestCase):
         out = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2025'))"},
                            {"data": d, "expr": "networthYear(yearMonths('2026')).rows.length"}])
         self.assertEqual(out, [None, 1])
+
+    def test_rekening_zonder_bekend_saldo(self):
+        # het eerste saldo is van juni 2026: in 2025 geen rij Rekeningen
+        acct = {"account": "NL00DEMO0000000001", "monthly": {k: 50000 for k in months("2026-06", "2026-11")}}
+        d = data(base(), end="2026-11-30", networth={"accounts": [acct], "assets": []})
+        self.assertIsNone(self.run_js([{"data": d, "expr": "networthYear(yearMonths('2025'))"}])[0])
+        # een bekend saldo van € 0 blijft staan
+        acct["monthly"] = {"2025-12": 0, "2026-11": 0}
+        r = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2026'))"}])[0]
+        self.assertEqual([(x["name"], x["begin"], x["end"]) for x in r["rows"]], [("Rekeningen", 0, 0)])
 
     def test_geen_vermogen(self):
         r = self.run_js([{"data": data(base(), end="2026-11-30"), "expr": "networthYear(yearMonths('2026'))"}])[0]
@@ -405,6 +432,14 @@ class Meldingen(JSTestCase):
         w = self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0]
         self.assertEqual(w, ["Amex-gegevens lopen tot 14 aug 2026; latere maanden missen die posten."])
 
+    def test_afgesloten_kaart_verbergt_open_kaart_niet(self):
+        d = data(base(), end="2026-11-30", amex=("2024-01-02", "2026-11-29"))
+        d["accounts"] = [a for a in d["accounts"] if a["source"] != "amex"] + [
+            {"source": "amex", "account": "kaart 1", "from": "2024-01-02", "to": "2026-05-15", "closed": False},
+            {"source": "amex", "account": "kaart 2", "from": "2024-01-02", "to": "2026-11-29", "closed": True}]
+        w = self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0]
+        self.assertEqual(w, ["Amex-gegevens lopen tot 15 mei 2026; latere maanden missen die posten."])
+
     def test_geen_melding_bij_volledige_bronnen(self):
         d = data(base(), end="2026-11-30", amex=("2024-01-02", "2026-11-28"))
         self.assertEqual(self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0], [])
@@ -427,6 +462,13 @@ class Render(JSTestCase):
             self.assertIn(msg, html)
         self.assertNotIn("NaN", html)
         self.assertNotIn("undefined", html)
+
+    def test_geen_uitgaven_geen_tabel(self):
+        txs = [t for t in base() if t["category"] == "Salaris"]
+        html = self.run_js([{"data": data(txs, end="2026-11-30"),
+                             "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        self.assertIn("Geen uitgaven in januari t/m november van beide jaren", html)
+        self.assertNotIn('table class="cmp"', html)
 
     def test_escaping(self):
         vacs = [{"id": 1, "name": "<b>Zon</b>", "start": "2026-07-01", "end": "2026-07-10"}]
