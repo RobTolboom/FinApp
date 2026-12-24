@@ -68,15 +68,69 @@ def _d(s):
 # Hier komen betalingen ter plaatse tijdens een vakantie terecht.
 TRAVEL_CAT = "Uitgaven op vakantie"
 
+# Redenen die een eigen keuze van de gebruiker zijn. Afgeleide stappen
+# achteraf (zoals de Amex-correctie in app.py) laten deze staan.
+USER_REASONS = ("handmatig", "tegenpartij-regel", "eigen regel")
+
+
+def search_text(tx):
+    """De tekst waarop herkenningsregels zoeken: tegenpartij, spatie,
+    omschrijving. De standaardregels zoeken op precies deze tekst."""
+    return "%s %s" % (tx["counterparty"], tx["description"])
+
+
+def direction(tx):
+    """'in' voor een bijschrijving, anders 'out' (ook bij nul)."""
+    return "in" if tx["amount"] > 0 else "out"
+
+
+def normalize_text(text):
+    """Tekst voor eigen regels: zonder verschil tussen hoofd- en kleine
+    letters, en elke reeks witruimte als één spatie. Alleen voor eigen
+    regels; de standaardregels zoeken op de oorspronkelijke tekst."""
+    return " ".join(str(text or "").casefold().split())
+
+
+def own_rule_applies(rule, tx, norm=None):
+    """Past een eigen regel (met genormaliseerd patroon) op deze transactie?
+    Kijkt alleen naar tekst, bron en richting, niet naar de volgorde.
+    'norm' is de al genormaliseerde zoektekst, als die er is."""
+    if rule["source"] and rule["source"] != tx["source"]:
+        return False
+    if rule["sign"] and rule["sign"] != direction(tx):
+        return False
+    if norm is None:
+        norm = normalize_text(search_text(tx))
+    return rule["norm"] in norm
+
+
+def prepare_own_rules(own_rules):
+    """Eigen regels (dicts met id, pattern, category, source, sign) in de
+    vorm die de Categorizer gebruikt: het patroon één keer genormaliseerd.
+    Regels zonder tekst worden overgeslagen."""
+    out = []
+    for r in own_rules:
+        norm = normalize_text(r.get("pattern"))
+        if not norm:
+            continue
+        out.append({"id": r.get("id"), "norm": norm, "category": r["category"],
+                    "source": r.get("source") or "", "sign": r.get("sign") or ""})
+    return out
+
+
 class Categorizer:
     def __init__(self, categories, tx_overrides, merchant_rules, own_ibans, own_names, vacations=(),
-                 home_places=(), never_learn=(), home_learn=True):
+                 home_places=(), never_learn=(), home_learn=True, own_rules=()):
         self.kind = {c["name"]: c["kind"] for c in categories}
         self.tx_overrides = tx_overrides
         self.merchant_rules = merchant_rules
         self.own_ibans = {i.replace(" ", "").upper() for i in own_ibans if i.strip()}
         self.own_names = [n.strip().upper() for n in own_names if n.strip()]
         self.rules = [(re.compile(p, re.I), cat, opt) for p, cat, opt in default_rules.RULES]
+        # eigen regels uit de database, al gevalideerd; in de volgorde van de lijst
+        self.own_rules = prepare_own_rules(own_rules)
+        # uid -> welke regel besliste: ("eigen", id), ("tegenpartij", sleutel) of None
+        self.decided = {}
         self.vacations = [(v["start"], v["end"], v["name"]) for v in vacations]
         self.travel_cat = TRAVEL_CAT if TRAVEL_CAT in self.kind else None
         # woongebied: zelf toegevoegde plaatsen, aangevuld met wat prepare() leert
@@ -152,7 +206,8 @@ class Categorizer:
         return name
 
     def categorize(self, tx):
-        cat, why = self._categorize(tx)
+        cat, why, ref = self._categorize(tx)
+        self.decided[tx["uid"]] = ref
         if why in ("standaardregel", "geen regel", "terugbetaling") and cat in self.VACATION_CATS:
             v = self._vacation(tx)
             if v:
@@ -160,40 +215,46 @@ class Categorizer:
         return cat, why
 
     def _categorize(self, tx):
-        """Geeft (categorie, reden) terug."""
+        """Geeft (categorie, reden, regel) terug; regel is ("eigen", id) of
+        ("tegenpartij", sleutel) als zo'n regel besliste, anders None."""
         if tx["uid"] in self.tx_overrides:
-            return self.tx_overrides[tx["uid"]], "handmatig"
+            return self.tx_overrides[tx["uid"]], "handmatig", None
         if tx["merchant_key"] in self.merchant_rules:
-            return self.merchant_rules[tx["merchant_key"]], "eigen regel"
+            return self.merchant_rules[tx["merchant_key"]], "tegenpartij-regel", ("tegenpartij", tx["merchant_key"])
 
         if tx["source"] == "bank" and tx["tx_type"] in ("overboeking", "ideal", ""):
             ib = (tx["counterparty_iban"] or "").upper()
             nm = (tx["counterparty"] or "").upper()
             if ib and ib in self.own_ibans:
-                return "Interne overboeking", "eigen rekening"
+                return "Interne overboeking", "eigen rekening", None
             if any(n and n in nm for n in self.own_names):
-                return "Interne overboeking", "eigen naam"
+                return "Interne overboeking", "eigen naam", None
 
-        hay = "%s %s" % (tx["counterparty"], tx["description"])
-        sign = "in" if tx["amount"] > 0 else "out"
+        hay = search_text(tx)
+        sign = direction(tx)
+        if self.own_rules:
+            norm = normalize_text(hay)
+            for rule in self.own_rules:
+                if own_rule_applies(rule, tx, norm):
+                    return rule["category"], "eigen regel", ("eigen", rule["id"])
         for rx, cat, opt in self.rules:
             if opt.get("source") and opt["source"] != tx["source"]:
                 continue
             if opt.get("sign") and opt["sign"] != sign:
                 continue
             if rx.search(hay):
-                return cat, "standaardregel"
+                return cat, "standaardregel", None
 
         if tx["amount"] > 0:
             if tx["source"] == "amex" or tx["tx_type"] == "terugboeking kaart":
-                return "Overig", "terugbetaling"
-            return "Overige inkomsten", "geen regel"
+                return "Overig", "terugbetaling", None
+            return "Overige inkomsten", "geen regel", None
         if tx["source"] == "bank" and tx["tx_type"] == "overboeking":
             if re.search(r"FACTUUR|INVOICE|ORDER|BESTELLING|KLANTNR|KLANTNUMMER|\bB\.?V\.?\b|GMBH|\bN\.?V\.?\b",
                          "%s %s" % (tx["counterparty"], tx["description"]), re.I):
-                return "Overig", "geen regel"
-            return "Betalingen aan personen", "geen regel"
-        return "Overig", "geen regel"
+                return "Overig", "geen regel", None
+            return "Betalingen aan personen", "geen regel", None
+        return "Overig", "geen regel", None
 
 
 # ---------------------------------------------------------------- vaste lasten

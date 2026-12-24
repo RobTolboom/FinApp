@@ -540,7 +540,7 @@ class Store:
                 cutoff = (d0 + timedelta(days=31)).date().isoformat()
             for t in txs:
                 if (t["source"] == "bank" and t["category"] == "Creditcard aflossing"
-                        and t["reason"] not in ("handmatig", "eigen regel")
+                        and t["reason"] not in engine.USER_REASONS
                         and (cutoff is None or t["date"] < cutoff)):
                     t["category"], t["reason"] = unspec, "geen Amex-gegevens voor deze periode"
                     t["kind"] = kind_of[unspec]
