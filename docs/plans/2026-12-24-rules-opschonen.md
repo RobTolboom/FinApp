@@ -6,17 +6,22 @@ Datum: 2026-12-24. Hoort bij #50 (eigen herkenningsregels, PR #106).
 
 `app/rules.py` bevat alleen nog regels die voor iedereen in Nederland
 bruikbaar zijn: landelijke ketens, banken, overheid en grote diensten.
-Lokale en persoonlijke patronen (restaurants en uitjes in één regio,
-regionale waterschappen, een eigen beleggingsrekening of lening,
-beroepsverenigingen, vakantiebestemmingen, kleine webwinkels) gaan eruit.
-Wie ze gebruikte, zet ze als eigen regel in de eigen database.
+Regionale publieke diensten (waterschappen, regionale belastinginning,
+waterbedrijven, stadsvervoer) blijven: iedereen in die regio betaalt ze.
+Lokale en persoonlijke patronen (restaurants en uitjes in één regio, een
+eigen lening, beroepsverenigingen, vakantiebestemmingen, kleine
+webwinkels) gaan eruit. Wie ze gebruikte, voegt ze waar nodig toe als eigen
+regel in de eigen database.
 
 ## Omvang
 
-- `app/rules.py`: 105 alternatieven weg uit 20 regels, waarvan er drie
-  helemaal wegvallen (62 naar 59 regels). Er komt niets bij. Van de 105
-  worden er 101 een eigen regel; vier vervallen omdat een andere eigen regel
-  ze al dekt of omdat de letterlijke tekst te veel zou raken.
+- `app/rules.py`: 101 alternatieven weg uit 19 regels, waarvan er drie
+  helemaal wegvallen (62 naar 59 regels). Er komt niets bij. Van de 101
+  worden er 97 een eigen regel; vier vervallen omdat een andere eigen regel
+  ze al dekt of omdat de letterlijke tekst te veel zou raken. Na de review
+  (#107) zijn Evi en de regionale waterschappen en belastinginning gebleven,
+  en is TREKPLEISTER (een drogisterijketen, stond bij de horeca) eruit
+  gegaan.
 - `tests/test_categories.py`: dezelfde alternatieven weg uit de bevroren
   kopie `OLD_RULES` en uit `PLAN`; een oude regel die daardoor leeg wordt,
   staat er als `None`, zodat de nummers van `PLAN`, `EXTRA_BEFORE` en `ADDED`
@@ -55,16 +60,22 @@ script, eerst in de proefstand (die test elke regel en slaat niets op).
 1. [x] Lijst van alternatieven: blijft, wordt eigen regel, of vervalt (buiten
    de repository; elke eigen regel door `validate_own_rule`).
 2. [x] `rules.py` en `tests/test_categories.py` opschonen.
-3. [x] Invoerscript met proefstand, overslaan van dubbele regels en
-   inloggen; getest op een wegwerpdatabase met demogegevens.
+3. [x] Invoerscript met proefstand, overslaan van dubbele regels,
+   conflicten, stoppen bij een fout en inloggen; getest op een
+   wegwerpdatabase met demogegevens.
 4. [ ] Pull request, review, merge.
 5. [ ] Na de release: eigen regels invoeren op de productie (eigenaar).
 
 ## Risico's
 
 - Een alternatief dat toch landelijk is, verdwijnt voor andere gebruikers.
-  Beperkt: alleen regionale of persoonlijke namen zijn weggehaald, en wie
-  er een mist, maakt een eigen regel of vraagt hem aan met een issue.
+  Beperkt: de review heeft de lijst nagelopen (Evi en de regionale
+  publieke diensten zijn daardoor gebleven), en wie er een mist, maakt een
+  eigen regel of vraagt hem aan met een issue.
+- Zonder de eigen regels vallen enkele omschrijvingen in een bredere
+  standaardregel (bijvoorbeeld *Stichting …* naar *Goede doelen*). Na het
+  invoeren gaan de eigen regels voor; voor andere gebruikers verandert er
+  niets.
 - De geschiedenis van git bevat de oude patronen nog. Herschrijven vraagt een
   force-push op een beschermde `main`; dat doen we niet. Het doel is dat ze
   vanaf nu niet meer in de repository staan.
@@ -75,5 +86,6 @@ script, eerst in de proefstand (die test elke regel en slaat niets op).
   categorie bestaat in `CATEGORIES`.
 - `git grep` op de weggehaalde namen vindt niets meer buiten de geschiedenis.
 - De invoer van de eigen regels is op een wegwerpdatabase getest: alles
-  toegevoegd, bij een tweede keer alles overgeslagen, een verkeerd
-  wachtwoord geeft een duidelijke melding.
+  toegevoegd, bij een tweede keer alles overgeslagen, een conflict met een
+  bestaande regel geeft exitcode 1, bij een fout stopt de invoer, en een
+  verkeerd wachtwoord geeft een duidelijke melding.
