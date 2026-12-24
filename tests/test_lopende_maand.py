@@ -3,46 +3,21 @@ gegevens compleet zijn (coverageEnd), welke maanden meetellen en welke
 onvolledig in de grafiek staan (periodRange), de uitleg per onvolledige maand
 (partialTip) en de grens van Per kalenderjaar (lastFullMonth).
 
-De functies staan in app/static/app.js. De test draait ze met node in een
-afgeschermde vm-context, met lege stand-ins voor document en fetch; zonder
-node slaat hij zichzelf over. Alle gegevens zijn verzonnen.
+De functies staan in app/static/app.js. De test draait ze met node, via
+de gedeelde opzet in jsdriver.py; zonder node slaat hij zichzelf over.
+Alle gegevens zijn verzonnen.
 
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
-import json
 import os
 import re
-import shutil
-import subprocess
+import sys
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-APP_JS = os.path.join(HERE, "..", "app", "static", "app.js")
-NODE = shutil.which("node")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# Laadt app.js zonder browser en voert per geval een uitdrukking uit.
-DRIVER = r"""
-const fs = require("fs"), vm = require("vm");
-const els = {};
-const ctx = vm.createContext({
-  console, Intl, Date, Math, JSON, Set, Map, Object, Array, String, Number,
-  // querySelector geeft per selector een nep-element, zodat render-functies
-  // hun HTML ergens kwijt kunnen; de test leest die terug via __el
-  document: { addEventListener() {}, querySelectorAll() { return []; },
-              querySelector(sel) { return (els[sel] = els[sel] || { innerHTML: "", value: "", dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-                                                                  querySelector() { return null; }, querySelectorAll() { return []; } }); } },
-  fetch: () => new Promise(() => {}),   // reload() wacht dan voor altijd; dat is goed
-  setTimeout, clearTimeout,
-});
-vm.runInContext(fs.readFileSync(process.env.FINAPP_APP_JS, "utf8"), ctx, { filename: "app.js" });
-const cases = JSON.parse(fs.readFileSync(0, "utf8"));
-const out = cases.map((c) => {
-  ctx.__case = c; ctx.__el = (sel) => (els[sel] || {}).innerHTML || "";
-  return vm.runInContext("S.data = __case.data; S.period = __case.period || '12';" + c.expr, ctx);
-});
-process.stdout.write(JSON.stringify(out));
-"""
+from jsdriver import JSTestCase  # noqa: E402
 
 
 def data(bank=None, amex=None, closed=(), first="2025-01-02", accounts=None):
@@ -59,14 +34,7 @@ def data(bank=None, amex=None, closed=(), first="2025-01-02", accounts=None):
             "transactions": [{"date": end}, {"date": first}]}
 
 
-@unittest.skipUnless(NODE, "node is niet geïnstalleerd")
-class LopendeMaandTest(unittest.TestCase):
-    def run_js(self, cases):
-        res = subprocess.run([NODE, "-e", DRIVER], input=json.dumps(cases), capture_output=True, text=True,
-                             timeout=60, env=dict(os.environ, FINAPP_APP_JS=APP_JS))
-        self.assertEqual(res.returncode, 0, res.stderr)
-        return json.loads(res.stdout)
-
+class LopendeMaandTest(JSTestCase):
     def rng(self, d, period="12"):
         expr = "(() => { const r = periodRange(); return [r.from, r.to, r.partial, r.cov.through]; })()"
         return self.run_js([{"data": d, "period": period, "expr": expr}])[0]

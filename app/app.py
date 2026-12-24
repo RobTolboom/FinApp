@@ -1097,6 +1097,10 @@ class Store:
 
     def delete_import(self, imp_id):
         with self.lock, self.conn() as c:
+            # eerst de labels van deze transacties (#79): anders blijven er
+            # onzichtbare rijen achter, en een nieuwe import van hetzelfde
+            # bestand (zelfde uid's) zou ze ongevraagd terugbrengen
+            c.execute("DELETE FROM tx_labels WHERE uid IN (SELECT uid FROM transactions WHERE import_id=?)", (imp_id,))
             n = c.execute("DELETE FROM transactions WHERE import_id=?", (imp_id,)).rowcount
             c.execute("DELETE FROM imports WHERE id=?", (imp_id,))
         return {"deleted": n}

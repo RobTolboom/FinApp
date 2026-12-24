@@ -1206,8 +1206,15 @@ function renderTx() {
   const shown = list.slice(0, f.limit);
   // Berekende regels (aflossing bij de hypotheeksplitsing) bestaan niet als
   // transactie en krijgen geen label; "alles selecteren" slaat ze over.
-  const selectable = list.filter((t) => !t.synthetic);
+  // Een selectie bevat alleen transacties die in de tabel staan (#80): wat
+  // door een ander filter, een andere periode of de limiet uit beeld raakt,
+  // valt uit de selectie, zodat een bulkactie nooit onzichtbare rijen raakt.
+  const selectable = shown.filter((t) => !t.synthetic);
+  const visible = new Set(selectable.map((t) => t.uid));
+  for (const uid of [...S.sel]) if (!visible.has(uid)) S.sel.delete(uid);
   S.txList = selectable;
+  // het gekozen label blijft staan als de lijst opnieuw wordt opgebouwd (#78)
+  if (!labels.some((l) => l.id === S.bulkLabel)) S.bulkLabel = labels.length ? labels[0].id : null;
   const main = mainCardholder();
   const catOpts = (sel) => groupedOptions(cats, sel);
 
@@ -1228,13 +1235,13 @@ function renderTx() {
       ${f.label ? `<div class="notice info">Transacties met label <strong>${esc((labelMap()[+f.label] || {}).name || "")}</strong>, over alle periodes. <button class="link small" data-clearlabel="1">Filter wissen</button></div>` : ""}
       ${labels.length ? `<div class="bulkbar ${S.sel.size ? "active" : ""}">
         <span>${S.sel.size ? `${S.sel.size} geselecteerd` : "Vink transacties aan om een label toe te kennen"}</span>
-        <select id="bulk-label">${labels.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
+        <select id="bulk-label">${labels.map((l) => `<option value="${l.id}" ${l.id === S.bulkLabel ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
         <button data-bulklabel="add" ${S.sel.size ? "" : "disabled"}>Label toekennen</button>
         <button data-bulklabel="remove" ${S.sel.size ? "" : "disabled"}>Label verwijderen</button>
         ${S.sel.size ? '<button class="link small" data-clearsel="1">selectie wissen</button>' : ""}
       </div>` : `<p class="muted" style="font-size:12.5px">Tip: maak bij <em>Projecten</em> een label aan om transacties te groeperen per reis of project.</p>`}
       <table>
-        <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} gefilterde transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
+        <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} zichtbare transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
         ${shown.map((t) => `<tr>
           ${labels.length ? `<td>${t.synthetic ? "" : `<input type="checkbox" class="selbox" data-sel="${esc(t.uid)}" ${S.sel.has(t.uid) ? "checked" : ""}>`}</td>` : ""}
           <td class="num" style="text-align:left">${fmtDate(t.date)}</td>
@@ -1846,7 +1853,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.clearlabel) { S.txFilter.label = ""; renderTx(); }
     else if (b.dataset.clearsel) { S.sel.clear(); renderTx(); }
     else if (b.dataset.bulklabel) {
-      const r = await api("/api/tx_labels", { label_id: +$("#bulk-label").value, uids: [...S.sel], action: b.dataset.bulklabel });
+      const r = await api("/api/tx_labels", { label_id: S.bulkLabel, uids: [...S.sel], action: b.dataset.bulklabel });
       toast(`${r.count} transacties ${b.dataset.bulklabel === "add" ? "gelabeld" : "ontdaan van label"}`);
       S.sel.clear(); await reload();
     }
@@ -1940,6 +1947,7 @@ document.addEventListener("change", async (e) => {
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
     }
     else if (el.id === "review-year") { S.reviewYear = el.value; renderTrends(); }
+    else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }
     else if (el.id === "sel-all") { (S.txList || []).forEach((t) => (el.checked ? S.sel.add(t.uid) : S.sel.delete(t.uid))); renderTx(); }
     else if (el.dataset.sel) { el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); renderTx(); }
     else if (el.id === "f-apply") { S.applyToMerchant = el.checked; }
