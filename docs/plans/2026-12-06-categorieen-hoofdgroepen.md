@@ -197,7 +197,7 @@ deel eerst.
 |---|---|
 | Wonen (`:104`) | *Huur & hypotheek* (HYPOTHE, HUUR, WONINGCORPORATIE); *VvE & servicekosten* (VVE, VERENIGING VAN EIGENAARS, SERVICEKOSTEN); verhuizen naar *Huis & tuin* (bewuste correctie) |
 | Energie & water (`:105`) | *Energie* (energieleveranciers); *Water* (drinkwaterbedrijven) |
-| ONVZ en VVAA SCHADE (`:93`) | twee regels op dezelfde plek: ONVZ → *Zorgverzekering*, VVAA SCHADE → *Verzekeringen* |
+| ONVZ en een schadeverzekeraar (`:93`) | twee regels op dezelfde plek: ONVZ → *Zorgverzekering*, de schadeverzekeraar → *Verzekeringen* |
 | Verzekeringen (`:107`) | eerst *Zorgverzekering* (alleen zuivere zorgverzekeraars: ONVZ, Zilveren Kruis, Menzis, CZ, VGZ, DSW), daarna de rest als *Verzekeringen*, met VERZEKER (OHRA, FBTO, Univé, Interpolis en Achmea blijven *Verzekeringen*) |
 | Zorg & apotheek (`:108`) | *Tandarts*; *Brillen & lenzen* (opticiens, lenzenwinkels); de rest *Zorgkosten* |
 | Belastingdienst, bijgeschreven (`:112`) | BELASTINGDIENST → *Belastingdienst & toeslagen*; het losse TERUGGAAF blijft *Overige inkomsten* |
@@ -426,7 +426,7 @@ Pull request 1:
       verplaatsing naar vóór de energieregel;
   - voorbeeldteksten waar de volgorde ertoe doet (zorgverzekeraar tegen
     VERZEKER, gemeente tegen Belastingdienst, bezorging tegen horeca, ONVZ
-    tegen VVAA SCHADE, beide tekens bij de Belastingdienst);
+    tegen een schadeverzekeraar, beide tekens bij de Belastingdienst);
   - de lader: eigen categorie met een standaardnaam wordt overgeslagen,
     ongeldige soort wordt overgeslagen, eigen categorie krijgt de
     hoofdgroep van haar soort;

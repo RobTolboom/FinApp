@@ -229,7 +229,8 @@ internet.
   `merchant_rules`) en staan dan alleen in de eigen database. Een
   hernoemde categorie moet in de omzetting ook in die tabellen en in
   `tx_overrides` worden bijgewerkt. Persoonlijke patronen zijn op 2026-11-12 bewust
-  verwijderd.
+  verwijderd, lokale en persoonlijke patronen nog eens op 2026-12-24
+  (die staan sindsdien als eigen regel in de eigen database).
 - Omgevingsvariabelen: `FINAPP_DB`, `FINAPP_HOST`, `FINAPP_PORT`,
   `FINAPP_PASSWORD`, `FINAPP_NO_PASSWORD`, `FINAPP_USER`,
   `FINAPP_ALLOWED_HOSTS`. Standaard luistert de app alleen op
