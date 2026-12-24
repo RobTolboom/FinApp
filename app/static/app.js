@@ -920,14 +920,24 @@ function labelChips(t) {
     `<span class="tag label" style="--lc:${m[id].color}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
 }
 
+/* Het bedrag waarmee een transactie in een project telt (#81). Een
+   gesplitste hypotheektermijn (split_repayment gezet) telt met de hele
+   termijn (orig_amount): wie de termijn labelt, bedoelt de hele betaling.
+   De berekende aflossingsregel heeft geen labels en geen split_repayment,
+   dus de termijn telt nooit dubbel. Ontbreekt orig_amount onverwacht, dan
+   telt het bedrag zoals het is. */
+function labelAmount(t) {
+  return t.split_repayment ? (t.orig_amount != null ? t.orig_amount : t.amount) : t.amount;
+}
+
 /* Netto kosten van een label: uitgaven min terugbetalingen, overboekingen
    en inkomsten tellen niet mee. Uitgesloten posten tellen hier wel mee. */
 function labelStats(id) {
   const txs = S.data.transactions.filter((t) => (t.labels || []).includes(id));
-  const cost = txs.filter((t) => t.kind === "expense").reduce((a, t) => a - t.amount, 0);
-  const refunds = txs.filter((t) => t.kind === "income" && t.category === "Terugbetalingen (Tikkie e.d.)").reduce((a, t) => a + t.amount, 0);
+  const cost = txs.filter((t) => t.kind === "expense").reduce((a, t) => a - labelAmount(t), 0);
+  const refunds = txs.filter((t) => t.kind === "income" && t.category === "Terugbetalingen (Tikkie e.d.)").reduce((a, t) => a + labelAmount(t), 0);
   const byCat = Object.create(null);
-  txs.filter((t) => t.kind === "expense").forEach((t) => (byCat[t.category] = (byCat[t.category] || 0) - t.amount));
+  txs.filter((t) => t.kind === "expense").forEach((t) => (byCat[t.category] = (byCat[t.category] || 0) - labelAmount(t)));
   const dates = txs.map((t) => t.date).sort();
   return { txs, cost, refunds, net: cost - refunds, byCat, from: dates[0], to: dates[dates.length - 1] };
 }
@@ -981,6 +991,7 @@ function renderProjects() {
             <li>Een transactie kan meerdere labels hebben, en een label staat los van de categorie.</li>
           </ol>
           <p class="muted" style="font-size:12.5px">Het totaal is uitgaven min terugbetalingen (zoals Tikkies). Uitgesloten posten tellen hier wel mee, zodat bijvoorbeeld een label "Auto" ook de aankoop bevat.</p>
+          ${(S.data.settings || {}).mortgage_split ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
         </div>
       </div>
     </div>`;
@@ -1260,12 +1271,13 @@ function yearSums(ym) {
   for (const t of S.data.transactions) {
     const k = monthKey(t.date), inCur = cur.has(k), inPrev = prev.has(k);
     if (!inCur && !inPrev) continue;
-    // projecten: zoals op het tabblad Projecten tellen uitgesloten posten mee
+    // projecten: zoals op het tabblad Projecten tellen uitgesloten posten mee,
+    // en een gesplitste hypotheektermijn met de hele termijn (labelAmount, #81)
     if (inCur && t.labels && t.labels.length) {
       for (const id of t.labels) {
         const l = (r.labels[id] = r.labels[id] || { cost: 0, refunds: 0 });
-        if (t.kind === "expense") l.cost -= t.amount;
-        else if (t.kind === "income" && t.category === YEAR.refunds) l.refunds += t.amount;
+        if (t.kind === "expense") l.cost -= labelAmount(t);
+        else if (t.kind === "income" && t.category === YEAR.refunds) l.refunds += labelAmount(t);
       }
     }
     if (inCur && t.category === YEAR.gifts && t.amount > 0) r.gifts += t.amount;

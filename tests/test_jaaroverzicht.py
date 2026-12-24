@@ -2,7 +2,9 @@
 (yearMonths), de bedragen (yearSums), vermogen en hypotheek (networthAt,
 networthYear, mortgageYear), vaste lasten per jaarultimo (fixedYear),
 vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
-Transacties (showTx) en de render met de jaarkeuze in de kop.
+Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
+projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
+Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -517,6 +519,95 @@ class Render(JSTestCase):
         self.assertIn("Hoofdgroepen door de tijd", html)
         self.assertNotIn("Vergeleken met een jaar eerder", html)
         self.assertNotIn("review-year", html)
+
+
+LABELS = [{"id": 7, "name": "Verbouwing", "color": "#3366aa"}, {"id": 8, "name": "Zolder", "color": "#aa6633"}]
+
+
+def termijn(uid, date, rente, aflossing, labels=(), **kw):
+    """Een gesplitste hypotheektermijn zoals _split_mortgage (app.py) hem
+    levert: het origineel met het rentedeel als bedrag en de berekende
+    aflossingsregel ernaast (een kopie, dus ook met orig_amount)."""
+    orig = tx(date, -rente, "Huur & hypotheek", "Hypotheekbank", uid=uid, labels=list(labels),
+              orig_amount=-(rente + aflossing), split_repayment=aflossing, **kw)
+    rep = dict(orig, uid=uid + "#aflossing", amount=-aflossing, category="Aflossing hypotheek",
+               kind="transfer", synthetic=True, labels=[], excluded=False, split_repayment=None)
+    return [orig, rep]
+
+
+STATS = ("(() => { const s = labelStats(%d); return { cost: s.cost, refunds: s.refunds, net: s.net,"
+         " byCat: s.byCat, sum: Object.values(s.byCat).reduce((a, v) => a + v, 0), uids: s.txs.map((t) => t.uid) }; })()")
+
+
+class Projecttotalen(JSTestCase):
+    """#81: een project telt een gesplitste hypotheektermijn met de hele
+    termijn, op Projecten en in het Jaaroverzicht; de gewone cijfers tellen
+    alleen het rentedeel."""
+
+    def stats(self, txs, label=7):
+        return self.run_js([{"data": data(txs, labels=LABELS), "expr": STATS % label}])[0]
+
+    def test_label_amount(self):
+        orig, rep = termijn("h1", "2026-02-01", 50000, 100000, labels=[7])
+        plain = tx("2026-02-02", -2000, "Boodschappen")
+        missing = dict(orig, uid="h2")
+        del missing["orig_amount"]
+        out = self.run_js([{"data": data([orig, rep, plain, missing]),
+                            "expr": "S.data.transactions.map((t) => [t.uid, labelAmount(t)])"}])[0]
+        self.assertEqual(dict(out), {"h1": -150000, "h1#aflossing": -100000, plain["uid"]: -2000, "h2": -50000})
+
+    def test_labelstats_gesplitst(self):
+        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7]) + [
+            tx("2026-03-01", -150000, "Huur & hypotheek", "Hypotheekbank", uid="h2", labels=[7]),   # niet gesplitst
+            tx("2026-03-05", -2000, "Boodschappen", labels=[7]),
+            tx("2026-03-06", 500, "Terugbetalingen (Tikkie e.d.)", labels=[7])]
+        r = self.stats(txs)
+        self.assertEqual(r["cost"], 150000 + 150000 + 2000)
+        self.assertEqual(r["refunds"], 500)
+        self.assertEqual(r["net"], 302000 - 500)
+        self.assertEqual(r["byCat"], {"Huur & hypotheek": 300000, "Boodschappen": 2000})
+        self.assertEqual(r["sum"], r["cost"])
+        self.assertNotIn("h1#aflossing", r["uids"])
+        self.assertEqual(len(r["uids"]), 4)
+
+    def test_twee_labels(self):
+        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7, 8])
+        self.assertEqual(self.stats(txs, 7)["cost"], 150000)
+        self.assertEqual(self.stats(txs, 8)["cost"], 150000)
+
+    def test_twee_afschrijvingen_in_een_maand(self):
+        txs = termijn("h1", "2026-02-01", 30000, 60000, labels=[7]) + termijn("h2", "2026-02-01", 20000, 40000)
+        r = self.stats(txs)
+        self.assertEqual(r["cost"], 90000)
+        self.assertEqual(r["uids"], ["h1"])
+
+    def test_termijn_zonder_rentedeel(self):
+        r = self.stats(termijn("h1", "2026-02-01", 0, 120000, labels=[7]))
+        self.assertEqual(r["cost"], 120000)
+        self.assertEqual(r["byCat"], {"Huur & hypotheek": 120000})
+
+    def test_jaaroverzicht(self):
+        # maart: gewone termijn; april: uitgesloten termijn. Het project telt
+        # beide helemaal, de gewone jaarcijfers alleen de rente van maart.
+        extra = (termijn("h1", "2026-03-01", 50000, 100000, labels=[7])
+                 + termijn("h2", "2026-04-01", 50000, 100000, labels=[7], excluded=True))
+        r = self.run_js([{"data": data(base() + extra, end="2026-11-30", labels=LABELS), "expr": SUMS % "2026"}])[0]
+        self.assertEqual(r["labels"], {"7": {"cost": 300000, "refunds": 0}})
+        self.assertEqual(r["exp"], 11 * 10000 + 50000)
+        self.assertEqual(r["byMonth"]["2026-03"], 10000 + 50000)
+        self.assertEqual(r["byMonth"]["2026-04"], 10000)
+        self.assertEqual(r["cat"]["Huur & hypotheek"]["cur"], 50000)
+        self.assertEqual(r["excl"], [1, 50000, ["Huur & hypotheek"]])
+        self.assertNotIn("Aflossing hypotheek", r["cat"])
+
+    def test_render_projecten(self):
+        txs = termijn("h1", "2026-02-01", 50000, 100000, labels=[7])
+        expr = ("(() => { renderProjects(); const h = __el('#tab-projects');"
+                " return [h.includes(eur(150000, 1)), h.includes(eur(50000, 1)), h.includes('alleen het rentedeel')]; })()")
+        on = data(txs, labels=LABELS, settings={"own_ibans": [], "mortgage_split": True})
+        off = data(txs, labels=LABELS, settings={"own_ibans": [], "mortgage_split": False})
+        out = self.run_js([{"data": on, "expr": expr}, {"data": off, "expr": expr}])
+        self.assertEqual(out, [[True, False, True], [True, False, False]])
 
 
 if __name__ == "__main__":
