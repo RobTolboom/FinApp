@@ -65,7 +65,7 @@ jobs:
       - name: Functies van app.js testen
         # de Python-containers hierboven hebben geen node; hier staan node en
         # python3 allebei. Elk testbestand dat tests/jsdriver.py gebruikt, hoort hier.
-        run: python3 -m unittest -v tests.test_lopende_maand tests.test_transacties_selectie tests.test_jaaroverzicht
+        run: python3 -m unittest -v tests.test_lopende_maand tests.test_transacties_selectie tests.test_jaaroverzicht tests.test_trends
 
   privacy:
     name: Geen persoonlijke gegevens
