@@ -144,6 +144,8 @@ COPY_STEP = 256             # pagina's per stap van Connection.backup()
 COPY_DEADLINE = 120.0       # seconden dat een kopie hooguit mag duren, ook wachtend op een slot
 COPY_BUSY_TIMEOUT = 0.2     # seconden busy-timeout van de verbindingen van een kopie
 
+BUSY_MESSAGE = "De database bleef te lang bezet. Probeer het over enkele ogenblikken opnieuw."
+
 COPY_DONE = "gekopieerd"
 COPY_NOT = "niet gekopieerd"
 COPY_UNCERTAIN = "onzeker"
@@ -162,8 +164,11 @@ class CopyFout(Exception):
 
 def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeout=COPY_BUSY_TIMEOUT):
     """Kopieert de database src naar dst (paden) met Connection.backup(), in
-    stappen, op eigen verbindingen die altijd weer sluiten. deadline is een
-    tijdstip van clock (monotoon). Geeft COPY_DONE terug of gooit CopyFout.
+    stappen, op eigen verbindingen die altijd weer sluiten. Beide moeten al
+    bestaan: src gaat open met mode=ro en dst met mode=rw, zodat er nooit
+    een lege database wordt aangemaakt als een bestand ontbreekt. deadline
+    is een tijdstip van clock (monotoon); een stap die al loopt, kan de
+    deadline iets overschrijden. Geeft COPY_DONE terug of gooit CopyFout.
 
     Python roept na elke sqlite3_backup_step de progress-callback aan met de
     status van die stap (nagelezen in de broncode van 3.9 tot en met 3.12).
@@ -186,8 +191,8 @@ def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeo
 
     s = d = None
     try:
-        s = sqlite3.connect(str(src), timeout=busy_timeout)
-        d = sqlite3.connect(str(dst), timeout=busy_timeout)
+        s = sqlite3.connect(_db_uri(src, "ro"), uri=True, timeout=busy_timeout)
+        d = sqlite3.connect(_db_uri(dst, "rw"), uri=True, timeout=busy_timeout)
         s.backup(d, pages=step, progress=progress)
         return COPY_DONE
     except Exception as e:
@@ -202,35 +207,53 @@ def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeo
                 c.close()
 
 
-# Tijdelijke bestanden staan naast de database: <naam>.tmp-<doel>-<8 tekens>.
-# In Docker is /tmp een tmpfs in het geheugen; de map van de database niet.
+def _db_uri(path, mode):
+    """SQLite-URI voor een bestaand bestand; mode 'ro' of 'rw' maakt nooit een bestand aan."""
+    return "%s?mode=%s" % (Path(path).resolve().as_uri(), mode)
+
+
+# Tijdelijke bestanden staan naast de database, met de volledige naam van de
+# database ervoor: finapp.db.tmp-<doel>-<8 tekens>. Zo raakt het opruimen
+# geen bestanden van een andere database in dezelfde map. Twee FinApps
+# tegelijk op dezelfde database worden niet ondersteund; daar beschermt dit
+# niet tegen. In Docker is /tmp een tmpfs in het geheugen; de map van de
+# database niet.
 TMP_KINDS = ("download",)
 _SIDECARS = ("-wal", "-shm", "-journal")
 
 
 def tmp_file(db_path, kind):
     """Een nieuw, leeg tijdelijk bestand (rechten 0600) naast de database;
-    geeft het pad terug. De descriptor van mkstemp gaat direct dicht."""
+    geeft het pad terug. De descriptor van mkstemp gaat direct dicht; lukt
+    dat niet, dan gaat het bestand meteen weer weg."""
     db_path = Path(db_path)
-    fd, name = tempfile.mkstemp(dir=str(db_path.parent), prefix="%s.tmp-%s-" % (db_path.stem, kind))
-    os.close(fd)
+    fd, name = tempfile.mkstemp(dir=str(db_path.parent), prefix="%s.tmp-%s-" % (db_path.name, kind))
+    try:
+        os.close(fd)
+    except BaseException:
+        remove_tmp(name)
+        raise
     return Path(name)
 
 
 def remove_tmp(path):
     """Verwijdert een tijdelijk bestand met de -wal, -shm en -journal die
-    SQLite ernaast kan hebben gemaakt. Een bestand dat er niet is, is goed."""
+    SQLite ernaast kan hebben gemaakt. Gooit nooit, zodat een fout bij het
+    opruimen een oorspronkelijke fout niet verdringt; een bestand dat er niet
+    is, is goed, een ander probleem komt op stderr."""
     for p in [str(path)] + [str(path) + x for x in _SIDECARS]:
         try:
             os.unlink(p)
         except FileNotFoundError:
             pass
+        except OSError as e:
+            print("FinApp: tijdelijk bestand %s niet opgeruimd (%s)" % (p, e.strerror or e), file=sys.stderr)
 
 
 def tmp_pattern(db_path, kinds=TMP_KINDS):
     """De namen van tijdelijke bestanden: mkstemp kiest 8 tekens uit a-z, 0-9 en _."""
     return re.compile(r"%s\.tmp-(?:%s)-[a-z0-9_]{8}(?:-wal|-shm|-journal)?" % (
-        re.escape(Path(db_path).stem), "|".join(re.escape(k) for k in kinds)))
+        re.escape(Path(db_path).name), "|".join(re.escape(k) for k in kinds)))
 
 
 def cleanup_tmp(db_path, kinds=TMP_KINDS):
@@ -653,12 +676,18 @@ class Store:
         tijdens het kopiëren niets verandert; niet tijdens het versturen.
         Gooit BackupFout met een melding voor de gebruiker."""
         name = "finapp-backup-%s.db" % self.now().strftime("%Y-%m-%d-%H%M")
+        # de deadline geldt vanaf hier: het wachten op het slot telt mee
+        deadline = self.clock() + COPY_DEADLINE
+        if not self.lock.acquire(timeout=max(0.0, deadline - self.clock())):
+            raise BackupFout(BUSY_MESSAGE)
         tmp = None
         try:
-            tmp = tmp_file(self.path, "download")
-            with self.lock:
-                copy_db(self.path, tmp, self.clock() + COPY_DEADLINE, clock=self.clock)
-            c = sqlite3.connect(str(tmp))
+            try:
+                tmp = tmp_file(self.path, "download")
+                copy_db(self.path, tmp, deadline, clock=self.clock)
+            finally:
+                self.lock.release()
+            c = sqlite3.connect(_db_uri(tmp, "rw"), uri=True)
             try:
                 c.execute("PRAGMA journal_mode=DELETE")
                 ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -670,6 +699,8 @@ class Store:
             if tmp is not None:
                 remove_tmp(tmp)
             cause = e.cause if isinstance(e, CopyFout) else e
+            if isinstance(cause, TimeoutError):
+                raise BackupFout(BUSY_MESSAGE) from e
             raise BackupFout(
                 "De back-up kon niet worden gemaakt (%s: %s). Controleer de schijfruimte en de schrijfrechten "
                 "op %s." % (type(cause).__name__, cause, self.path.parent)) from e

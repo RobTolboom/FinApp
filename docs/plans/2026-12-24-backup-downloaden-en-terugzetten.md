@@ -80,10 +80,16 @@ Python 3.9 van macOS, SQLite 3.54, wegwerpbestanden:
 ### 1. Bouwstenen (PR 1)
 
 - **Tijdelijke bestanden** in de map van de database (niet in `/tmp`):
-  `<naam>.tmp-<doel>-<8 tekens van mkstemp>`, `doel` een van `download`
-  (PR 1), `upload`, `work`, `new`, `backup` (PR 2); rechten 0600, de
-  descriptor van `mkstemp` direct gesloten. Opruimen neemt `-wal`, `-shm` en
-  `-journal` mee.
+  `<naam>.tmp-<doel>-<8 tekens van mkstemp>`, met `<naam>` de volledige
+  naam van de database (`finapp.db.tmp-download-…`), zodat een andere
+  database in dezelfde map (`finapp.sqlite`) er nooit onder valt; `doel` een
+  van `download` (PR 1), `upload`, `work`, `new`, `backup` (PR 2); rechten
+  0600, de descriptor van `mkstemp` direct gesloten (lukt dat niet, dan gaat
+  het bestand meteen weg). Opruimen verwijdert elk bestand apart, neemt
+  `-wal`, `-shm` en `-journal` mee en gooit nooit: een fout bij het opruimen
+  komt op stderr en verdringt nooit de oorspronkelijke fout. Twee FinApps
+  tegelijk op dezelfde database worden niet ondersteund; daartegen
+  beschermen de namen niet.
 - **Opruimen bij het starten**: `main()` verwijdert vóór het eerste verzoek
   alleen bestanden die precies passen op
   `^<naam>\.tmp-(download|upload|work|new|backup)-[a-z0-9_]{8}(-wal|-shm|-journal)?$`
@@ -91,11 +97,17 @@ Python 3.9 van macOS, SQLite 3.54, wegwerpbestanden:
   nooit automatisch opgeruimd.
 - **`copy_db(src, dst, deadline)`**: `backup()` in stappen van 256
   pagina's, met een eigen bron- en doelverbinding (busy-timeout 200 ms) die
-  in `finally` sluiten. De `progress`-callback geeft een `TimeoutError` als
+  in `finally` sluiten. Beide bestanden moeten al bestaan: de bron gaat open
+  met `mode=ro`, het doel met `mode=rw` (URI), zodat er nooit een lege
+  database ontstaat als een bestand ontbreekt (anders zou een verdwenen
+  database als lege back-up worden verstuurd). De `progress`-callback geeft een `TimeoutError` als
   de monotone klok de deadline (`COPY_DEADLINE`, 120 s) passeert, maar
   **alleen bij status `SQLITE_OK`, `SQLITE_BUSY` of `SQLITE_LOCKED`**: dan
   is er nog niets vastgelegd en draait `sqlite3_backup_finish` de kopie
-  terug. Bij elke andere status gooit de callback nooit.
+  terug. Bij elke andere status gooit de callback nooit. De deadline wordt
+  alleen tussen de stappen gecontroleerd: een SQLite-stap die al loopt (256
+  pagina's, of het wachten van de busy-timeout) kan haar iets
+  overschrijden.
 - **Wat Python doorgeeft** (nagelezen in `Modules/_sqlite/connection.c`
   van 3.9.0, 3.10.0, 3.11.0 en 3.12.0, en uitgeprobeerd met 3.9.6): na elke
   `sqlite3_backup_step` roept Python de callback aan met `(status,
@@ -122,8 +134,11 @@ Python 3.9 van macOS, SQLite 3.54, wegwerpbestanden:
 andere website geen download starten. Geen `POST`, want dat maakt het
 bewaarde antwoord van `/api/data` ongeldig.
 
-1. Onder `Store.lock`: `copy_db` van de live database naar
-   `finapp.tmp-download-…`. Het slot alleen voor het kopiëren.
+1. De deadline vóór het slot bepalen, dan `Store.lock.acquire(timeout=
+   resterende tijd)`; lukt dat niet, dan de melding "bezet" (zie *Scherm*)
+   zonder tijdelijk bestand. Daarna, onder het slot, het tijdelijke bestand
+   `finapp.db.tmp-download-…` en `copy_db` van de live database daarheen,
+   met dezelfde deadline. Het slot alleen voor het kopiëren.
 2. In de kopie `journal_mode=DELETE` en `integrity_check`. De download is
    een **logische** kopie: dezelfde tabellen, rijen en `user_version`, niet
    per se dezelfde bytes.
@@ -143,7 +158,7 @@ restore-routes: precies één `Content-Length`, alleen ASCII-cijfers, hooguit
 verbinding sluiten. Voor de upload hooguit 200 MiB (`413`), voor het
 JSON-verzoek van §4 hooguit 4 KiB. Daarna `restore_lock` **zonder wachten**
 (anders `409`, `reason: restore_busy`), de ruimtecontrole (§5) en lezen naar
-`finapp.tmp-upload-…` met `rfile.read1()` en vóór elke leesactie een
+`finapp.db.tmp-upload-…` met `rfile.read1()` en vóór elke leesactie een
 socket-time-out van min(30 s, resterende tijd van 10 minuten). Te weinig
 bytes, stilvallen of te traag: bestand weg, `400`, verbinding dicht.
 
@@ -180,7 +195,7 @@ authorizer, zodat een handeling die ontbreekt meteen opvalt. Een nieuwe
 omzetting die iets anders nodig heeft, breidt de lijst uit (opmerking bij
 `MIGRATIONS`).
 
-**Werkkopie.** `copy_db` van de upload naar `finapp.tmp-work-…`; een eigen
+**Werkkopie.** `copy_db` van de upload naar `finapp.db.tmp-work-…`; een eigen
 schrijfverbinding met `trusted_schema=OFF` en de authorizer; `SCHEMA` en de
 omzettingen vanaf de versie van het bestand via `apply_migrations(c,
 version)`, dat uit `_migrate()` wordt gehaald zonder gedragsverandering bij
@@ -194,7 +209,7 @@ voorkomen, staan uitdrukkelijk in `HISTORICAL_COLUMN_EXCEPTIONS`; die lijst
 wordt bij het bouwen getoetst aan elke versie van `SCHEMA` in de
 git-geschiedenis.
 
-**Verse database** `finapp.tmp-new-…`: `page_size` van de live database,
+**Verse database** `finapp.db.tmp-new-…`: `page_size` van de live database,
 `journal_mode=DELETE`, de eigen `SCHEMA`, `user_version` = nieuwste.
 
 - Per tabel uit de eigen `SCHEMA`, behalve alle `sqlite_*`: de gedeelde
@@ -243,7 +258,7 @@ alleen op hun eigen token.
 5. `store.errors.wait_idle(timeout=5)`: een lopende schrijfactie van het
    foutenlog is klaar, een nieuwe gaat alleen naar stderr. Lukt dat niet op
    tijd: mislukt vóór de vervanging.
-6. **Automatische kopie**: `copy_db` naar `finapp.tmp-backup-…`,
+6. **Automatische kopie**: `copy_db` naar `finapp.db.tmp-backup-…`,
    `integrity_check`, sluiten, rechten van de database. Dan publiceren onder
    `finapp.backup-v2-20261224-140512-voor-terugzetten.db`, met naam en
    volgnummer uit dezelfde helper als `_backup()`, en alleen op een manier
@@ -443,17 +458,32 @@ PR 1:
   `integrity_check` ok, `journal_mode` delete, naam
   `finapp-backup-JJJJ-MM-DD-UUMM.db`; ook vanuit WAL-modus;
 - de download maakt het bewaarde antwoord van `/api/data` niet ongeldig;
-- een geblokkeerde bron (een andere verbinding met `BEGIN IMMEDIATE` en een
-  met een open leestransactie): na de deadline een melding, niets achter;
+- een geblokkeerde bron: een andere verbinding met `BEGIN EXCLUSIVE`. Zonder
+  WAL houdt alleen een exclusief slot het lezen tegen; een open
+  leestransactie of `BEGIN IMMEDIATE` (een gereserveerd slot) niet, en dat
+  wordt apart getest: de kopie lukt dan gewoon. Na de deadline de melding
+  "bezet", niets achter;
+- `Store.lock` vastgehouden door een andere thread (met een `Event`): de
+  download wacht hooguit tot de deadline, maakt geen tijdelijk bestand en
+  meldt "bezet"; daarna lukt hij;
+- een database die na de start is verdwenen: een nette fout, en er ontstaat
+  geen nieuw bestand;
 - `copy_db`: een geblokkeerd doel apart; een klok die precies bij de
   callback met `SQLITE_DONE` over de deadline gaat: de kopie slaagt en heet
   *gekopieerd*; een eigen `TimeoutError` bij `SQLITE_BUSY`: *niet
-  gekopieerd*, doel ongewijzigd; een stap die een foutcode geeft (een helper
-  rond `backup()` die de echte kopie doet en daarna een `OperationalError`
-  geeft zonder dat `SQLITE_DONE` is gezien): *onzeker*;
+  gekopieerd*, doel ongewijzigd. *Onzeker* met een echte foutcode van een
+  stap, niet gesimuleerd: een doel in WAL-modus met een andere
+  paginagrootte, waarbij de eerste stap `SQLITE_READONLY` geeft. Dat zegt
+  het meest, omdat het de echte weg door Python en SQLite test (de
+  callback krijgt een status die geen `OK`, `BUSY`, `LOCKED` of `DONE`
+  is). Dat dit geval in werkelijkheid niets vastlegt, maakt niet uit: zonder
+  `SQLITE_DONE` is het niet vast te stellen, dus *onzeker*; ontbrekende
+  bestanden geven *niet gekopieerd*;
 - schijf vol (`ENOSPC`) en een afgebroken verbinding: niets achter;
 - opruimen bij het starten: passende `tmp-download`-bestanden weg, een
-  migratieback-up en bestanden met een net andere naam blijven;
+  migratieback-up en bestanden met een net andere naam blijven, ook die van
+  `finapp.sqlite` naast `finapp.db`; een fout bij het verwijderen van één
+  bestand houdt de rest niet tegen;
 - zonder of met twee `X-FinApp`: `403`; toegang in drie modi (wachtwoord
   ingesteld: `401` zonder of fout, goed werkt; zonder wachtwoord op
   `127.0.0.1`; thuisnetwerk met `FINAPP_NO_PASSWORD=1`).
@@ -524,7 +554,7 @@ PR 2, bevestigen:
 - tokens: verlopen en onbekend `400`, een onbekend token verwijdert niets,
   een timer of annuleren van een oud token raakt een nieuwe controle niet;
 - na terugzetten toont `GET /api/data` de back-up; het wachtwoord is gelijk;
-  nergens blijven `finapp.tmp-*` achter.
+  nergens blijven `finapp.db.tmp-*` achter.
 
 JavaScript: een eigen klasse `BackupUITests` in `tests/test_trends.py` (dat
 bestand draait al in de job JavaScript; een nieuw bestand vraagt een
@@ -647,6 +677,7 @@ technische oorzaak; `/data` de map van de database.
 | `restore_replaced_check_failed` | "De back-up is teruggezet, maar de controle daarna is mislukt (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Is die kopie kleiner dan 200 MiB, dan erbij: "Die kopie kun je hier op dezelfde manier terugzetten." |
 | `restore_uncertain` | "Het terugzetten is mogelijk gelukt, maar dat kon niet worden vastgesteld (…). De gegevens van vóór het terugzetten staan in /data/finapp.backup-v2-20261224-140512-voor-terugzetten.db (12,3 MB)." Kleiner dan 200 MiB: dezelfde zin over terugzetten via dit scherm. |
 | Download mislukt | "De back-up kon niet worden gemaakt (…). Controleer de schijfruimte en de schrijfrechten op /data." |
+| Download: database of slot te lang bezet | "De database bleef te lang bezet. Probeer het over enkele ogenblikken opnieuw." (zonder Engelse foutnaam) |
 
 ## Open keuzes
 
@@ -701,6 +732,19 @@ punten voor PR 2, verwerkt in deze versie:
 | `table_list` toont geen triggers; authorizer te krap voor de omzettingen | Altijd ook `sqlite_master`; de handelingen en functies van `MIGRATIONS` (zoals `like`) uitdrukkelijk toegestaan; alle omzettingen getest onder de authorizer (§3) |
 | Publiceren van de veiligheidskopie | `os.link`, anders `O_CREAT\|O_EXCL` en `os.replace` over het eigen gereserveerde bestand, anders afbreken; geen `os.rename` na een bestaanscontrole (§4) |
 | Ruimte voor de groei van het live bestand | max(0, vers − live), journaal of `-wal` tot de grootte van vers, kopie en marge; checkpoint na het terugzetten; test met een veel grotere back-up (§4, §5) |
+
+**Codereview PR 1** (Codex): akkoord na acht punten, verwerkt in de commit
+"fix: back-up downloaden na review (#17)":
+
+| Bevinding | Verwerkt |
+|---|---|
+| Een verdwenen database werd als lege database aangemaakt | Bron `mode=ro`, doel `mode=rw`; regressietest (§1) |
+| Deadline en `Store.lock` | Deadline vóór het slot, `acquire(timeout=…)`, tijdelijk bestand pas onder het slot; test met een vastgehouden slot (§2) |
+| Opruimpatroon op de stam | Volledige naam: `finapp.db.tmp-…`; test met `finapp.db` en `finapp.sqlite` (§1) |
+| Fouten bij het opruimen | Per bestand, gooit nooit; `os.close` in `tmp_file` beschermd (§1) |
+| Tests | WAL-test leest echt, afbreektest gesynchroniseerd, paginagrootte gelezen, wachten op opruimen na een geslaagde download |
+| Melding bij bezet | Eigen Nederlandse melding (*Scherm*) |
+| `frame-ancestors` in de CSP | Niet in deze PR; ligt apart bij de eigenaar |
 
 ## Acceptatiecriteria
 

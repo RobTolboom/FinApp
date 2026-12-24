@@ -124,7 +124,21 @@ class Base(unittest.TestCase):
 
 class CopyDb(Base):
     def target(self, name="kopie.db"):
-        return os.path.join(self.dir.name, name)
+        """Een leeg doelbestand: copy_db maakt zelf nooit een bestand aan."""
+        path = os.path.join(self.dir.name, name)
+        if not os.path.exists(path):
+            open(path, "w").close()
+        return path
+
+    def test_maakt_geen_bestanden_aan(self):
+        missing = os.path.join(self.dir.name, "weg.db")
+        for src, dst in ((missing, self.target()), (self.db, os.path.join(self.dir.name, "nieuw.db"))):
+            with self.subTest(src=src, dst=dst):
+                with self.assertRaises(app.CopyFout) as cm:
+                    app.copy_db(src, dst, time.monotonic() + WAIT)
+                self.assertEqual(cm.exception.outcome, app.COPY_NOT)
+        self.assertFalse(os.path.exists(missing))
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "nieuw.db")))
 
     def test_gekopieerd(self):
         dst = self.target()
@@ -245,7 +259,7 @@ class TijdelijkeBestanden(Base):
     def test_naam_en_rechten(self):
         p = app.tmp_file(self.db, "download")
         self.addCleanup(app.remove_tmp, p)
-        self.assertRegex(p.name, r"^finapp\.tmp-download-[a-z0-9_]{8}$")
+        self.assertRegex(p.name, r"^finapp\.db\.tmp-download-[a-z0-9_]{8}$")
         self.assertTrue(app.tmp_pattern(app.Path(self.db)).fullmatch(p.name))
         self.assertEqual(os.stat(str(p)).st_mode & 0o777, 0o600)
 
@@ -259,29 +273,58 @@ class TijdelijkeBestanden(Base):
 
     def test_opruimen_bij_het_starten(self):
         d = self.dir.name
-        weg = ["finapp.tmp-download-abcd_123", "finapp.tmp-download-abcd_123-wal",
-               "finapp.tmp-download-zz99zz99-journal"]
+        weg = ["finapp.db.tmp-download-abcd_123", "finapp.db.tmp-download-abcd_123-wal",
+               "finapp.db.tmp-download-zz99zz99-journal"]
         blijft = ["finapp.backup-v1-20261224-140512.db",           # migratieback-up
                   "finapp.backup-v2-20261224-140512-voor-terugzetten.db",
-                  "finapp.tmp-download-abc1234",                   # 7 tekens
-                  "finapp.tmp-download-ABCD1234",                  # hoofdletters
-                  "finapp.tmp-download-abcd12345",                 # 9 tekens
-                  "finapp.tmp-upload-abcd1234",                    # (nog) geen download
-                  "ander.tmp-download-abcd1234",                   # andere database
-                  "finapp.tmp-download-abcd1234.db",
-                  "finapp.db"]
+                  "finapp.db.tmp-download-abc1234",                # 7 tekens
+                  "finapp.db.tmp-download-ABCD1234",               # hoofdletters
+                  "finapp.db.tmp-download-abcd12345",              # 9 tekens
+                  "finapp.db.tmp-upload-abcd1234",                 # (nog) geen download
+                  "finapp.tmp-download-abcd1234",                  # alleen de stam
+                  "finapp.sqlite.tmp-download-abcd1234",           # andere database, zelfde stam
+                  "finapp.sqlite",
+                  "ander.db.tmp-download-abcd1234",                # andere database
+                  "finapp.db.tmp-download-abcd1234.db"]
         for n in weg + blijft:
-            if n != "finapp.db":
-                open(os.path.join(d, n), "w").close()
-        os.mkdir(os.path.join(d, "finapp.tmp-download-dir12345"))   # een map blijft ook
+            open(os.path.join(d, n), "w").close()
+        os.mkdir(os.path.join(d, "finapp.db.tmp-download-dir12345"))   # een map blijft ook
         self.assertEqual(app.cleanup_tmp(self.db), sorted(weg))
         left = set(os.listdir(d))
         self.assertTrue(set(blijft) <= left, set(blijft) - left)
         self.assertFalse(set(weg) & left)
-        self.assertIn("finapp.tmp-download-dir12345", left)
+        self.assertIn("finapp.db.tmp-download-dir12345", left)
+        self.assertIn("finapp.db", left)
+        # en vanuit de andere database in dezelfde map: alleen haar eigen bestand
+        self.assertEqual(app.cleanup_tmp(os.path.join(d, "finapp.sqlite")), ["finapp.sqlite.tmp-download-abcd1234"])
+        self.assertIn("finapp.tmp-download-abcd1234", os.listdir(d))
+
+    def test_fout_bij_opruimen_verdringt_niets(self):
+        p = app.tmp_file(self.db, "download")
+        self.addCleanup(lambda: os.path.exists(str(p)) and os.unlink(str(p)))
+        real = os.unlink
+        calls = []
+
+        def unlink(path, *a, **k):
+            calls.append(path)
+            if path == str(p):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *a, **k)
+
+        open(str(p) + "-wal", "w").close()
+        with mock.patch.object(app.os, "unlink", unlink), mock.patch("sys.stderr"):
+            app.remove_tmp(p)                    # gooit niet
+        self.assertEqual(calls, [str(p)] + [str(p) + x for x in ("-wal", "-shm", "-journal")])
+        self.assertFalse(os.path.exists(str(p) + "-wal"), "de andere bestanden gaan toch weg")
+
+    def test_descriptor_sluiten_mislukt(self):
+        with mock.patch.object(app.os, "close", side_effect=OSError(errno.EIO, "I/O error")):
+            with self.assertRaises(OSError):
+                app.tmp_file(self.db, "download")
+        self.assertEqual(self.leftovers(), [])
 
     def test_main_ruimt_op_vóór_het_eerste_verzoek(self):
-        leftover = os.path.join(self.dir.name, "finapp.tmp-download-k3j9x2ab")
+        leftover = os.path.join(self.dir.name, "finapp.db.tmp-download-k3j9x2ab")
         open(leftover, "w").close()
 
         class Stop(Exception):
@@ -326,7 +369,7 @@ class Download(Base):
         c.close()
         hold = sqlite3.connect(self.db)      # houdt de -wal open, zodat t3 daarin blijft
         self.addCleanup(hold.close)
-        hold.execute("SELECT 1").fetchone()
+        self.assertEqual(hold.execute("SELECT count(*) FROM transactions").fetchone()[0], 2)
         add_tx(self.db, "t3", "2026-03-10", -900)
         self.assertTrue(os.path.getsize(self.db + "-wal") > 0)
         _, port = self.server()
@@ -369,10 +412,52 @@ class Download(Base):
             hold.execute("ROLLBACK")
             hold.close()
         self.assertEqual(status, 500)
-        msg = json.loads(body)["error"]
-        self.assertTrue(msg.startswith("De back-up kon niet worden gemaakt (TimeoutError"), msg)
-        self.assertIn("schrijfrechten op %s" % self.dir.name, msg)
+        self.assertEqual(json.loads(body)["error"], app.BUSY_MESSAGE)
         self.assertEqual(self.leftovers(), [])
+
+    def test_slot_bezet(self):
+        # een andere wijziging houdt Store.lock vast: de download wacht hooguit
+        # tot de deadline, maakt geen tijdelijk bestand en meldt "bezet"
+        _, port = self.server()
+        held, release = threading.Event(), threading.Event()
+
+        def holder():
+            with self.store.lock:
+                held.set()
+                release.wait(WAIT)
+
+        t = threading.Thread(target=holder, daemon=True)
+        t.start()
+        self.assertTrue(held.wait(WAIT))
+        made = []
+        real = app.tmp_file
+        try:
+            with mock.patch.object(app, "COPY_DEADLINE", 0.3), \
+                    mock.patch.object(app, "tmp_file", lambda *a: made.append(a) or real(*a)):
+                start = time.monotonic()
+                status, _, body = self.get(port)
+                waited = time.monotonic() - start
+        finally:
+            release.set()
+            t.join(WAIT)
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body)["error"], app.BUSY_MESSAGE)
+        self.assertGreaterEqual(waited, 0.25)
+        self.assertLess(waited, WAIT)
+        self.assertEqual(made, [], "geen tijdelijk bestand zonder slot")
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(self.get(port)[0], 200)      # daarna gaat het gewoon
+
+    def test_verdwenen_database(self):
+        # copy_db opent de bron met mode=ro: een ontbrekende database wordt
+        # nooit als lege database aangemaakt (en dus nooit als back-up verstuurd)
+        _, port = self.server()
+        os.unlink(self.db)
+        status, _, body = self.get(port)
+        self.assertEqual(status, 500)
+        self.assertTrue(json.loads(body)["error"].startswith("De back-up kon niet worden gemaakt ("))
+        self.assertFalse(os.path.exists(self.db))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), [])
 
     def test_schijf_vol(self):
         _, port = self.server()
@@ -396,8 +481,11 @@ class Download(Base):
 
         def corrupt(src, dst, *a, **k):
             out = real(src, dst, *a, **k)
+            c = sqlite3.connect(str(dst))
+            page = c.execute("PRAGMA page_size").fetchone()[0]
+            c.close()
             with open(str(dst), "r+b") as f:       # vaste plek: de kop van de tweede pagina
-                f.seek(4096)
+                f.seek(page)
                 f.write(b"\xff" * 8)
             return out
 
@@ -414,12 +502,35 @@ class Download(Base):
         c.commit()
         c.close()
         _, port = self.server()
-        s = socket.create_connection(("127.0.0.1", port), timeout=WAIT)
-        s.sendall(("GET /api/backup HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n\r\n" % port).encode())
-        self.assertTrue(s.recv(64).startswith(b"HTTP/1.0 200"))
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))   # sluiten met RST
-        s.close()
-        self.wait_no_leftovers()
+        # het versturen wacht tot de browser (deze socket) weg is
+        closed, aborted = threading.Event(), []
+        real = app.shutil.copyfileobj
+
+        def copy(src, dst, *a):
+            closed.wait(WAIT)
+            try:
+                real(src, dst, *a)
+            except (BrokenPipeError, ConnectionResetError) as e:
+                aborted.append(e)
+                raise
+
+        with mock.patch.object(app.shutil, "copyfileobj", copy):
+            s = socket.create_connection(("127.0.0.1", port), timeout=WAIT)
+            try:
+                s.sendall(("GET /api/backup HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n\r\n"
+                           % port).encode())
+                first = b""
+                while b"\r\n" not in first:
+                    chunk = s.recv(1)
+                    self.assertTrue(chunk, "verbinding dicht vóór de statusregel")
+                    first += chunk
+                self.assertTrue(first.startswith(b"HTTP/1.0 200"), first)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # sluiten met RST
+            finally:
+                s.close()
+                closed.set()
+            self.wait_no_leftovers()
+        self.assertEqual(len(aborted), 1)
 
     def test_wachtwoord_ingesteld(self):
         _, port = self.server(auth=("finapp", "geheim-wachtwoord"))
@@ -430,7 +541,7 @@ class Download(Base):
         status, _, body = self.get(port, headers=[("X-FinApp", "1"), ("Authorization", ok)])
         self.assertEqual(status, 200)
         self.assertEqual(dump(self.saved(body)), dump(self.db))
-        self.assertEqual(self.leftovers(), [])
+        self.wait_no_leftovers()
 
     def test_zonder_wachtwoord_op_deze_computer(self):
         _, port = self.server()
