@@ -65,7 +65,8 @@ def _xml_amount(text):
     sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
     if dec[2:].strip("0"):
         raise ValueError("bedrag '%s' heeft meer dan twee decimalen" % s)
-    if len(whole.lstrip("0")) > 15:     # vóór int(): heel lange reeksen weigert int() zelf (#65)
+    whole = whole.lstrip("0") or "0"    # eerst normaliseren: int() weigert heel lange reeksen zelf (#65)
+    if len(whole) > 15:
         raise ValueError("bedrag '%s' is te groot" % s)
     cents = int(whole) * 100 + int((dec + "00")[:2])
     if cents >= CENTS_MAX:
@@ -155,6 +156,8 @@ def parse_camt053(data):
         root = ET.fromstring(data)
     except ET.ParseError as e:
         raise ImportFout("XML kon niet worden gelezen: %s" % e)
+    except LookupError:                 # een onbekende codering in de XML-declaratie (#65)
+        raise ImportFout("XML kon niet worden gelezen: onbekende tekencodering.")
 
     m = re.match(r"\{(.*)\}", root.tag)
     ns = {"c": m.group(1)} if m else {"c": ""}
@@ -320,10 +323,12 @@ def _amount(s):
         elif other in s or not _GROUPED_RE.fullmatch(s):
             whole = ""
     digits = whole.replace(".", "").replace(",", "")
-    if not digits.isdigit():
+    # alleen 0-9: isdigit() laat ook bijvoorbeeld '²' door, en dat weigert int() (#65)
+    if not re.fullmatch(r"[0-9]+", digits) or not re.fullmatch(r"[0-9]*", dec):
         raise ImportFout("Bedrag '%s' is niet eenduidig te lezen; het bestand is niet geïmporteerd." % raw)
+    digits = digits.lstrip("0") or "0"  # eerst normaliseren, dan pas int()
     # dezelfde grens als bij CAMT; zonder grens loopt een INTEGER van SQLite over (#65)
-    if len(digits.lstrip("0")) > 15 or int(digits) * 100 + int((dec + "00")[:2]) >= CENTS_MAX:
+    if len(digits) > 15 or int(digits) * 100 + int((dec + "00")[:2]) >= CENTS_MAX:
         raise ImportFout("Bedrag '%s' is te groot; het bestand is niet geïmporteerd." % raw)
     cents = int(digits) * 100 + int((dec + "00")[:2])
     return -cents if neg else cents
@@ -416,7 +421,7 @@ def camt_balances(data):
     """Openings- en eindsaldi (OPBD/CLBD) uit een CAMT.053-afschrift."""
     try:
         root = ET.fromstring(data)
-    except ET.ParseError:
+    except (ET.ParseError, LookupError):
         return []
     m = re.match(r"\{(.*)\}", root.tag)
     ns = {"c": m.group(1)} if m else {"c": ""}

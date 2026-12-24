@@ -461,7 +461,8 @@ def _cents(v):
     whole, dec = m.group(1) or "0", m.group(2) or ""
     if len(dec) > 2:
         raise InvoerFout("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
-    if len(whole.lstrip("0")) > 15:     # vóór int(): heel lange reeksen weigert int() zelf
+    whole = whole.lstrip("0") or "0"    # eerst normaliseren: int() weigert heel lange reeksen zelf
+    if len(whole) > 15:
         raise InvoerFout("Bedrag '%s' is te groot" % raw)
     cents = int(whole) * 100 + int((dec + "00")[:2])
     if cents >= parsers.CENTS_MAX:
@@ -1047,20 +1048,41 @@ class Store:
     RATE_MAX = 20                                   # procent, tot en met
 
     @classmethod
-    def _rate(cls, v):
+    def _rate(cls, v, current=None):
+        """Rente in procenten, afgerond op 4 decimalen: een heel kleine rente
+        wordt 0, zodat 1 + i in mortgage.schedule() niet gelijk is aan 1 (dat
+        gaf een ZeroDivisionError bij het laden). Is current gegeven (bij
+        bewerken) en is de waarde gelijk, dan blijft de opgeslagen waarde staan,
+        ook als die buiten de huidige grenzen valt."""
         rate = _number(v, "De rente")
+        if current is not None and rate == current:
+            return current
+        rate = round(rate, 4)
         if not 0 <= rate <= cls.RATE_MAX:
             raise InvoerFout("De rente ligt tussen 0 en %d%%" % cls.RATE_MAX)
         return rate
 
     @classmethod
-    def _term_months(cls, v):
+    def _term_months(cls, v, current=None):
         """Looptijd in jaren naar maanden: 1 tot en met 50 jaar, in hele
-        maanden (29,5 jaar mag: het formulier toont term_months / 12)."""
-        months = _number(v, "De looptijd") * 12
+        maanden (29,5 jaar mag: het formulier toont term_months / 12). Leeg is
+        30 jaar; 0 is een fout. Is current gegeven (bij bewerken) en komt de
+        looptijd terug op dat aantal maanden, dan telt hij als ongewijzigd,
+        ook buiten de huidige grenzen."""
+        if v is None or v == "":
+            v = "30"
+        err = InvoerFout("De looptijd is 1 tot en met 50 jaar, in hele maanden")
+        years = _number(v, "De looptijd")
+        if abs(years) > 10000:              # vóór * 12 en round(): geen overloop
+            raise err
+        months = years * 12
+        if not math.isfinite(months):
+            raise err
+        if current is not None and abs(months - current) <= 0.01:
+            return int(current)
         whole = round(months)
         if abs(months - whole) > 0.01 or not cls.TERM_MONTHS_MIN <= whole <= cls.TERM_MONTHS_MAX:
-            raise InvoerFout("De looptijd is 1 tot en met 50 jaar, in hele maanden")
+            raise err
         return int(whole)
 
     def mortgage_action(self, body):
@@ -1068,13 +1090,24 @@ class Store:
         amount = (str, int)
         with self.lock, self.conn() as c:
             if act in ("add_part", "update_part"):
+                # Bij bewerken worden velden die gelijk zijn aan de opgeslagen
+                # waarde niet opnieuw tegen de grenzen van #65 gecontroleerd:
+                # een ouder leningdeel buiten die grenzen blijft zo bewerkbaar.
+                old = None
+                if act == "update_part":
+                    pid = _field(body, "id", int)
+                    old = c.execute("SELECT principal, rate, term_months, start FROM mortgage_parts WHERE id=?",
+                                    (pid,)).fetchone()
                 name = (_field(body, "name", str, required=False) or "").strip() or "Leningdeel"
                 principal = _cents(_field(body, "principal", amount))
-                if principal <= 0:
+                if principal <= 0 and not (old and principal == old["principal"]):
                     raise InvoerFout("Het bedrag moet groter dan 0 zijn")
-                rate = self._rate(_field(body, "rate", (str, int, float)))
-                term = self._term_months(_field(body, "years", (str, int, float), required=False) or "30")
-                start = _date(_field(body, "start", str, required=False) or "", "De ingangsdatum")
+                rate = self._rate(_field(body, "rate", (str, int, float)), old["rate"] if old else None)
+                term = self._term_months(_field(body, "years", (str, int, float), required=False),
+                                         old["term_months"] if old else None)
+                start = _field(body, "start", str, required=False) or ""
+                if not (old and start == old["start"]):
+                    start = _date(start, "De ingangsdatum")
                 kind = body.get("kind")
                 if kind not in ("annuitair", "lineair", "aflossingsvrij"):
                     raise InvoerFout("Kies een aflosvorm")
@@ -1083,7 +1116,7 @@ class Store:
                               (name, principal, rate, term, start, kind))
                 else:
                     c.execute("UPDATE mortgage_parts SET name=?, principal=?, rate=?, term_months=?, start=?, kind=? WHERE id=?",
-                              (name, principal, rate, term, start, kind, _field(body, "id", int)))
+                              (name, principal, rate, term, start, kind, pid))
             elif act == "delete_part":
                 pid = _field(body, "id", int)
                 for tbl in ("mortgage_rates", "mortgage_corrections"):
@@ -1117,7 +1150,7 @@ class Store:
                 pat = (_field(body, "match", str, required=False) or "HYPOTHE").strip()
                 try:
                     re.compile(pat)
-                except re.error:
+                except (re.error, OverflowError, RecursionError):
                     raise InvoerFout("Ongeldig patroon")
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_match", json.dumps(pat)))
             else:
@@ -1751,9 +1784,13 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             self._send(404, {"error": "Niet gevonden"})
 
         def do_POST(self):
+            # een afgewezen verzoek laat zijn body ongelezen: dan de verbinding
+            # sluiten, anders zou die body als volgend verzoek worden gelezen
             if not self._guard():
+                self.close_connection = True
                 return
             if self.headers.get("X-FinApp") != "1":
+                self.close_connection = True
                 return self._send(403, {"error": "Ontbrekende header"})
             # Uitvoeren en versturen apart: het bewaarde antwoord van
             # /api/data vervalt na elk POST dat door de controles komt, ook
@@ -1761,26 +1798,37 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             # antwoord teruggaat. Zo krijgt een GET die de browser daarna
             # doet altijd de wijziging.
             try:
-                code, body = self._post()
+                res = self._post()
             finally:
                 cache.invalidate()
-            self._send(code, body)
+            if res is None:             # verbinding verbroken tijdens het lezen: geen antwoord
+                return
+            self._send(*res)
 
         def _read_body(self, path):
             """Leest de body van een POST, met één controle voor alle routes
             (#65): precies één kop Content-Length met alleen cijfers (ontbreekt
             hij, dan 400), een grens per route (413), en precies zoveel bytes
-            als die kop belooft. Content-Length: 0 is een lege body. Geeft
-            (None, body) of ((status, antwoord), None)."""
+            als die kop belooft. Content-Length: 0 is een lege body. Een
+            verzoek met Transfer-Encoding (zoals chunked) wordt geweigerd: de
+            lengte moet vooraf vaststaan. Geeft (None, body) of ((status,
+            antwoord), None); bij een weigering blijft de body ongelezen en
+            wordt de verbinding gesloten."""
+            if self.headers.get_all("Transfer-Encoding"):
+                self.close_connection = True
+                return (400, {"error": "Ongeldig verzoek: Transfer-Encoding wordt niet ondersteund"}), None
             lens = self.headers.get_all("Content-Length") or []
             if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,12}", lens[0].strip()):
+                self.close_connection = True
                 return (400, {"error": "Ongeldige lengte van het verzoek"}), None
             length = int(lens[0])
             limit = RULES_MAX_BODY if path == "/api/rules" else POST_MAX_BODY
             if length > limit:
+                self.close_connection = True
                 return (413, {"error": "Bestand te groot" if path == "/api/import" else "Verzoek te groot"}), None
             raw = self.rfile.read(length)
             if len(raw) != length:
+                self.close_connection = True
                 return (400, {"error": "Het verzoek is niet volledig ontvangen"}), None
             return None, raw
 
@@ -1788,14 +1836,22 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             """Voert het POST uit en geeft (status, antwoord) terug. Een
             InvoerFout of ImportFout is een 400 met de melding; elke andere
             uitzondering een 500 met een algemene melding, en de plekken in de
-            code (zonder tekst van de uitzondering) op stderr (#65)."""
-            path = urlparse(self.path).path
-            if path not in POST_ROUTES:
-                return (404, {"error": "Niet gevonden"})
-            refused, raw = self._read_body(path)
-            if refused:
-                return refused
+            code (zonder tekst van de uitzondering) op stderr (#65). Geeft
+            None als de verbinding tijdens het lezen verbrak: dan valt er niets
+            te antwoorden en is er ook niets onverwachts gebeurd."""
+            path = ""
             try:
+                path = urlparse(self.path).path
+                if path not in POST_ROUTES:
+                    self.close_connection = True
+                    return (404, {"error": "Niet gevonden"})
+                try:
+                    refused, raw = self._read_body(path)
+                except ConnectionError:
+                    self.close_connection = True
+                    return None
+                if refused:
+                    return refused
                 if path == "/api/import":
                     fname = unquote(self.headers.get("X-Filename") or "upload")
                     return (200, store.import_file(fname, raw))

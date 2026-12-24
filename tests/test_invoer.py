@@ -26,14 +26,6 @@ import parsers  # noqa: E402
 SECRET = "HERKENBAAR-7Q4X"     # mag nooit op stderr of in een antwoord staan
 
 
-def _free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 class HttpBase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -46,8 +38,12 @@ class HttpBase(unittest.TestCase):
                   " 'Factuur 12', 'VOORBEELD BV')")
         c.commit()
         c.close()
-        self.port = _free_port()
-        srv = app.Server(("127.0.0.1", self.port), app.make_handler(self.store, self.port))
+        # poort 0: het systeem kiest een vrije poort; de handler krijgt daarna
+        # de echte poort, voor de controle van de Host-kop
+        srv = app.Server(("127.0.0.1", 0), app.make_handler(self.store, 0))
+        self.port = srv.server_address[1]
+        srv.RequestHandlerClass = app.make_handler(self.store, self.port)
+        self.srv = srv
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -492,6 +488,208 @@ class ParserLimitsTest(unittest.TestCase):
         with self.assertRaises(parsers.ImportFout):
             parsers._amount("10.000.000.000.000,00")
         self.assertEqual(parsers._amount("9.999.999.999.999,99"), parsers.CENTS_MAX - 1)
+
+
+class ReviewTest(HttpBase):
+    """Punten uit de review van deel 1 (#65)."""
+
+    def part(self, **kw):
+        body = {"action": "add_part", "name": "Deel", "principal": "100000", "rate": "4", "years": "30",
+                "start": "2024-01-01", "kind": "annuitair"}
+        body.update(kw)
+        return body
+
+    def parts(self):
+        return self.table("mortgage_parts")["mortgage_parts"]
+
+    def test_tiny_rate_is_rounded_and_loading_works(self):
+        self.ok("/api/mortgage", self.part(rate="1e-14"))
+        pid, rate = self.parts()[0][0], self.parts()[0][3]
+        self.assertEqual(rate, 0.0)
+        self.ok("/api/mortgage", {"action": "add_rate", "id": pid, "date": "2025-01-01", "rate": "1e-14"})
+        self.ok("/api/mortgage", {"action": "add_rate", "id": pid, "date": "2026-01-01", "rate": "3,123456"})
+        rates = self.table("mortgage_rates")["mortgage_rates"]
+        self.assertEqual([r[2] for r in rates], [0.0, 3.1235])
+        for kind in ("lineair", "aflossingsvrij"):
+            self.ok("/api/mortgage", self.part(rate="0,00000001", kind=kind))
+        d = self.store.data()           # geen ZeroDivisionError meer
+        self.assertEqual(len(d["mortgage"]["parts"]), 3)
+
+    def test_rate_zero_schedule(self):
+        self.ok("/api/mortgage", self.part(rate="0", principal="1200", years="1"))
+        d = self.store.data(today="2025-06-30")
+        part = d["mortgage"]["parts"][0]
+        self.assertEqual(part["balance_now"], 0)
+
+    def test_extreme_years(self):
+        for years in ("1e308", "-1e308", "1e309", 1e308, 0, "0", "0,0"):
+            with self.subTest(years=years):
+                self.bad("/api/mortgage", self.part(years=years))
+        self.assertEqual(self.parts(), [])
+
+    def test_numeric_zero_is_not_the_default(self):
+        self.bad("/api/mortgage", self.part(years=0))
+        self.ok("/api/mortgage", self.part(years=""))
+        self.ok("/api/mortgage", self.part(years=None))
+        pid = self.parts()[0][0]
+        self.assertEqual([p[4] for p in self.parts()], [360, 360])
+        self.bad("/api/mortgage", dict(self.part(years=0), action="update_part", id=pid))
+        self.assertEqual(self.parts()[0][4], 360)
+
+    def test_historic_part_stays_editable(self):
+        c = sqlite3.connect(self.db)
+        c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES "
+                  "('Oud', 5000000, 25.0, 6, '1890-01-01', 'annuitair')")
+        c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES "
+                  "('Lang', 5000000, 4.0, 612, '2020-01-01', 'lineair')")
+        c.commit()
+        c.close()
+        old, lang = self.parts()
+        # zoals het formulier ze terugstuurt: term_months / 12 en de rente als tekst
+        body = {"action": "update_part", "id": old[0], "name": "Oud deel", "principal": "50.000",
+                "rate": "25", "years": str(6 / 12), "start": "1890-01-01", "kind": "annuitair"}
+        self.ok("/api/mortgage", body)
+        self.assertEqual(self.parts()[0][1:], ("Oud deel", 5000000, 25.0, 6, "1890-01-01", "annuitair"))
+        self.ok("/api/mortgage", {"action": "update_part", "id": lang[0], "name": "Lang deel", "principal": "50000",
+                                  "rate": "4", "years": str(612 / 12), "start": "2020-01-01", "kind": "lineair"})
+        self.assertEqual(self.parts()[1][4], 612)
+        # een gewijzigd veld moet wel binnen de grenzen vallen
+        before = self.parts()
+        for change in ({"years": "0,75"}, {"years": "60"}, {"rate": "26"}, {"start": "1890-02-01"}):
+            with self.subTest(change=change):
+                self.bad("/api/mortgage", dict(body, **change))
+        self.assertEqual(self.parts(), before)
+        # binnen de grenzen gewijzigd mag
+        self.ok("/api/mortgage", dict(body, years="1", rate="5", start="2024-01-01"))
+        self.assertEqual(self.parts()[0][3:6], (5.0, 12, "2024-01-01"))
+
+    def test_regex_overflow_and_recursion(self):
+        for pat in ("a{4294967296}", "(" * 3000, "["):
+            with self.subTest(pat=pat[:15]):
+                self.assertEqual(self.bad("/api/mortgage", {"action": "settings", "match": pat}), "Ongeldig patroon")
+
+    def test_xml_unknown_encoding_and_amex_superscript(self):
+        msg = self.bad("/api/import", raw=b'<?xml version="1.0" encoding="bogus"?><Document/>')
+        self.assertIn("onbekende tekencodering", msg)
+        head = "Datum,Omschrijving,Bedrag\n"
+        for amount in ("1²", "12,3²", "¹²"):
+            with self.subTest(amount=amount):
+                raw = (head + '01/02/2026,Winkel Voorbeeld,"%s"\n' % amount).encode("utf-8")
+                self.assertIn("niet eenduidig", self.bad("/api/import", raw=raw))
+        self.assertEqual(parsers.camt_balances(b'<?xml version="1.0" encoding="bogus"?><a/>'), [])
+
+    def test_leading_zeros(self):
+        self.assertEqual(app._cents("0" * 5000 + "12"), 1200)
+        self.assertEqual(parsers._xml_amount("0" * 5000 + "12"), 1200)
+        self.assertEqual(parsers._amount("0" * 5000 + "12"), 1200)
+        self.ok("/api/assets", {"action": "add", "name": "Nullen", "side": "bezit", "value": "0" * 5000 + "12"})
+        self.assertEqual(self.table("valuations")["valuations"][0][2], 1200)
+
+    def test_post_max_body(self):
+        self.assertEqual(app.POST_MAX_BODY, 50 * 1024 * 1024)
+        st, res = self.send("/api/exclude", raw=b"", lengths=[str(app.POST_MAX_BODY + 1)])
+        self.assertEqual((st, res["error"]), (413, "Verzoek te groot"))
+        st, res = self.send("/api/import", raw=b"", lengths=[str(app.POST_MAX_BODY + 1)])
+        self.assertEqual((st, res["error"]), (413, "Bestand te groot"))
+        # precies de grens wordt gelezen: met te weinig bytes is het een 400, geen 413
+        st, res = self.raw_post(b"Content-Length: %d\r\n" % app.POST_MAX_BODY, b"{}")
+        self.assertEqual(st, 400)
+        self.assertEqual(res["error"], "Het verzoek is niet volledig ontvangen")
+
+    def raw_post(self, extra_headers, body, path=b"/api/exclude"):
+        """Een POST over een eigen socket; daarna wordt de schrijfkant gesloten."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        self.addCleanup(s.close)
+        s.sendall(b"POST " + path + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n" % self.port
+                  + extra_headers + b"\r\n" + body)
+        s.shutdown(socket.SHUT_WR)
+        data = b""
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        head, _, rest = data.partition(b"\r\n\r\n")
+        return int(head.split(b" ")[1]), json.loads(rest)
+
+    def test_transfer_encoding_is_refused(self):
+        for extra in (b"Transfer-Encoding: chunked\r\n",
+                      b"Transfer-Encoding: chunked\r\nContent-Length: 2\r\n"):
+            with self.subTest(extra=extra):
+                st, res = self.raw_post(extra, b"2\r\n{}\r\n0\r\n\r\n")
+                self.assertEqual(st, 400)
+                self.assertIn("Transfer-Encoding", res["error"])
+        self.assertEqual(self.table("tx_flags")["tx_flags"], [])
+
+    def test_refused_request_closes_the_connection(self):
+        # met HTTP/1.1 blijft een verbinding anders open, en zou de ongelezen
+        # body als volgend verzoek worden gelezen
+        self.srv.RequestHandlerClass.protocol_version = "HTTP/1.1"
+        smuggled = b"POST /api/exclude HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n" \
+                   b"Content-Length: 30\r\n\r\n{\"uid\": \"t1\", \"exclude\": true}" % self.port
+        cases = [b"Content-Length: abc\r\n", b"Transfer-Encoding: chunked\r\n",
+                 b"Content-Length: %d\r\n" % (app.POST_MAX_BODY + 1)]
+        for extra in cases:
+            with self.subTest(extra=extra):
+                s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+                self.addCleanup(s.close)
+                s.sendall(b"POST /api/exclude HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n" % self.port
+                          + extra + b"\r\n" + smuggled)
+                data = b""
+                while True:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break       # de server sloot de verbinding
+                    data += chunk
+                self.assertEqual(data.count(b"HTTP/1.1 "), 1)
+        for path, headers in ((b"/api/bestaat-niet", b""), (b"/api/exclude", b"")):
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            self.addCleanup(s.close)
+            first = b"POST " + path + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n" % self.port
+            if path == b"/api/bestaat-niet":
+                first += b"X-FinApp: 1\r\n"
+            s.sendall(first + b"Content-Length: %d\r\n\r\n" % len(smuggled) + smuggled)
+            data = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            self.assertEqual(data.count(b"HTTP/1.1 "), 1, path)
+        self.assertEqual(self.table("tx_flags")["tx_flags"], [])
+
+    def test_connection_lost_while_reading(self):
+        H = self.srv.RequestHandlerClass
+
+        def lost(self, path):
+            raise ConnectionResetError("weg")
+        H._read_body = lost
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises((http.client.RemoteDisconnected, ConnectionError)):
+                self.send("/api/exclude", {"uid": "t1"})
+        self.assertNotIn("onverwachte fout", err.getvalue())
+        self.assertEqual(err.getvalue(), "")
+
+
+class SafeTraceReviewTest(unittest.TestCase):
+    def test_syntax_error_key_error_and_notes(self):
+        path = os.path.join(HERE, "geheim", SECRET + ".py")
+        try:
+            compile("x = '%s' +\n" % SECRET, path, "exec")
+        except SyntaxError as e:
+            out = app._safe_trace(e)
+        self.assertTrue(out.startswith("SyntaxError"))
+        self.assertNotIn(SECRET, out)
+        self.assertNotIn(HERE, out)
+        try:
+            {}[SECRET]
+        except KeyError as e:
+            e.__notes__ = ["notitie " + SECRET]
+            out = app._safe_trace(e)
+        self.assertTrue(out.startswith("KeyError"))
+        self.assertNotIn(SECRET, out)
+        self.assertNotIn("notitie", out)
 
 
 if __name__ == "__main__":

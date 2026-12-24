@@ -115,6 +115,17 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
     na een extra aflossing kan; een negatieve restschuld blijft geweigerd.
   - **Datums** (`start`, de datum van een renteherziening en van een
     correctie): van 1900-01-01 tot en met 2200-12-31.
+  - **Rente afgerond** op 4 decimalen bij het opslaan (leningdelen en
+    `add_rate`): bij een heel kleine rente (`1e-14`) is `1 + i == 1` en gaf
+    `mortgage.schedule()` een `ZeroDivisionError` bij het laden. Een
+    looptijd van 0 is een fout; alleen leeg of weggelaten wordt 30 jaar.
+  - **Besluit na de review (2026-12-24): bestaande leningdelen.** Bij
+    `update_part` worden velden die gelijk zijn aan de opgeslagen waarde niet
+    opnieuw tegen deze grenzen gecontroleerd; een gewijzigd veld moet er wel
+    binnen vallen. Zo blijft een ouder deel (bijvoorbeeld 6 maanden of 51
+    jaar) bewerkbaar als alleen de naam verandert. De looptijd wordt in
+    maanden vergeleken, omdat het formulier jaren stuurt: komt die terug op
+    `term_months`, dan telt hij als ongewijzigd.
 - `int(body["id"])` overal → `_field(body, "id", int)`.
 - `fromisoformat` (vakanties, hypotheek, vermogen): eerst `_field(..., str)`.
 - `save_settings`: `own_ibans` en `own_names` als lijst van tekst.
@@ -142,7 +153,12 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
 (datum, bedrag, structuur, codering) een `ImportFout` zijn. Een fout in de
 parser zelf wordt een 500.
 
-**Lengte**: één gedeelde `_read_body(route)` vóór elk `rfile.read()`:
+**Lengte**: één gedeelde `_read_body(route)` vóór elk `rfile.read()`, binnen
+de foutafhandeling van `_post` (een verbroken verbinding tijdens het lezen
+geeft geen antwoord en is geen onverwachte fout):
+
+- een verzoek met `Transfer-Encoding` → 400; bij elke weigering waarbij de
+  body ongelezen blijft, sluit de server de verbinding (`close_connection`);
 
 - precies één kop `Content-Length`, `[0-9]{1,12}`; ontbreekt hij, staat hij
   er twee keer of is hij iets anders → 400 "Ongeldige lengte van het
