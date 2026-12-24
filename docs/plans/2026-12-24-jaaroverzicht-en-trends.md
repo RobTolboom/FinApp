@@ -68,7 +68,7 @@ Eén definitie voor beide tabbladen; bedragen in centen, nooit
 ## Keuzes in dit plan
 
 Het issue laat deze punten open. Codex heeft ze beoordeeld (zie *Review*);
-Rob beslist.
+De eigenaar beslist.
 
 1. **Meetellende maanden.** Alle blokken van het Jaaroverzicht gebruiken
    dezelfde grens als *Per kalenderjaar*: van januari (of de eerste maand met
@@ -319,7 +319,7 @@ het eerste gemiddelde bepalen; een bewust afgesloten bron telt niet.
 | `.github/workflows/controle.yml` | nieuwe testmodule in de job JavaScript (**apart akkoord**) | idem |
 | `docs/ui/ontwerpcanvas.md` | — | commit 80560d4 cherry-picken |
 
-Geen schemawijziging, geen omzetting, geen nieuwe dependency; Rob hoeft op
+Geen schemawijziging, geen omzetting, geen nieuwe dependency; de eigenaar hoeft op
 :dev niets te verwachten aan de database. De API krijgt alleen velden
 erbij. `README.md` alleen bijwerken als de beschrijving van Trends daar niet
 meer klopt.
@@ -381,7 +381,7 @@ issue toewijzen aan `@me`; dit plan is de eerste commit)
     cijfers van één jaar in de PR-beschrijving.
 11. [ ] Canvas: voorstel #100 gelijk houden aan de code.
 12. [ ] PR (`Closes #100`), review door Codex volgens de review-werkwijze,
-    merge door Rob.
+    merge door de eigenaar.
 
 **#99 Trends** (branch `feat/trends-verloop` vanuit issue 99, op `main` na
 de merge van #100)
@@ -403,7 +403,7 @@ de merge van #100)
 19. [ ] Controle zoals bij taak 10, ook met `--maanden 72` en met 11 en 23
     maanden; handmatig gecontroleerde cijfers in de PR-beschrijving.
 20. [ ] Canvas: voorstel #99 A gelijk houden aan de code.
-21. [ ] PR (`Closes #99`), review door Codex, merge door Rob.
+21. [ ] PR (`Closes #99`), review door Codex, merge door de eigenaar.
 
 Committen en pushen op de topic-branch mag zonder apart akkoord (Robs
 doorlopende afspraak); een PR openen, mergen, force-push en verwijderen

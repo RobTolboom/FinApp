@@ -83,7 +83,7 @@ gemiddelden en KPI's.
   De Python-containers in de controle op GitHub hebben geen Node; daarom
   draait de job JavaScript (Ubuntu, met Node en Python) dit testbestand
   apart, met één extra stap in `.github/workflows/controle.yml` (akkoord
-  van Rob na de review). Er komt geen dependency bij.
+  van de eigenaar na de review). Er komt geen dependency bij.
 - Geen wijziging aan de database, de API of `app.py`.
 
 ## Taken

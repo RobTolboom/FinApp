@@ -353,5 +353,34 @@ class Horizon(JSTestCase):
             self.assertNotIn(old, h)
 
 
+class ReloadVolgorde(JSTestCase):
+    """#45: komt het antwoord van een oudere reload() pas na dat van een
+    nieuwere binnen, dan toont applyData het niet meer. Staat hier omdat dit
+    bestand al in de job JavaScript van controle.yml draait."""
+
+    def test_oud_antwoord_overschrijft_niet(self):
+        ks, d = dataset(12)
+        out = self.run_js([{"data": d, "expr":
+            "const nieuw = S.data, oud = { transactions: [] };"
+            "const n = { render: 0, period: 0 }, r0 = render, p0 = buildPeriodSelect;"
+            "render = () => { n.render++; r0(); }; buildPeriodSelect = () => { n.period++; p0(); };"
+            "S.reloadSeq = 2; S.ruleTest = { oud: true }; const t0 = S.ruleTestSeq || 0;"
+            "const r1 = applyData(1, oud);"
+            "const a = [r1, S.data === nieuw, !!S.ruleTest, (S.ruleTestSeq || 0) === t0, n.render, n.period];"
+            "S.data = null;"
+            "const r2 = applyData(2, nieuw);"
+            "a.concat([r2, S.data === nieuw, S.ruleTest, S.ruleTestSeq === t0 + 1, n.render, n.period])"}])[0]
+        # het oude antwoord tekent niets; het nieuwe precies één keer
+        self.assertEqual(out, [False, True, True, True, 0, 0, True, True, None, True, 1, 1])
+
+    def test_volgnummer_voor_het_wachten(self):
+        # fetch antwoordt in de driver nooit; het volgnummer staat er toch al
+        out = self.run_js([{"data": {}, "expr":
+            "const n = () => __fetches.filter((f) => f.path === '/api/data').length, n0 = n();"
+            "S.reloadSeq = 5; reload(); reload();"
+            "[S.reloadSeq, n() - n0]"}])[0]
+        self.assertEqual(out, [7, 2])
+
+
 if __name__ == "__main__":
     unittest.main()

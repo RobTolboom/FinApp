@@ -44,11 +44,23 @@ async function api(path, body, headers = {}) {
 }
 
 async function reload() {
-  S.data = await api("/api/data");
+  // het volgnummer vóór het wachten vastleggen: komt een ouder antwoord pas
+  // na een nieuwer binnen, dan toont applyData het niet meer (#45)
+  const seq = (S.reloadSeq = (S.reloadSeq || 0) + 1);
+  applyData(seq, await api("/api/data"));
+}
+
+/* Zet de gegevens van aanvraag seq in beeld, tenzij er intussen een nieuwere
+   aanvraag is gestart. Alles wat na het ophalen gebeurt, staat hier, zodat de
+   test het zonder echte fetch kan nagaan. */
+function applyData(seq, data) {
+  if (seq !== S.reloadSeq) return false;
+  S.data = data;
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
   S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
   buildPeriodSelect();
   render();
+  return true;
 }
 
 /* ------------------------------------------------------------ periode */
