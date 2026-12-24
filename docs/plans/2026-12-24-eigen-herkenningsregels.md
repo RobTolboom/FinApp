@@ -1,6 +1,6 @@
 # Eigen herkenningsregels, met regels-editor
 
-Datum: 2026-12-24, herzien na een onafhankelijke review op dezelfde dag
+Datum: 2026-12-24, herzien na twee onafhankelijke reviews op dezelfde dag
 Branch: `feat/eigen-regels`
 Status: voorstel, nog niet goedgekeurd
 Issue: #50 (vervolg: #103, een eigen regel maken vanuit een transactie)
@@ -80,11 +80,16 @@ hypotheeksplitsing en de terugkerende lasten in `Store.data`.
   gebruiken, net als de bepaling van de richting (bedrag boven nul is
   `in`, anders `out`).
 - **Vergelijking**: de tekst van de regel komt letterlijk voor in de
-  zoektekst. Beide kanten worden vooraf genormaliseerd: `casefold()` en
-  elke reeks witruimte wordt één spatie. Zo maakt hoofdletters en een
-  dubbele spatie in een bankomschrijving niet uit. Een match over de grens
-  van tegenpartij en omschrijving is mogelijk, net als bij de
-  standaardregels.
+  zoektekst. Voor eigen regels worden beide kanten genormaliseerd met
+  `" ".join(tekst.casefold().split())`, zodat hoofdletters en een dubbele
+  spatie in een bankomschrijving niet uitmaken. De tekst van een regel
+  wordt één keer genormaliseerd bij het laden, de zoektekst hooguit één
+  keer per transactie per doorloop. Een match over de grens van
+  tegenpartij en omschrijving is mogelijk, net als bij de standaardregels.
+- **Alleen voor eigen regels.** De hulpfunctie levert de oorspronkelijke
+  zoektekst; de standaardregels en de terugval (`geen regel`) blijven
+  daarop werken met `re.I`, precies zoals nu. In de database staat de
+  tekst zoals de gebruiker hem invoerde.
 - **Voorwaarden**: `source` (`bank`, `amex` of beide) en `sign` (`in`,
   `out` of beide), net als bij de standaardregels.
 
@@ -169,15 +174,20 @@ De categorieën die een eigen regel mag kiezen, geeft de server mee
 De stappen van categoriseren tot en met de Amex-correctie komen uit
 `Store.data` in één functie, bijvoorbeeld
 `Store._categorize_all(txs, cats, st, tx_ov, m_rules, own_rules,
-vacations)`. Die geeft per `uid` de categorie, de reden en, als een eigen
-of tegenpartij-regel won, welke (`rule_id` of `merchant_key`).
+vacations)`. Elke aanroep maakt een eigen `Categorizer` en roept daarop
+`prepare()` aan. Ze geeft terug: per `uid` de categorie, de reden en, als
+een eigen of tegenpartij-regel won, welke (`rule_id` of `merchant_key`),
+plus de woongebiedinformatie die `Store.data` nu uit de `Categorizer`
+haalt (`home`).
 
 - `Store.data` gebruikt haar, zodat er voor de normale weergave niets
-  verandert.
+  verandert. `Store.data` blijft zelf verantwoordelijk voor wat daarna
+  komt: soort, `excluded_by_category`, `excluded`, labels,
+  `has_merchant_rule`, de hypotheeksplitsing en de vaste lasten.
 - De testactie gebruikt haar twee keer, op kopieën van de transacties,
-  vóór de hypotheeksplitsing. De geleerde thuisplaatsen (`prepare()`)
-  hangen niet af van regels; die worden één keer berekend en in beide
-  doorlopen gebruikt.
+  vóór de hypotheeksplitsing. `prepare()` hangt niet af van regels, dus
+  beide doorlopen leren dezelfde thuisplaatsen; twee keer voorbereiden
+  houdt het eenvoudig en kost naar verwachting weinig (niet gemeten).
 
 ### Treffers en testen
 
@@ -196,8 +206,15 @@ Geteld wordt op geïmporteerde transacties, vóór de hypotheeksplitsing; de
 aflossingsregels die de splitsing toevoegt, tellen niet mee.
 
 `GET /api/data` levert per eigen regel en per tegenpartij-regel het aantal
-treffers. Dat komt uit de categorisering zelf; er worden geen regels extra
-getoetst.
+treffers. Dat komt uit de categorisering zelf; bij `GET /api/data` worden
+geen regels extra getoetst.
+
+Voor *geblokkeerd* toetst de testactie de voorgestelde regel daarnaast
+zelfstandig (tekst, bron en richting) op alle geïmporteerde transacties.
+Een transactie die past, maar waarvoor de regel in het nieuwe scenario
+niet wint, is geblokkeerd. Zo geldt: passend = treffers + geblokkeerd. Het
+aantal gewijzigde transacties staat daar los van en kan bij bewerken groter
+zijn dan het aantal treffers.
 
 De testactie vergelijkt twee lijsten van eigen regels:
 
@@ -244,8 +261,10 @@ apart gesimuleerd.
     een tegenpartij-keuze ook de keuze op die ene transactie wist.
 - Een onbekende `action`, een onbekende `id` of een verkeerd type geeft
   400 met een Nederlandse melding. Alleen geparametriseerde SQL.
-- De route weigert een verzoek groter dan 64 KiB, vóór het lezen. De grens
-  van 50 MiB blijft alleen voor `/api/import`.
+- Alleen `/api/rules` krijgt een grens van 64 KiB, vóór het lezen van de
+  body. Alle andere routes houden de huidige grens van 50 MiB; bulklabels
+  sturen lange lijsten met `uid`'s mee. Voor `/api/rules` wordt eerst
+  gecontroleerd dat `Content-Length` een geldig, niet-negatief getal is.
 
 ### Regels-editor
 
@@ -277,8 +296,10 @@ liggen vast:
 
 - **Reguliere expressies** in eigen regels. Zie *Uitgangspunten*.
 - **Standaardregels uitzetten.** Dat vraagt een vaste id per regel in
-  `rules.py`. Een eigen regel met dezelfde tekst en een andere categorie
-  heeft vrijwel hetzelfde effect, omdat die voorgaat.
+  `rules.py`. Met een eigen regel kun je wel specifieke gevallen van een
+  standaardregel voorrang geven, omdat die voorgaat. Een standaardregel met
+  alternatieven of woordgrenzen is met één letterlijke regel niet volledig
+  te vervangen.
 - **Een eigen regel maken vanuit een transactie**: #103.
 - **Categorieën bewerken**: ligt sinds #95 vast in de code.
 - **De standaardset opschonen**: al gedaan op 2026-11-12 en bij #95.
@@ -293,27 +314,30 @@ liggen vast:
 Eén branch en één pull request, in kleine commits. Het scherm volgt na
 een canvasronde.
 
-1. [ ] `app/engine.py`: hulpfunctie voor zoektekst en richting;
+1. [ ] Eerst de regressietest *gelijk gedrag* (zie *Testen*), geschreven
+       en groen tegen de huidige code, vóór enige wijziging in `engine.py`
+       of `app.py`.
+2. [ ] `app/engine.py`: hulpfunctie voor zoektekst en richting;
        normaliseren; eigen regels in `Categorizer`; per transactie de
        winnende regel bijhouden; `USER_REASONS`; reden
        `tegenpartij-regel`.
-2. [ ] `app/app.py`: tabel `own_rules` in `SCHEMA`; `validate_own_rule`;
+3. [ ] `app/app.py`: tabel `own_rules` in `SCHEMA`; `validate_own_rule`;
        `_categorize_all` uit `Store.data`; Amex-correctie via
        `USER_REASONS`; `own_rules`, `merchant_rules` en `rule_categories`
        in de uitvoer; route `POST /api/rules` met de acties en de
        verzoekgrens.
-3. [ ] Tests (zie *Testen*).
-4. [ ] Voorstel *#50* op het ontwerpcanvas: de subtab Regels met de
+4. [ ] De overige tests (zie *Testen*).
+5. [ ] Voorstel *#50* op het ontwerpcanvas: de subtab Regels met de
        blokken hierboven, met verzonnen gegevens. Wachten op akkoord van
        de eigenaar.
-5. [ ] `app/static/app.js` en `style.css`: de subtab Regels volgens het
+6. [ ] `app/static/app.js` en `style.css`: de subtab Regels volgens het
        goedgekeurde ontwerp.
-6. [ ] `CONTRIBUTING.md`: een hernoeming werkt ook `own_rules` bij;
+7. [ ] `CONTRIBUTING.md`: een hernoeming werkt ook `own_rules` bij;
        persoonlijke herkenning hoort in een eigen regel, niet in
        `rules.py`. `README.md` en `CLAUDE.md`: de zinnen die alleen
        tegenpartij-regels noemen als plek voor eigen herkenning.
-7. [ ] Het issue voor het hypotheekpatroon aanmaken.
-8. [ ] Controles: `py_compile`, alle tests, de app met een wegwerpdatabase
+8. [ ] Het issue voor het hypotheekpatroon aanmaken.
+9. [ ] Controles: `py_compile`, alle tests, de app met een wegwerpdatabase
        en de nepdata uit `tools/demo_data.py` in de browser.
 
 ## Testen
@@ -321,9 +345,14 @@ een canvasronde.
 Automatisch, in `tests/test_own_rules.py`, met een vaste seed en
 einddatum voor de nepdata en vergelijking per `uid`:
 
-- **Gelijk gedrag**: zonder eigen regels geeft de volledige `Store.data`
-  dezelfde categorie per `uid` als voor de wijziging; alleen de reden van
-  tegenpartij-regels verandert.
+- **Gelijk gedrag** (de eerste taak): zonder eigen regels geeft de
+  volledige `Store.data` per `uid` dezelfde categorie, soort,
+  `excluded_by_category` en `excluded` als voor de wijziging, ook voor de
+  categorie die automatisch buiten de gemiddelden valt
+  (`EXCLUDE_FROM_AVERAGES`); alleen de reden van tegenpartij-regels
+  verandert. Met nepdata die ook Unicode en dubbele witruimte in
+  omschrijvingen bevat, zodat zichtbaar is dat de standaardregels niet op
+  genormaliseerde tekst gaan werken.
 - **Volgorde**: handmatig > tegenpartij-regel > eigen rekening en eigen
   naam > eigen regel > standaardregel; binnen de eigen regels wint de
   bovenste; twee regels met dezelfde tekst: alleen de bovenste krijgt
@@ -344,12 +373,17 @@ einddatum voor de nepdata en vergelijking per `uid`:
   lasten; verwijderen zet alles terug.
 - **Validatie**: lege of te korte tekst, te lang, onbekende categorie, een
   `TX_ONLY`-categorie, ongeldige `mode`, `source` of `sign`, verkeerde
-  JSON-typen, een onbekende `action` of `id`, een te groot verzoek.
+  JSON-typen, een onbekende `action` of `id`. Verzoekgrens op
+  `/api/rules`: precies 65.536 bytes gaat door, 65.537 niet, een negatieve
+  of ongeldige `Content-Length` geeft 400; een bulklabel-verzoek groter dan
+  64 KiB werkt nog.
 - **Ongeldige opgeslagen regel**: `Store.data` blijft werken, de regel
   wordt overgeslagen, gemeld en blijft te bewerken en te verwijderen.
 - **Volgorde wijzigen**: `move` in alle richtingen en aan de randen,
   `delete`, `update` houdt de plek, opnieuw nummeren.
 - **Testactie**: bij toevoegen en bij bewerken (ook een kleiner bereik);
+  passend = treffers + geblokkeerd; na opslaan geeft `Store.data` per
+  geïmporteerde `uid` de voorspelde categorie en reden;
   treffer zonder wijziging; geblokkeerd door eigen rekening of
   tegenpartij-regel; meer dan 10 wijzigingen geeft het juiste totaal en
   de eerste 10 op `date DESC, uid`; de database is na afloop ongewijzigd.
@@ -383,9 +417,12 @@ toetsenbord.
 - **Een eigen regel die te breed is**, verandert ongemerkt veel
   transacties. De minimale lengte, de testknop en het aantal treffers in
   de lijst maken dat zichtbaar; verwijderen zet alles terug.
-- **Prestaties.** Letterlijk zoeken op genormaliseerde tekst is lineair.
-  Bij tientallen regels en enkele duizenden transacties is dat
-  verwaarloosbaar naast wat de standaardregels nu al kosten. De testactie
+- **Prestaties.** Letterlijk zoeken heeft geen risico op vastlopen. Het
+  werk groeit met het aantal transacties maal het aantal regels; bij
+  tientallen eigen regels en enkele duizenden transacties is de
+  verwachting dat het weinig toevoegt aan wat de standaardregels nu al
+  kosten. Dat is een inschatting, niet gemeten; verdere versnelling hoort
+  bij #45. De testactie
   doet twee volledige doorlopen; dat is een expliciete knop, geen gewoon
   verzoek.
 
@@ -398,7 +435,10 @@ toetsenbord.
   eigen regel staan.
 - Testen toont hoeveel transacties van categorie veranderen, met de eerste
   10, plus het aantal treffers en geblokkeerde transacties, zonder iets
-  op te slaan; de uitkomst klopt met wat `Store.data` na opslaan geeft.
+  op te slaan. Bij verder ongewijzigde gegevens komen de voorspelde
+  categorie en reden per geïmporteerde `uid` overeen met `Store.data` na
+  opslaan; de aflossingsregels van de hypotheeksplitsing tellen daarbij
+  niet mee.
 - Ongeldige invoer geeft een duidelijke Nederlandse melding en wordt niet
   opgeslagen; een ongeldige opgeslagen regel breekt de app niet.
 - Tegenpartij-regels zijn zichtbaar en te verwijderen, zonder dat
