@@ -1190,10 +1190,12 @@ function renderTx() {
   const r = periodRange();
   const cats = S.data.categories;
   const q = f.q.trim().toLowerCase();
+  const labels = S.data.labels || [];
+  // een labelfilter op een label dat niet meer bestaat, vervalt
+  if (f.label && !labels.some((l) => l.id === +f.label)) f.label = "";
   let list = f.label ? S.data.transactions.filter((t) => (t.labels || []).includes(+f.label))
     : S.data.transactions.filter((t) => monthKey(t.date) >= r.from && monthKey(t.date) <= r.txTo);
   S.sel = S.sel || new Set();
-  const labels = S.data.labels || [];
   const fpick = parsePick(f.cat), fmeta = catMeta();
   if (fpick.label) list = list.filter((t) => matchesPick(fpick, t, fmeta));
   if (f.source) list = list.filter((t) => t.source === f.source);
@@ -1211,7 +1213,7 @@ function renderTx() {
   // valt uit de selectie, zodat een bulkactie nooit onzichtbare rijen raakt.
   const selectable = shown.filter((t) => !t.synthetic);
   const visible = new Set(selectable.map((t) => t.uid));
-  for (const uid of [...S.sel]) if (!visible.has(uid)) S.sel.delete(uid);
+  for (const uid of [...S.sel]) if (!visible.has(uid) || !labels.length) S.sel.delete(uid);
   S.txList = selectable;
   // het gekozen label blijft staan als de lijst opnieuw wordt opgebouwd (#78)
   if (!labels.some((l) => l.id === S.bulkLabel)) S.bulkLabel = labels.length ? labels[0].id : null;
@@ -1853,6 +1855,10 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.clearlabel) { S.txFilter.label = ""; renderTx(); }
     else if (b.dataset.clearsel) { S.sel.clear(); renderTx(); }
     else if (b.dataset.bulklabel) {
+      // een zoekopdracht die nog wacht, eerst verwerken: die kan de selectie
+      // verkleinen, en de bulkactie mag alleen zichtbare rijen raken (#80)
+      flushSearch();
+      if (!S.sel.size) { toast("Geen transacties geselecteerd"); return; }
       const r = await api("/api/tx_labels", { label_id: S.bulkLabel, uids: [...S.sel], action: b.dataset.bulklabel });
       toast(`${r.count} transacties ${b.dataset.bulklabel === "add" ? "gelabeld" : "ontdaan van label"}`);
       S.sel.clear(); await reload();
@@ -1961,7 +1967,13 @@ document.addEventListener("change", async (e) => {
   } catch (err) { toast(err.message); }
 });
 
-let qTimer;
+let qTimer = null, qPending = "";
+/* Verwerkt een zoekopdracht die nog op de timer wacht meteen. */
+function flushSearch() {
+  if (!qTimer) return;
+  clearTimeout(qTimer); qTimer = null;
+  if (qPending !== S.txFilter.q) { S.txFilter.q = qPending; S.txFilter.limit = 300; renderTx(); }
+}
 // Een gewijzigd veld in het regelformulier maakt de testuitslag ongeldig;
 // alleen de uitslag weghalen, zodat de focus in het veld blijft.
 function clearRuleTest(e) {
@@ -1977,8 +1989,10 @@ document.addEventListener("change", clearRuleTest);
 document.addEventListener("input", (e) => {
   if (e.target.id !== "f-q") return;
   clearTimeout(qTimer);
+  qPending = e.target.value;
   qTimer = setTimeout(() => {
-    S.txFilter.q = e.target.value; S.txFilter.limit = 300;
+    qTimer = null;
+    S.txFilter.q = qPending; S.txFilter.limit = 300;
     renderTx();
     const i = $("#f-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
   }, 200);

@@ -63,9 +63,10 @@ class SelectieTest(JSTestCase):
     def test_first_label_by_default(self):
         out = self.run1(data([tx(1)]), """
           __fire("change", { dataset: { sel: "bank:t0001" }, checked: true });
+          const html = __el("#tab-tx");
           __fire("click", { dataset: { bulklabel: "remove" } });
-          return __fetches.map((f) => f.body.label_id);""")
-        self.assertEqual(out, [1])
+          return [html.includes('<option value="1" selected>'), __fetches.map((f) => f.body.label_id)];""")
+        self.assertEqual(out, [True, [1]])
 
     def test_select_all_takes_only_visible_rows(self):
         # #80: 350 transacties, de tabel toont er 300
@@ -109,6 +110,44 @@ class SelectieTest(JSTestCase):
           S.period = "3"; renderTx();
           return [before, [...S.sel]];""", period="all")
         self.assertEqual(out, [2, ["bank:t0002"]])
+
+    def test_pending_search_is_applied_before_bulk_action(self):
+        # zoeken wacht 200 ms; een klik in die tijd mag de oude selectie niet
+        # gebruiken
+        d = data([tx(1), tx(2)])
+        d["transactions"][0]["counterparty"] = "Bouwmarkt"
+        out = self.run1(d, """
+          __fire("change", { id: "sel-all", checked: true });
+          const before = S.sel.size;
+          __fire("input", { id: "f-q", value: "bouwmarkt" });
+          __fire("click", { dataset: { bulklabel: "add" } });
+          return [before, __fetches.map((f) => f.body.uids)];""")
+        self.assertEqual(out[0], 2)
+        self.assertEqual(len(out[1]), 1)
+        self.assertEqual(len(out[1][0]), 1)
+
+    def test_nothing_selected_sends_nothing(self):
+        out = self.run1(data([tx(1)]), """
+          __fire("click", { dataset: { bulklabel: "add" } });
+          return __fetches.length;""")
+        self.assertEqual(out, 0)
+
+    def test_filter_on_deleted_label_is_dropped(self):
+        d = data([tx(1), tx(2)])
+        d["transactions"][0]["labels"] = [2]
+        out = self.run1(d, """
+          S.txFilter.label = "2"; renderTx();
+          const filtered = S.txList.length;
+          S.data.labels = S.data.labels.filter((l) => l.id !== 2); renderTx();
+          return [filtered, S.txFilter.label, S.txList.length];""")
+        self.assertEqual(out, [1, "", 2])
+
+    def test_no_labels_left_clears_selection(self):
+        out = self.run1(data([tx(1), tx(2)]), """
+          __fire("change", { id: "sel-all", checked: true });
+          S.data.labels = []; renderTx();
+          return S.sel.size;""")
+        self.assertEqual(out, 0)
 
     def test_computed_rows_are_not_selected(self):
         out = self.run1(data([tx(1), tx(2, synthetic=True)]), """
