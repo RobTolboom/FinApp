@@ -45,12 +45,14 @@ gemiddelden en KPI's.
 - **De grafiek** (`sectionChart`):
   - de onvolledige maanden komen achteraan, als lichtere staaf: 42% in het
     lichte thema, 55% in het donkere, via `--part-opacity`;
-  - er komt een gestippelde omtrek om de staaf, en erboven "t/m 16 dec";
+  - er komt een gestippelde omtrek om de staaf. Een datum erboven komt er
+    niet: tot wanneer de imports lopen, staat al in de kop, en de vorm laat
+    zien dat de maand onvolledig is (besloten bij de bouw);
   - de inkomstenlijn loopt gestippeld naar die maand, met een open stip;
   - de legenda krijgt "Onvolledige maand";
   - de tooltip zegt dat de maand onvolledig is en niet meetelt.
 
-  Omtrek, stippellijn en datum leunen niet op kleur.
+  Omtrek en stippellijn leunen niet op kleur.
 - **De zin onder de grafiek:** noemt de onvolledige maand, de datum en, bij
   twee bronnen, de datum per bron.
 - **Niet meegeteld:** de KPI's, *Per hoofdgroep* en *Per kalenderjaar*
@@ -113,8 +115,8 @@ gemiddelden en KPI's.
 ## Acceptatiecriteria
 
 - In het Overzicht staat de lopende maand als laatste staaf, licht, met een
-  gestippelde omtrek, "t/m [datum]" en een gestippelde inkomstenlijn met
-  een open stip, in het lichte en het donkere thema.
+  gestippelde omtrek en een gestippelde inkomstenlijn met een open stip,
+  in het lichte en het donkere thema.
 - De KPI's, *Per hoofdgroep* en *Per kalenderjaar* zijn gelijk aan nu als
   bank en Amex tot dezelfde datum lopen.
 - Loopt een bron achter, dan bepaalt de vroegste datum welke maanden licht

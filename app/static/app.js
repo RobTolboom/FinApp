@@ -106,20 +106,16 @@ function lastFullMonth(through) {
   return +through.slice(8, 10) >= lastDay - 2 ? monthKey(through) : addMonths(monthKey(through), -1);
 }
 
-/* Label en uitleg bij een onvolledige maand k: tot wanneer elke bron in die
-   maand loopt. Een bron die de maand al heeft afgesloten, telt niet mee; een
-   bron zonder gegevens in die maand staat er als 'zonder ...'. */
-function partialInfo(k, cov) {
-  const inMonth = [], missing = [], parts = [];
+/* Uitleg in de tooltip bij een onvolledige maand k: tot wanneer elke bron in
+   die maand loopt. Een bron die de maand al heeft afgesloten, telt niet mee. */
+function partialTip(k, cov) {
+  const parts = [];
   for (const p of cov.per) {
     const pk = monthKey(p.to);
     if (pk > k || lastFullMonth(p.to) >= k) continue;
-    if (pk < k) { missing.push(p.name); parts.push(`${p.name} nog zonder gegevens`); }
-    else { inMonth.push(p.to); parts.push(`${p.name} t/m ${fmtDate(p.to)}`); }
+    parts.push(pk < k ? `${p.name} nog zonder gegevens` : `${p.name} t/m ${fmtDate(p.to)}`);
   }
-  const day = inMonth.sort()[0];
-  const label = missing.length ? `zonder ${missing.join(" en ")}` : day ? `t/m ${fmtDate(day).replace(/ \d{4}$/, "")}` : "onvolledig";
-  return { label, tip: `onvolledig${parts.length ? ` (${parts.join(", ")})` : ""}, telt niet mee in de gemiddelden` };
+  return `onvolledig${parts.length ? ` (${parts.join(", ")})` : ""}, telt niet mee in de gemiddelden`;
 }
 
 /* Bepaalt welke maanden meetellen. Onvolledige maanden aan het eind (de
@@ -502,9 +498,9 @@ function sectionChart(months, monthly, order, withIncome = true, partial = new S
     const x = pl + cw * i + (cw - bw) / 2, m = monthly[k];
     const spent = order.reduce((a, g) => a + (m.bySec[g.name] || 0), 0), net = m.income - spent;
     const parts = order.filter((g) => m.bySec[g.name]).map((g) => `${g.name} ${eur(m.bySec[g.name])}`);
-    const part = partial.has(k) ? partialInfo(k, cov) : null;
+    const part = partial.has(k) ? partialTip(k, cov) : null;
     // bij een onvolledige maand geen tekort of overschot: het salaris komt vaak pas aan het eind
-    const tip = `${monthLabel(k)}${part ? `, ${part.tip}` : ""}: uitgaven ${eur(spent)}${parts.length ? ` (${parts.join(", ")})` : ""}, inkomsten ${eur(m.income)}` +
+    const tip = `${monthLabel(k)}${part ? `, ${part}` : ""}: uitgaven ${eur(spent)}${parts.length ? ` (${parts.join(", ")})` : ""}, inkomsten ${eur(m.income)}` +
       (part ? "" : net < 0 ? `, tekort ${eur(-net)}` : `, overschot ${eur(net)}`);
     s += `<g class="hover${part ? " partial" : ""}" data-month="${k}"><title>${esc(tip)}</title>`;
     s += `<rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
@@ -519,12 +515,10 @@ function sectionChart(months, monthly, order, withIncome = true, partial = new S
     s += `</g>`;
     pts.push([x + bw / 2, y(Math.max(0, m.income)), tip, !!part]);   // negatief op de nullijn; de tooltip toont het bedrag
     if (part) {
-      // gestippelde omtrek om de hele staaf en de einddatum erboven
+      // gestippelde omtrek om de hele staaf; tot wanneer de gegevens lopen,
+      // staat in de kop, in de tooltip en in de zin onder de grafiek
       const tot = stacks[i].reduce((a, b) => a + b, 0), yt = y(tot);
       s += `<rect class="partframe" x="${x - 1.5}" y="${yt - 1.5}" width="${bw + 3}" height="${y(0) - yt + 1.5}" rx="2.5"/>`;
-      // het label boven de laatste staaf eindigt aan de rechterkant van de omtrek
-      const last = i === months.length - 1;
-      s += `<text class="partlabel" x="${last ? x + bw + 1.5 : x + bw / 2}" y="${yt - 7}" text-anchor="${last ? "end" : "middle"}">${esc(part.label)}</text>`;
     }
     if (i % every === 0) s += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${monthLabel(k)}</text>`;
   });

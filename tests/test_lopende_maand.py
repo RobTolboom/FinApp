@@ -1,7 +1,7 @@
 """Tests voor de lopende maand in het Overzicht (#105): tot wanneer de
 gegevens compleet zijn (coverageEnd), welke maanden meetellen en welke
-onvolledig in de grafiek staan (periodRange), het label per onvolledige maand
-(partialInfo) en de grens van Per kalenderjaar (lastFullMonth).
+onvolledig in de grafiek staan (periodRange), de uitleg per onvolledige maand
+(partialTip) en de grens van Per kalenderjaar (lastFullMonth).
 
 De functies staan in app/static/app.js. De test draait ze met node in een
 afgeschermde vm-context, met lege stand-ins voor document en fetch; zonder
@@ -124,20 +124,17 @@ class LopendeMaandTest(unittest.TestCase):
     def test_only_one_source(self):
         self.assertEqual(self.rng(data(bank="2026-12-17")), ["2025-12", "2026-11", ["2026-12"], "2026-12-17"])
 
-    def test_partial_info_labels(self):
-        expr = "(() => { const c = coverageEnd(); return [partialInfo('2026-11', c), partialInfo('2026-12', c)]; })()"
-        two = self.run_js([{"data": data(bank="2026-12-02", amex="2026-11-20"), "expr": expr}])[0]
-        self.assertEqual(two[0]["label"], "t/m 20 nov")
-        self.assertIn("Amex t/m 20 nov 2026", two[0]["tip"])
-        self.assertNotIn("bank", two[0]["tip"])          # de bank dekt november al af
-        self.assertEqual(two[1]["label"], "zonder Amex")
-        self.assertIn("bank t/m 2 dec 2026", two[1]["tip"])
-        self.assertIn("Amex nog zonder gegevens", two[1]["tip"])
-        self.assertIn("telt niet mee in de gemiddelden", two[1]["tip"])
-        expr1 = "partialInfo('2026-12', coverageEnd())"
-        one = self.run_js([{"data": data(bank="2026-12-17", amex="2026-12-16"), "expr": expr1}])[0]
-        self.assertEqual(one["label"], "t/m 16 dec")
-        self.assertIn("bank t/m 17 dec 2026, Amex t/m 16 dec 2026", one["tip"])
+    def test_partial_tip(self):
+        expr = "(() => { const c = coverageEnd(); return [partialTip('2026-11', c), partialTip('2026-12', c)]; })()"
+        nov, dec = self.run_js([{"data": data(bank="2026-12-02", amex="2026-11-20"), "expr": expr}])[0]
+        self.assertIn("Amex t/m 20 nov 2026", nov)
+        self.assertNotIn("bank", nov)          # de bank dekt november al af
+        self.assertIn("bank t/m 2 dec 2026", dec)
+        self.assertIn("Amex nog zonder gegevens", dec)
+        self.assertIn("telt niet mee in de gemiddelden", dec)
+        one = self.run_js([{"data": data(bank="2026-12-17", amex="2026-12-16"),
+                            "expr": "partialTip('2026-12', coverageEnd())"}])[0]
+        self.assertEqual(one, "onvolledig (bank t/m 17 dec 2026, Amex t/m 16 dec 2026), telt niet mee in de gemiddelden")
 
     def test_last_full_month(self):
         exprs = ["lastFullMonth('2026-11-28')", "lastFullMonth('2026-11-27')", "lastFullMonth('2026-02-26')",
