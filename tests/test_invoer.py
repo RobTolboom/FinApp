@@ -221,6 +221,7 @@ class InvalidRequestsTest(HttpBase):
         ("/api/mortgage", {"action": "settings", "match": "x" * (app.MORTGAGE_MATCH_MAX + 1)}),
         ("/api/mortgage", {"action": "add_rate", "id": 1, "date": "morgen", "rate": "4"}),
         ("/api/delete_import", {"id": True}),
+        ("/api/mortgage", {"action": "delete_part", "id": "\u001c1"}),     # int() weigert stuurtekens
     ]
 
     def test_cases(self):
@@ -376,16 +377,16 @@ class LengthTest(HttpBase):
         smuggled = (b"POST /api/exclude HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n"
                     b"Content-Length: 30\r\n\r\n{\"uid\": \"t1\", \"exclude\": true}" % self.port)
         n = b"Content-Length: %d\r\n\r\n" % len(smuggled)
-        cases = [(b"/api/exclude", True, b"Content-Length: abc\r\n\r\n"),
-                 (b"/api/exclude", True, b"Transfer-Encoding: chunked\r\n\r\n"),
-                 (b"/api/exclude", True, b"Transfer-Encoding: chunked\r\n" + n),
-                 (b"/api/exclude", True, b"Content-Length: %d\r\n\r\n" % (app.POST_MAX_BODY + 1)),
-                 (b"/api/bestaat-niet", True, n), (b"/api/exclude", False, n)]
-        for path, finapp, head in cases:
+        cases = [(b"/api/exclude", True, b"Content-Length: abc\r\n\r\n", 400),
+                 (b"/api/exclude", True, b"Transfer-Encoding: chunked\r\n\r\n", 400),
+                 (b"/api/exclude", True, b"Transfer-Encoding: chunked\r\n" + n, 400),
+                 (b"/api/exclude", True, b"Content-Length: %d\r\n\r\n" % (app.POST_MAX_BODY + 1), 413),
+                 (b"/api/bestaat-niet", True, n, 404), (b"/api/exclude", False, n, 403)]
+        for path, finapp, head, status in cases:
             with self.subTest(path=path, head=head[:30]):
                 data = self.raw(head + smuggled, path=path, finapp=finapp, close=False)
                 self.assertEqual(data.count(b"HTTP/1.1 "), 1)
-                self.assertNotIn(b" 200 ", data)
+                self.assertTrue(data.startswith(b"HTTP/1.1 %d " % status), data[:40])
         self.assertEqual(self.table("tx_flags")["tx_flags"], [])
 
     def test_connection_lost_while_reading(self):

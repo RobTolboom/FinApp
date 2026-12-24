@@ -491,7 +491,7 @@ def _field(body, name, kind, required=True):
     v = body.get(name)
     if v is None and not required:
         return None
-    if kind is int and isinstance(v, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,19}\s*", v):
+    if kind is int and isinstance(v, str) and re.fullmatch(r"[ \t]*[+-]?[0-9]{1,19}[ \t]*", v):
         v = int(v)
     if kind is int:
         ok = isinstance(v, int) and not isinstance(v, bool) and SQLITE_INT_MIN <= v <= SQLITE_INT_MAX
