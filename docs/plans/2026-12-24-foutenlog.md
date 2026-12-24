@@ -1,9 +1,9 @@
 # Plan: invoerfouten en foutenlog (#65)
 
-Datum: 2026-12-24. Concept, twee keer beoordeeld door Codex (zie *Review*);
-nog niet goedgekeurd door de eigenaar. Het scherm komt eerst als voorstel op
-het canvas *FinApp – Schermen*; de sectie *Scherm* is daarvoor de
-beschrijving.
+Datum: 2026-12-24. Twee keer beoordeeld door Codex (zie *Review*) en
+goedgekeurd door de eigenaar op 2026-12-24 (zie *Besloten*). De sectie
+*Scherm* is de beschrijving voor het voorstel op het canvas *FinApp –
+Schermen*.
 
 ## Doel
 
@@ -243,7 +243,7 @@ CREATE TABLE IF NOT EXISTS error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at T
   keten (`__cause__`, `__context__`) alleen als type en plekken, hooguit vijf
   niveaus, zonder cycli (bijgehouden met `id()`).
 - `version`: versie en de eerste 12 tekens van de codehash.
-- `message` (optie B, aanbevolen): nergens vrije tekst van een uitzondering.
+- `message`: nergens vrije tekst van een uitzondering.
   Alleen een vaste melding voor bekende fouten: een `sqlite3.Error` waarvan de
   tekst precies één van deze is: "database is locked" → "De database was
   bezet", "database or disk is full" → "De schijf of de database is vol",
@@ -255,16 +255,6 @@ CREATE TABLE IF NOT EXISTS error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at T
   `ENOSPC`), zonder pad. Anders leeg. Reden: FinApp draait ook zonder
   wachtwoord, dus het log is niet altijd afgeschermd, en bij vrije tekst
   vangt het vervangen van IBAN's maar een deel af.
-
-<!-- optie A: deze alinea schrappen als de eigenaar B kiest -->
-> **Alternatief: optie A.** Als B, plus in de tabel (nooit op `stderr` of
-> in de browser) de tekst van de uitzondering en van de keten, met IBAN's
-> vervangen door `[IBAN]` (ook met spaties) en ingekort tot 500 tekens. In
-> het scherm staat dan na het type ook die melding, en de privacytest
-> controleert dat de herkenbare waarde alleen in de tabel staat, met IBAN's
-> vervangen. Meer aanwijzingen bij een onbekende fout, maar een stukje
-> invoer kan meekomen.
-<!-- einde optie A -->
 
 Nooit vastgelegd: de body, kopteksten (`Authorization`, `Cookie`,
 `X-Filename`, `Host`), de querystring, het IP-adres.
@@ -460,7 +450,7 @@ browser; kopiëren naar het klembord; kleinere grenzen voor JSON-verzoeken;
 
 ## Scherm
 
-Alle gegevens zijn verzonnen. Beschreven voor optie B.
+Alle gegevens zijn verzonnen.
 
 **Subtabblad** achteraan Instellingen: *Rekeningen · Vakanties · Woongebied ·
 Categorieën · Regels · Opslag · Foutenlog*.
@@ -548,13 +538,12 @@ Deel 2:
 - Het scherm zoals op het canvas goedgekeurd, licht en donker.
 - Alle tests slagen; `node --check`; `python3 tools/privacy_check.py`.
 
-## Open keuzes
+## Besloten door de eigenaar op 2026-12-24
 
-1. **Optie A of B** voor de tekst van de fout. Aanbevolen: **B**. FinApp
-   draait ook zonder wachtwoord, en IBAN's vervangen vangt maar een deel af.
-2. **Ontbrekende `Content-Length` → 400** voor alle POST-routes.
-   Aanbevolen: ja.
-3. **Knop *Opnieuw proberen*** bij een mislukte start. Aanbevolen: ja.
-4. **Splitsen in twee PR's** (deel 1 `fix/invoerfout`, deel 2
-   `feat/foutenlog`). Aanbevolen: ja; deel 1 is ook zonder log nuttig en
-   kleiner om te beoordelen.
+1. **Optie B** voor de tekst van de fout: alleen het type, de plekken in de
+   code en de vaste meldingen voor bekende fouten; nergens vrije tekst van
+   een uitzondering. Optie A (vrije tekst in de tabel) is uit het plan
+   gehaald.
+2. **Twee PR's**: deel 1 op `fix/invoerfout`, deel 2 op `feat/foutenlog`.
+3. **400 bij een POST zonder `Content-Length`**, voor alle POST-routes.
+4. **Knop *Opnieuw proberen*** bij een mislukte start.
