@@ -94,8 +94,27 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
   vóór `int()`.
 - `mortgage_action`: rente en looptijd via een kleine `_number()` die
   `ValueError` en `OverflowError` vangt en `inf`/`nan` weigert;
-  `re.compile` → `re.error` wordt `InvoerFout("Ongeldig patroon")` (tenzij
-  #104 dit veld eerder letterlijk maakt; dan vervalt dit punt).
+  `re.compile` → `re.error` wordt `InvoerFout("Ongeldig patroon")`. Dit punt
+  vervalt zodra PR #120 (#104, het hypotheekpatroon letterlijk) gemerged is;
+  dan is er geen `re.compile` meer.
+- **Grenzen voor de hypotheek**, vóór het opslaan, elk een `InvoerFout`.
+  Zonder grens laat `_number()` extreem grote eindige waarden door: dan kan
+  `years * 12` overlopen, en een enorme looptijd laat `mortgage.schedule()`
+  bij het laden van `/api/data` in de praktijk vastlopen.
+  - **Looptijd**: 1 tot en met 50 jaar, in hele maanden (`term_months` 12 tot
+    en met 600, `years * 12` afgerond moet binnen 0,01 van een geheel getal
+    liggen). Afwijking van "hele jaren": het formulier vult bij bewerken
+    `term_months / 12` in, en een bestaand leningdeel met bijvoorbeeld 354
+    maanden (29,5 jaar) moet bewerkbaar blijven.
+  - **Rente**: 0 tot en met 20 %, bij leningdelen en bij `add_rate`. Nu
+    weigert de app bij leningdelen 20 % zelf (`< 20`) en controleert
+    `add_rate` niets; 20 % mag voortaan.
+  - **Hoofdsom**: groter dan 0 en binnen de grens van `_cents`.
+    **Correctie**: 0 of meer, binnen de grens van `_cents`. Afwijking van
+    "groter dan 0": een correctie van 0 betekent "helemaal afgelost", wat
+    na een extra aflossing kan; een negatieve restschuld blijft geweigerd.
+  - **Datums** (`start`, de datum van een renteherziening en van een
+    correctie): van 1900-01-01 tot en met 2200-12-31.
 - `int(body["id"])` overal → `_field(body, "id", int)`.
 - `fromisoformat` (vakanties, hypotheek, vermogen): eerst `_field(..., str)`.
 - `save_settings`: `own_ibans` en `own_names` als lijst van tekst.
@@ -155,6 +174,13 @@ vastgelegd*), zonder vrije tekst.
    - per route een geldig verzoek, ook met lege en weggelaten optionele
      velden → 200 en hetzelfde effect als nu (regressie);
    - de conversies hierboven: elk een 400;
+   - de grenzen voor de hypotheek: looptijd 0, 51 jaar en `1e300`, rente
+     −1, 20,01 en `1e300` (leningdeel en `add_rate`), hoofdsom 0 en
+     negatief, een negatieve correctie, en datums 1899-12-31 en 2201-01-01
+     → 400, en de tabellen `mortgage_parts`, `mortgage_rates` en
+     `mortgage_corrections` zijn byte voor byte gelijk aan ervoor; de
+     randwaarden (1 en 50 jaar, 354 maanden, 0 en 20 %, correctie 0,
+     1900-01-01 en 2200-12-31) → 200;
    - een `ValueError` en `KeyError` uit een vervangen `Store`-methode → 500
      met de algemene melding, zonder de tekst; op `stderr` het type en geen
      tekst;
@@ -217,23 +243,28 @@ CREATE TABLE IF NOT EXISTS error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at T
   keten (`__cause__`, `__context__`) alleen als type en plekken, hooguit vijf
   niveaus, zonder cycli (bijgehouden met `id()`).
 - `version`: versie en de eerste 12 tekens van de codehash.
-- `message`: hangt af van de keuze A of B.
-  - **Optie B (aanbevolen)**: nergens vrije tekst van een uitzondering. Alleen
-    een vaste melding voor bekende fouten: een `sqlite3.Error` waarvan de
-    tekst precies één van deze is: "database is locked" → "De database was
-    bezet", "database or disk is full" → "De schijf of de database is vol",
-    "attempt to write a readonly database" → "De database is alleen-lezen",
-    "disk I/O error" → "Lezen of schrijven op de schijf mislukte",
-    "database disk image is malformed" → "De database is beschadigd",
-    "unable to open database file" → "De database kon niet worden geopend";
-    een `OSError` met alleen de naam van het `errno` (bijvoorbeeld
-    `ENOSPC`), zonder pad. Anders leeg. Reden: FinApp draait ook zonder
-    wachtwoord, dus het log is niet altijd afgeschermd, en bij vrije tekst
-    vangt het vervangen van IBAN's maar een deel af.
-  - **Optie A**: als B, plus in de tabel (nooit op `stderr`) de tekst van de
-    uitzondering en van de keten, met IBAN's vervangen door `[IBAN]` (ook
-    met spaties) en ingekort tot 500 tekens. Meer aanwijzingen bij een
-    onbekende fout, maar een stukje invoer kan meekomen.
+- `message` (optie B, aanbevolen): nergens vrije tekst van een uitzondering.
+  Alleen een vaste melding voor bekende fouten: een `sqlite3.Error` waarvan de
+  tekst precies één van deze is: "database is locked" → "De database was
+  bezet", "database or disk is full" → "De schijf of de database is vol",
+  "attempt to write a readonly database" → "De database is alleen-lezen",
+  "disk I/O error" → "Lezen of schrijven op de schijf mislukte",
+  "database disk image is malformed" → "De database is beschadigd",
+  "unable to open database file" → "De database kon niet worden geopend";
+  een `OSError` met alleen de naam van het `errno` (bijvoorbeeld
+  `ENOSPC`), zonder pad. Anders leeg. Reden: FinApp draait ook zonder
+  wachtwoord, dus het log is niet altijd afgeschermd, en bij vrije tekst
+  vangt het vervangen van IBAN's maar een deel af.
+
+<!-- optie A: deze alinea schrappen als de eigenaar B kiest -->
+> **Alternatief: optie A.** Als B, plus in de tabel (nooit op `stderr` of
+> in de browser) de tekst van de uitzondering en van de keten, met IBAN's
+> vervangen door `[IBAN]` (ook met spaties) en ingekort tot 500 tekens. In
+> het scherm staat dan na het type ook die melding, en de privacytest
+> controleert dat de herkenbare waarde alleen in de tabel staat, met IBAN's
+> vervangen. Meer aanwijzingen bij een onbekende fout, maar een stukje
+> invoer kan meekomen.
+<!-- einde optie A -->
 
 Nooit vastgelegd: de body, kopteksten (`Authorization`, `Cookie`,
 `X-Filename`, `Host`), de querystring, het IP-adres.
@@ -353,7 +384,7 @@ opnieuw openen door #17).
      een 401 en 403 → niets in het log.
    - Privacy: een herkenbare waarde in de body, in een wachtwoord, `Cookie`,
      `X-Filename`, querystring, pad, en in de tekst van de uitzondering en
-     van een onderliggende uitzondering: staat (bij B) nergens in tabel,
+     van een onderliggende uitzondering: staat nergens in tabel,
      `stderr` of antwoord.
    - Route: een bekende route, `/static/…`, een onbekend pad.
    - Grens: na 199, 200, 201 en 205 keer `record` 199, 200, 200, 200 regels,
@@ -429,8 +460,7 @@ browser; kopiëren naar het klembord; kleinere grenzen voor JSON-verzoeken;
 
 ## Scherm
 
-Alle gegevens zijn verzonnen. Beschreven voor optie B; bij A staat na het
-type ook de melding.
+Alle gegevens zijn verzonnen. Beschreven voor optie B.
 
 **Subtabblad** achteraan Instellingen: *Rekeningen · Vakanties · Woongebied ·
 Categorieën · Regels · Opslag · Foutenlog*.
@@ -508,8 +538,8 @@ Deel 2:
 - Bewaard blijven hooguit de 200 nieuwste fouten die met succes zijn
   opgeslagen. Mislukt het opslaan of loopt er een terugzetting, dan staat de
   fout alleen op `stderr`.
-- Body, wachtwoord, kopteksten, querystring en paden staan nergens; bij B
-  ook geen tekst van een uitzondering (test per kanaal).
+- Body, wachtwoord, kopteksten, querystring, paden en de tekst van een
+  uitzondering staan nergens (test per kanaal).
 - Elke vergrendeling wordt begrensd afgewacht; `Store.lock` wordt nooit
   genomen; een fout in het loggen geeft geen tweede fout of tweede antwoord.
 - `record()` roept geen `invalidate()` aan en verhoogt `_gen` niet.
