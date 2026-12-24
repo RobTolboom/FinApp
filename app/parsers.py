@@ -156,8 +156,8 @@ def parse_camt053(data):
         root = ET.fromstring(data)
     except ET.ParseError as e:
         raise ImportFout("XML kon niet worden gelezen: %s" % e)
-    except LookupError:                 # een onbekende codering in de XML-declaratie (#65)
-        raise ImportFout("XML kon niet worden gelezen: onbekende tekencodering.")
+    except (LookupError, ValueError):   # een onbekende of niet ondersteunde codering, zoals shift_jis (#65)
+        raise ImportFout("XML kon niet worden gelezen: onbekende of niet ondersteunde tekencodering.")
 
     m = re.match(r"\{(.*)\}", root.tag)
     ns = {"c": m.group(1)} if m else {"c": ""}
@@ -421,7 +421,7 @@ def camt_balances(data):
     """Openings- en eindsaldi (OPBD/CLBD) uit een CAMT.053-afschrift."""
     try:
         root = ET.fromstring(data)
-    except (ET.ParseError, LookupError):
+    except (ET.ParseError, LookupError, ValueError):
         return []
     m = re.match(r"\{(.*)\}", root.tag)
     ns = {"c": m.group(1)} if m else {"c": ""}

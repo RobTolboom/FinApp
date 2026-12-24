@@ -136,6 +136,7 @@ class InvoerFout(ValueError):
 
 
 SQLITE_INT_MIN, SQLITE_INT_MAX = -2 ** 63, 2 ** 63 - 1
+PART_GONE = "Dit leningdeel bestaat niet meer; ververs de pagina"
 
 
 def _field(body, name, kind, required=True):
@@ -1085,6 +1086,15 @@ class Store:
             raise err
         return int(whole)
 
+    @staticmethod
+    def _part_id(c, body):
+        """Het id van een leningdeel dat (nog) bestaat; anders een InvoerFout,
+        in plaats van een wijziging op nul rijen die als gelukt wordt gemeld."""
+        pid = _field(body, "id", int)
+        if not c.execute("SELECT 1 FROM mortgage_parts WHERE id=?", (pid,)).fetchone():
+            raise InvoerFout(PART_GONE)
+        return pid
+
     def mortgage_action(self, body):
         act = body.get("action")
         amount = (str, int)
@@ -1098,6 +1108,8 @@ class Store:
                     pid = _field(body, "id", int)
                     old = c.execute("SELECT principal, rate, term_months, start FROM mortgage_parts WHERE id=?",
                                     (pid,)).fetchone()
+                    if old is None:
+                        raise InvoerFout(PART_GONE)
                 name = (_field(body, "name", str, required=False) or "").strip() or "Leningdeel"
                 principal = _cents(_field(body, "principal", amount))
                 if principal <= 0 and not (old and principal == old["principal"]):
@@ -1118,12 +1130,12 @@ class Store:
                     c.execute("UPDATE mortgage_parts SET name=?, principal=?, rate=?, term_months=?, start=?, kind=? WHERE id=?",
                               (name, principal, rate, term, start, kind, pid))
             elif act == "delete_part":
-                pid = _field(body, "id", int)
+                pid = self._part_id(c, body)
                 for tbl in ("mortgage_rates", "mortgage_corrections"):
                     c.execute("DELETE FROM %s WHERE part_id=?" % tbl, (pid,))
                 c.execute("DELETE FROM mortgage_parts WHERE id=?", (pid,))
             elif act == "add_rate":
-                pid = _field(body, "id", int)
+                pid = self._part_id(c, body)
                 d = _date(_field(body, "date", str))
                 c.execute("INSERT OR REPLACE INTO mortgage_rates VALUES (?,?,?)",
                           (pid, d, self._rate(_field(body, "rate", (str, int, float)))))
@@ -1138,7 +1150,7 @@ class Store:
                     raise InvoerFout("Een restschuld kan niet negatief zijn")
                 row = c.execute("SELECT start FROM mortgage_parts WHERE id=?", (pid,)).fetchone()
                 if not row:
-                    raise InvoerFout("Onbekend leningdeel")
+                    raise InvoerFout(PART_GONE)
                 if d[:7] < row["start"][:7]:
                     raise InvoerFout("Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
                 c.execute("INSERT OR REPLACE INTO mortgage_corrections VALUES (?,?,?)", (pid, d, balance))
@@ -1150,7 +1162,8 @@ class Store:
                 pat = (_field(body, "match", str, required=False) or "HYPOTHE").strip()
                 try:
                     re.compile(pat)
-                except (re.error, OverflowError, RecursionError):
+                except (re.error, OverflowError, RecursionError, ValueError):
+                    # ValueError: bijvoorbeeld a{999…} boven de limiet van int()
                     raise InvoerFout("Ongeldig patroon")
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_match", json.dumps(pat)))
             else:

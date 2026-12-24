@@ -570,13 +570,51 @@ class ReviewTest(HttpBase):
 
     def test_xml_unknown_encoding_and_amex_superscript(self):
         msg = self.bad("/api/import", raw=b'<?xml version="1.0" encoding="bogus"?><Document/>')
-        self.assertIn("onbekende tekencodering", msg)
+        self.assertIn("tekencodering", msg)
         head = "Datum,Omschrijving,Bedrag\n"
         for amount in ("1²", "12,3²", "¹²"):
             with self.subTest(amount=amount):
                 raw = (head + '01/02/2026,Winkel Voorbeeld,"%s"\n' % amount).encode("utf-8")
                 self.assertIn("niet eenduidig", self.bad("/api/import", raw=raw))
         self.assertEqual(parsers.camt_balances(b'<?xml version="1.0" encoding="bogus"?><a/>'), [])
+
+    def test_missing_part_is_refused(self):
+        """Hercontrole: een leningdeel dat niet (meer) bestaat, geeft een 400 in plaats van 'gelukt'."""
+        self.ok("/api/mortgage", self.part(name="Blijft"))
+        self.ok("/api/mortgage", self.part(name="Weg"))
+        keep, gone = [p[0] for p in self.parts()]
+        self.ok("/api/mortgage", {"action": "add_rate", "id": gone, "date": "2025-01-01", "rate": "3"})
+        self.ok("/api/mortgage", {"action": "delete_part", "id": gone})    # intussen verwijderd
+        names = ("mortgage_parts", "mortgage_rates", "mortgage_corrections")
+        before = self.table(*names)
+        self.assertEqual([p[0] for p in before["mortgage_parts"]], [keep])
+        for pid in (gone, 999):
+            for body in (dict(self.part(name="Nieuw"), action="update_part", id=pid),
+                         {"action": "delete_part", "id": pid},
+                         {"action": "add_rate", "id": pid, "date": "2025-06-01", "rate": "3"},
+                         {"action": "add_corr", "id": pid, "date": "2025-06-30", "balance": "5000"}):
+                with self.subTest(pid=pid, action=body["action"]):
+                    self.assertEqual(self.bad("/api/mortgage", body), app.PART_GONE)
+        self.assertEqual(self.table(*names), before)
+        # het bestaande deel blijft gewoon te wijzigen
+        self.ok("/api/mortgage", {"action": "add_rate", "id": keep, "date": "2025-06-01", "rate": "3"})
+        self.ok("/api/mortgage", dict(self.part(name="Gewijzigd"), action="update_part", id=keep))
+        self.assertEqual(self.parts()[0][1], "Gewijzigd")
+
+    def test_regex_repeat_too_large_for_int(self):
+        """Hercontrole: a{999…} geeft op nieuwere Python een ValueError, op 3.9 een OverflowError."""
+        pat = "a{" + "9" * 5000 + "}"
+        self.assertEqual(self.bad("/api/mortgage", {"action": "settings", "match": pat}), "Ongeldig patroon")
+
+    def test_xml_multibyte_encoding(self):
+        """Hercontrole: shift_jis geeft in ElementTree een ValueError, geen ParseError."""
+        raw = b'<?xml version="1.0" encoding="shift_jis"?><Document/>'
+        before = self.table("transactions", "imports")
+        self.assertIn("tekencodering", self.bad("/api/import", raw=raw))
+        with self.assertRaises(parsers.ImportFout):
+            parsers.parse_camt053(raw)
+        self.assertEqual(parsers.camt_balances(raw), [])
+        self.assertEqual(self.table("transactions", "imports"), before)
 
     def test_leading_zeros(self):
         self.assertEqual(app._cents("0" * 5000 + "12"), 1200)
