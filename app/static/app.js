@@ -45,6 +45,8 @@ async function api(path, body, headers = {}) {
 
 async function reload() {
   S.data = await api("/api/data");
+  // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
+  S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
   buildPeriodSelect();
   render();
 }
@@ -1290,7 +1292,8 @@ function settingsVacations() {
       <h2>Vakantieperiodes</h2>
       <p class="muted" style="font-size:13px;margin-top:-4px">Pinbetalingen, geldopnames en buitenlandse Amex-betalingen in deze periodes gaan naar
         <em>Uitgaven op vakantie</em>. Vaste lasten, abonnementen en overboekingen blijven ongemoeid. Een keuze bij een transactie en een
-        tegenpartij-regel gaan voor; een vakantie gaat wel voor een <button class="link small" data-settab="rules">eigen regel</button>.
+        tegenpartij-regel gaan voor. Voor deze dagelijkse uitgaven ter plaatse gaat een vakantie wel voor een
+        <button class="link small" data-settab="rules">eigen regel</button>.
         Betalingen in je <button class="link small" data-settab="home">woongebied</button> tellen niet als vakantie.</p>
       ${(S.data.vacations || []).length ? `<div class="scroll-x"><table style="margin-bottom:12px">
         <tr><th>Naam</th><th>Periode</th><th class="num">Verplaatst</th><th></th></tr>
@@ -1400,16 +1403,23 @@ function ruleConditions(r) {
   return tags.length ? tags.map((t) => `<span class="tag kind">${t}</span>`).join("") : '<span class="muted">–</span>';
 }
 
-function ruleTestHtml(t) {
+// Passen = treffers + geblokkeerd; gewijzigd telt los daarvan alle
+// transacties die een andere categorie krijgen dan nu (bij bewerken ook die
+// er door een smallere regel uit vallen).
+function ruleTestSummary(t, html) {
   const fits = t.hits + t.blocked;
-  const head = fits ? `<strong>${plural(fits, "transactie past", "transacties passen")} bij deze regel.</strong>`
-    : "<strong>Geen enkele transactie past bij deze regel.</strong>";
-  const parts = [head];
-  if (fits) parts.push(t.changed ? `${t.changed} ${t.changed === 1 ? "krijgt" : "krijgen"} een andere categorie.` : "Geen enkele krijgt een andere categorie.");
-  else if (t.changed) parts.push(`${t.changed} ${t.changed === 1 ? "krijgt" : "krijgen"} toch een andere categorie, omdat de oude regel niet meer geldt.`);
-  if (t.blocked) parts.push(`${t.blocked} ${t.blocked === 1 ? "houdt haar" : "houden hun"} categorie door een keuze die voorgaat (bij die transactie, een tegenpartij-regel of een vakantie).`);
-  return `<div class="result" id="rule-result" aria-live="polite">
-      <p>${parts.join(" ")}</p>
+  const b = (x) => (html ? `<strong>${x}</strong>` : x);
+  const parts = [b(fits ? `${plural(fits, "transactie past", "transacties passen")} bij deze regel.` : "Geen enkele transactie past bij deze regel.")];
+  if (t.blocked) parts.push(`Bij ${t.blocked} daarvan bepaalt de regel de categorie niet, omdat iets anders voorgaat: een keuze bij de transactie,
+    een tegenpartij-regel, een eigen rekening, een vakantie of een eigen regel die hoger staat.`);
+  parts.push(t.changed ? `Ten opzichte van nu ${t.changed === 1 ? "krijgt 1 transactie" : `krijgen ${t.changed} transacties`} een andere categorie.`
+    : "Geen enkele transactie krijgt een andere categorie dan nu.");
+  return parts.join(" ");
+}
+
+function ruleTestHtml(t) {
+  return `<div class="result" id="rule-result">
+      <p>${ruleTestSummary(t, true)}</p>
       ${t.examples.length ? `<div class="scroll-x"><table>
         <tr><th>Datum</th><th>Tegenpartij</th><th class="num">Bedrag</th><th>Nu</th><th>Wordt</th></tr>
         ${t.examples.map((e) => `<tr><td>${fmtDate(e.date)}</td><td>${esc(e.counterparty || "(onbekend)")}</td>
@@ -1423,6 +1433,8 @@ function ruleTestHtml(t) {
 }
 
 function ruleFormHtml(f) {
+  // bestaat de regel die je bewerkt niet meer, dan wordt opslaan een nieuwe regel
+  if (f.id && !(S.data.own_rules || []).some((r) => r.id === f.id)) { f.id = null; f.gone = true; }
   const allowed = new Set(S.data.rule_categories || []);
   const cats = S.data.categories.filter((c) => allowed.has(c.name));
   S.ruleFormShown = f;
@@ -1430,6 +1442,7 @@ function ruleFormHtml(f) {
   return `
     <div class="panel" id="rule-form">
       <h2>${f.id ? "Regel bewerken" : "Regel toevoegen"}</h2>
+      ${f.gone ? '<div class="notice">De regel die je bewerkte, bestaat niet meer. Opslaan maakt er een nieuwe regel van.</div>' : ""}
       <div class="ruleform">
         <label>Tegenpartij of omschrijving bevat
           <input type="text" id="rule-pattern" maxlength="100" value="${esc(f.pattern)}" placeholder="bijv. bakkerij">
@@ -1456,9 +1469,11 @@ function ruleFormHtml(f) {
 function settingsRules() {
   const rules = S.data.own_rules || [];
   const merchants = S.data.merchant_rules || [];
+  const perKey = {};   // transacties per tegenpartij, ook als een keuze per transactie voorgaat
+  for (const t of S.data.transactions) if (!t.synthetic) perKey[t.merchant_key] = (perKey[t.merchant_key] || 0) + 1;
   const last = rules.length - 1;
   const mv = (r, i, to, label, cls, aria, off) => `<button class="${cls}" data-rulemove="${r.id}" data-to="${to}"
-    ${aria ? `aria-label="${aria}" title="${aria}"` : ""} ${off ? "disabled" : ""}>${label}</button>`;
+    aria-label="${aria || label} regel ${i + 1}" ${aria ? `title="${aria}"` : ""} ${off ? "disabled" : ""}>${label}</button>`;
   return `
     <div class="panel">
       <h2>Eigen regels</h2>
@@ -1472,7 +1487,7 @@ function settingsRules() {
           <td>${esc(r.category)}${r.valid ? "" : `<span class="tag warn">${esc(r.error === "Onbekende categorie" ? "bestaat niet meer" : r.error)}</span>`}</td>
           <td>${ruleConditions(r)}</td>
           <td class="num ${r.hits ? "" : "muted"}">${r.valid ? r.hits : "–"}</td>
-          <td class="actions">${mv(r, i, "up", "↑", "icon", "Omhoog", i === 0)}${mv(r, i, "down", "↓", "icon", "Omlaag", i === last)}${mv(r, i, "first", "eerste", "link small", "", i === 0)}${mv(r, i, "last", "laatste", "link small", "", i === last)}<button class="link small" data-ruleedit="${r.id}">bewerken</button><button class="link small" data-ruledel="${r.id}">verwijderen</button></td>
+          <td class="actions">${mv(r, i, "up", "↑", "icon", "Omhoog", i === 0)}${mv(r, i, "down", "↓", "icon", "Omlaag", i === last)}${mv(r, i, "first", "eerste", "link small", "", i === 0)}${mv(r, i, "last", "laatste", "link small", "", i === last)}<button class="link small" data-ruleedit="${r.id}" aria-label="bewerken regel ${i + 1}">bewerken</button><button class="link small" data-ruledel="${r.id}" aria-label="verwijderen regel ${i + 1}">verwijderen</button></td>
         </tr>`).join("")}
       </table></div>
       ${rules.some((r) => !r.valid) ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0">Een gemarkeerde regel doet niets. Kies een andere categorie of verwijder de regel.</p>' : ""}
@@ -1484,12 +1499,14 @@ function settingsRules() {
     <div class="panel">
       <h2>Tegenpartij-regels</h2>
       <p class="muted" style="font-size:13px;margin:-4px 0 12px">Deze ontstaan als je bij een transactie kiest voor <em>alle transacties van dezelfde tegenpartij</em>.
-        Ze gelden voor precies die tegenpartij en gaan voor eigen regels. Verwijderen laat keuzes per transactie staan.</p>
+        Ze gelden voor precies die tegenpartij en gaan voor eigen regels. Verwijderen laat keuzes per transactie staan.
+        <em>Treffers</em> zijn de transacties waarvoor de regel nu de categorie bepaalt.</p>
       ${merchants.length ? `<div class="scroll-x"><table>
-        <tr><th>Tegenpartij</th><th>Categorie</th><th class="num">Transacties</th><th></th></tr>
-        ${merchants.map((m, i) => `<tr><td>${m.name ? esc(m.name) : `<span class="mono">${esc(m.key)}</span>`}${m.hits ? "" : '<span class="tag">geen transacties meer</span>'}</td>
+        <tr><th>Tegenpartij</th><th>Categorie</th><th class="num">Treffers</th><th></th></tr>
+        ${merchants.map((m, i) => `<tr><td>${m.name ? esc(m.name) : `<span class="mono">${esc(m.key)}</span>`}${m.hits ? ""
+            : `<span class="tag">${perKey[m.key] ? "bepaalt nu geen categorie" : "geen transacties meer"}</span>`}</td>
           <td>${esc(m.category)}</td><td class="num ${m.hits ? "" : "muted"}">${m.hits}</td>
-          <td class="actions"><button class="link small" data-merchantdel="${i}">verwijderen</button></td></tr>`).join("")}
+          <td class="actions"><button class="link small" data-merchantdel="${i}" aria-label="verwijderen tegenpartij-regel ${esc(m.name || m.key)}">verwijderen</button></td></tr>`).join("")}
       </table></div>` : '<p class="muted" style="font-size:13px;margin:0">Er zijn geen tegenpartij-regels.</p>'}
     </div>
     <div class="panel">
@@ -1505,7 +1522,7 @@ function settingsRules() {
         <li>Een vakantie: betalingen ter plaatse buiten je woongebied, zoals uit eten, boodschappen of vervoer, gaan naar <em>Uitgaven op vakantie</em></li>
         <li>Een eigen regel, van boven naar beneden</li>
         <li>Een standaardregel</li>
-        <li>Anders <em>Overig</em> of <em>Overige inkomsten</em></li>
+        <li>Anders <em>Overig</em>, <em>Overige inkomsten</em> of, bij een overboeking aan een persoon, <em>Betalingen aan personen</em></li>
       </ol>
     </div>`;
 }
@@ -1522,8 +1539,42 @@ function readRuleForm(check) {
   return { pattern: f.pattern, category: f.category, sign: f.sign, source: f.source };
 }
 
+// Opslaan, verplaatsen en verwijderen van regels (zie de klik-handler).
+async function ruleChange(b) {
+  const focusAdd = () => { const add = $("[data-ruleadd]"); if (add) add.focus(); };
+  if (b.dataset.rulesave) {
+    const f = S.ruleForm, rule = readRuleForm(true);
+    if (f.id) await api("/api/rules", { action: "update", id: f.id, rule });
+    else await api("/api/rules", { action: "add", rule });
+    if (S.ruleForm === f) S.ruleForm = null;   // een intussen geopend ander formulier blijft open
+    toast("Regel opgeslagen"); await reload();
+    focusAdd();
+  } else if (b.dataset.rulemove) {
+    const id = +b.dataset.rulemove, to = b.dataset.to;
+    await api("/api/rules", { action: "move", id, to });
+    await reload();
+    // de focus blijft bij dezelfde knop, of bij bewerken als die knop nu uit staat
+    const same = $(`[data-rulemove="${id}"][data-to="${to}"]`);
+    const target = same && !same.disabled ? same : $(`[data-ruleedit="${id}"]`);
+    if (target) target.focus();
+  } else if (b.dataset.ruledel) {
+    if (!confirm("Deze regel verwijderen? Transacties krijgen dan weer hun categorie zonder deze regel.")) return;
+    const id = +b.dataset.ruledel;
+    await api("/api/rules", { action: "delete", id });
+    if (S.ruleForm && S.ruleForm.id === id) S.ruleForm = null;
+    toast("Regel verwijderd"); await reload();
+    focusAdd();
+  } else if (b.dataset.merchantdel) {
+    const m = (S.data.merchant_rules || [])[+b.dataset.merchantdel];
+    if (!m || !confirm("Deze tegenpartij-regel verwijderen? Keuzes bij losse transacties blijven staan.")) return;
+    await api("/api/rules", { action: "delete_merchant", key: m.key });
+    toast("Tegenpartij-regel verwijderd"); await reload();
+    focusAdd();
+  }
+}
+
 function openRuleForm(f) {
-  S.ruleForm = f; S.ruleTest = null;
+  S.ruleForm = f; S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
   renderSettings();
   const el = $("#rule-pattern");
   if (el) { el.focus(); $("#rule-form").scrollIntoView({ block: "nearest" }); }
@@ -1608,48 +1659,26 @@ document.addEventListener("click", async (e) => {
       if (r) openRuleForm({ id: r.id, pattern: r.pattern, category: r.category, sign: r.sign, source: r.source });
     }
     else if (b.dataset.rulecancel) {
-      S.ruleForm = null; S.ruleTest = null; renderSettings();
+      S.ruleForm = null; S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1; renderSettings();
       const add = $("[data-ruleadd]"); if (add) add.focus();
     }
     else if (b.dataset.ruletest) {
       const f = S.ruleForm, rule = readRuleForm(true);
+      const seq = (S.ruleTestSeq = (S.ruleTestSeq || 0) + 1);
       const t = await api("/api/rules", f.id ? { action: "test", id: f.id, rule } : { action: "test", rule });
-      if (S.ruleForm !== f) return;   // formulier intussen gesloten of gewisseld
+      // intussen getypt, opnieuw getest, gesloten of herladen: deze uitslag is oud
+      if (S.ruleForm !== f || S.ruleTestSeq !== seq) return;
+      const wasOnButton = document.activeElement === b;
       S.ruleTest = t; renderSettings();
+      toast(ruleTestSummary(t, false));   // de melding wordt voorgelezen (role=status)
       const res = $("#rule-result"); if (res) res.scrollIntoView({ block: "nearest" });
-      const again = $("[data-ruletest]"); if (again) again.focus();
+      if (wasOnButton) { const again = $("[data-ruletest]"); if (again) again.focus(); }
     }
-    else if (b.dataset.rulesave) {
-      const f = S.ruleForm, rule = readRuleForm(true);
-      if (f.id) await api("/api/rules", { action: "update", id: f.id, rule });
-      else await api("/api/rules", { action: "add", rule });
-      S.ruleForm = null; S.ruleTest = null;
-      toast("Regel opgeslagen"); await reload();
-    }
-    else if (b.dataset.rulemove) {
-      const id = +b.dataset.rulemove, to = b.dataset.to;
-      await api("/api/rules", { action: "move", id, to });
-      S.ruleTest = null;
-      await reload();
-      // de focus blijft bij dezelfde knop, of bij bewerken als die knop nu uit staat
-      const same = $(`[data-rulemove="${id}"][data-to="${to}"]`);
-      const target = same && !same.disabled ? same : $(`[data-ruleedit="${id}"]`);
-      if (target) target.focus();
-    }
-    else if (b.dataset.ruledel) {
-      if (!confirm("Deze regel verwijderen? Transacties krijgen dan weer hun categorie zonder deze regel.")) return;
-      const id = +b.dataset.ruledel;
-      await api("/api/rules", { action: "delete", id });
-      if (S.ruleForm && S.ruleForm.id === id) S.ruleForm = null;
-      S.ruleTest = null;
-      toast("Regel verwijderd"); await reload();
-    }
-    else if (b.dataset.merchantdel) {
-      const m = (S.data.merchant_rules || [])[+b.dataset.merchantdel];
-      if (!m || !confirm("Deze tegenpartij-regel verwijderen? Keuzes bij losse transacties blijven staan.")) return;
-      await api("/api/rules", { action: "delete_merchant", key: m.key });
-      S.ruleTest = null;
-      toast("Tegenpartij-regel verwijderd"); await reload();
+    else if (b.dataset.rulesave || b.dataset.rulemove || b.dataset.ruledel || b.dataset.merchantdel) {
+      // één wijziging tegelijk: een dubbele klik maakt geen dubbele regel
+      if (S.ruleBusy) return;
+      S.ruleBusy = true;
+      try { await ruleChange(b); } finally { S.ruleBusy = false; }
     }
     else if (b.dataset.section) {
       const open = S.openSections || (S.openSections = new Set());
@@ -1827,7 +1856,9 @@ let qTimer;
 // Een gewijzigd veld in het regelformulier maakt de testuitslag ongeldig;
 // alleen de uitslag weghalen, zodat de focus in het veld blijft.
 function clearRuleTest(e) {
-  if (!e.target.closest || !e.target.closest("#rule-form") || !S.ruleTest) return;
+  if (!e.target.closest || !e.target.closest("#rule-form")) return;
+  S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;   // ook een test die nog loopt, is nu oud
+  if (!S.ruleTest) return;
   S.ruleTest = null;
   const r = $("#rule-result"); if (r) r.remove();
 }
