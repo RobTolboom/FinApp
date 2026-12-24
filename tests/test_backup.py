@@ -220,12 +220,17 @@ class CopyDb(Base):
         # Een doel in WAL-modus met een andere paginagrootte: de stap geeft een
         # foutcode (geen OK, BUSY, LOCKED of DONE). Dan is niet vast te stellen
         # of er iets is vastgelegd.
+        c = sqlite3.connect(self.db)
+        src_page = c.execute("PRAGMA page_size").fetchone()[0]
+        c.close()
+        page = 4096 if src_page == 8192 else 8192       # altijd anders dan de bron
         dst = self.target()
         c = sqlite3.connect(dst)
-        c.execute("PRAGMA page_size=8192")
+        c.execute("PRAGMA page_size=%d" % page)
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("CREATE TABLE t (x)")
         c.commit()
+        self.assertEqual(c.execute("PRAGMA page_size").fetchone()[0], page)
         c.close()
         with self.assertRaises(app.CopyFout) as cm:
             app.copy_db(self.db, dst, time.monotonic() + WAIT)
