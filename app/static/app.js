@@ -1181,7 +1181,9 @@ function mortgagePanel() {
 }
 
 function lineChart(series) {
-  const W = 640, H = 240, pl = 64, pb = 26, pt = 12, pr = 12;
+  // pr: rechts ruimte voor een gecentreerd maandlabel (ongeveer 40 breed)
+  // onder het laatste punt, dat anders over de rand valt (#72)
+  const W = 640, H = 240, pl = 64, pb = 26, pt = 12, pr = 28;
   const vals = series.map((s) => s.net);
   let lo = Math.min(0, ...vals), hi = Math.max(1, ...vals);
   const step = niceStep((hi - lo) / 4);
