@@ -85,8 +85,10 @@ class BedragenTest(unittest.TestCase):
 
     def test_keer_per_jaar(self):
         # #100: per_year uit de tabel met frequenties, en de sleutel van de tegenpartij
-        for txs, per_year in ((monthly(1000, 12), 12), (monthly(1000, 4, step=3), 4),
-                              (monthly(1000, 3, step=12), 1), (every(7, 1000, 20), 365.25 / 7)):
+        for txs, per_year in ((monthly(1000, 12), 12), (monthly(1000, 6, step=2), 6),
+                              (monthly(1000, 4, step=3), 4), (monthly(1000, 4, step=6), 2),
+                              (monthly(1000, 3, step=12), 1), (every(7, 1000, 20), 365.25 / 7),
+                              (every(14, 1000, 12), 365.25 / 14)):
             r = self.one(txs)
             self.assertAlmostEqual(r["per_year"], per_year)
             self.assertEqual(r["merchant_key"], "VERHUURDER VOORBEELD")
@@ -159,8 +161,27 @@ class JaarultimoTest(unittest.TestCase):
 
     def test_alleen_de_velden_voor_het_jaaroverzicht(self):
         r = year_end(monthly(1000, 30, start=(2023, 1)))["2024"][0]
-        self.assertEqual(set(r), set(app.Store.YEAR_END_FIELDS))
-        self.assertNotIn("uids", r)
+        self.assertEqual(set(r), {"key", "merchant_key", "name", "category", "period", "amount", "monthly",
+                                  "per_year", "active", "first", "last"})
+
+    def test_opnieuw_actief(self):
+        # een jaar niet betaald, daarna weer: actief, inactief, actief
+        txs = monthly(1000, 12, start=(2022, 1)) + monthly(1000, 12, start=(2024, 1))
+        for i, t in enumerate(txs):
+            t["uid"] = "t%d" % i
+        txs += monthly(500, 1, name="Huur Voorbeeld", start=(2025, 3))
+        res = year_end(txs)
+        self.assertEqual([by_key(res[y])["VERHUURDER VOORBEELD"]["active"] for y in ("2022", "2023", "2024")],
+                         [True, False, True])
+
+    def test_bedragclusters_houden_de_tegenpartij(self):
+        # twee abonnementen bij dezelfde partij: twee sleutels, één merchant_key
+        txs = monthly(999, 24, name="Apple Voorbeeld", start=(2023, 1)) + monthly(299, 24, name="Apple Voorbeeld", start=(2023, 1))
+        for i, t in enumerate(txs):
+            t["uid"] = "t%d" % i
+        rows = year_end(txs + monthly(500, 1, name="Huur Voorbeeld", start=(2025, 3)))["2024"]
+        apple = sorted((r["key"], r["merchant_key"]) for r in rows if r["merchant_key"] == "APPLE VOORBEELD")
+        self.assertEqual(apple, [("APPLE VOORBEELD|2.99", "APPLE VOORBEELD"), ("APPLE VOORBEELD|9.99", "APPLE VOORBEELD")])
 
     def test_zonder_gegevens_leeg(self):
         self.assertEqual(app.Store._recurring_year_end([], {}, KIND, {}, None), {})

@@ -295,6 +295,61 @@ class JaarVelden(unittest.TestCase):
         self.assertEqual(m["interest_by_month"]["2024-01"], row(a, "2024-01")["interest"] + row(b, "2024-01")["interest"])
 
 
+class JaarultimoMetSplitsing(unittest.TestCase):
+    """#100: de vaste lasten per jaarultimo in GET /api/data, met de
+    hypotheektermijn gesplitst in rente en aflossing (demogegevens)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import subprocess
+        cls.dir = tempfile.TemporaryDirectory()
+        demo = os.path.join(cls.dir.name, "demo")
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        subprocess.run([sys.executable, os.path.join(root, "tools", "demo_data.py"), "--uit", demo,
+                        "--maanden", "36", "--eind", "2026-11-30", "--seed", "42"], check=True, capture_output=True)
+        cls.store = app.Store(os.path.join(cls.dir.name, "finapp.db"))
+        for f in sorted(os.listdir(demo)):
+            with open(os.path.join(demo, f), "rb") as fh:
+                cls.store.import_file(f, fh.read())
+        cls.store.mortgage_action({"action": "add_part", "name": "Deel 1", "principal": "250000",
+                                   "rate": "3,5", "years": "30", "start": "2023-06-01", "kind": "annuitair"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def data(self, split):
+        self.store.mortgage_action({"action": "settings", "split": split, "match": "WOONSTICHTING"})
+        return self.store.data()
+
+    def housing(self, d, year):
+        return [r for r in d["recurring_year_end"][year] if "WOONSTICHTING" in r["merchant_key"].upper()]
+
+    def test_geen_aflossing_als_vaste_last(self):
+        d = self.data(True)
+        for rows in d["recurring_year_end"].values():
+            self.assertFalse([r for r in rows if r["category"] == "Aflossing hypotheek"])
+
+    def test_met_splitsing_alleen_de_rente(self):
+        aan, uit = self.housing(self.data(True), "2025"), self.housing(self.data(False), "2025")
+        self.assertEqual(len(aan), 1)
+        self.assertEqual(len(uit), 1)
+        self.assertLess(aan[0]["amount"], uit[0]["amount"])
+        self.assertEqual(aan[0]["key"], uit[0]["key"])
+
+    def test_huidige_groepen_veranderen_niet(self):
+        d = self.data(True)
+        saved = app.Store.__dict__["_recurring_year_end"]
+        app.Store._recurring_year_end = staticmethod(lambda *a: {})
+        try:
+            zonder = self.store.data()
+        finally:
+            app.Store._recurring_year_end = saved
+        self.assertEqual({t["uid"]: t["group"] for t in d["transactions"]},
+                         {t["uid"]: t["group"] for t in zonder["transactions"]})
+        self.assertEqual(d["recurring"], zonder["recurring"])
+
+
 # (termijn, aflossing) per leningdeel; C is aflossingsvrij
 A, B, C = (60000, 20000), (40000, 15000), (50000, 0)
 TERMS = {"2026-03": [A, B, C]}
