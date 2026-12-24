@@ -398,7 +398,7 @@ class Vermogensgrafiek(JSTestCase):
     LENGTHS = (2, 10, 13, 14, 19, 40, 83, 92)
 
     @staticmethod
-    def reeks(n):
+    def make_series(n):
         """n verzonnen maanden vanaf januari 2019 met oplopende bedragen."""
         ks = ["%04d-%02d" % (2019 + i // 12, i % 12 + 1) for i in range(n)]
         return ks, [{"k": k, "net": 100000 + 5000 * i, "assetsSum": 150000 + 5000 * i, "debt": 50000}
@@ -416,11 +416,11 @@ class Vermogensgrafiek(JSTestCase):
         return out
 
     def test_labels_binnen_de_rand(self):
-        cases = [{"data": {}, "expr": "lineChart(__case.series)", "series": self.reeks(n)[1]} for n in self.LENGTHS]
+        cases = [{"data": {}, "expr": "lineChart(__case.series)", "series": self.make_series(n)[1]} for n in self.LENGTHS]
         for n, svg in zip(self.LENGTHS, self.run_js(cases)):
             with self.subTest(n=n):
                 W = float(re.search(r'viewBox="0 0 ([\d.]+) ', svg).group(1))
-                ks = self.reeks(n)[0]
+                ks = self.make_series(n)[0]
                 every = -(-n // 10)
                 # dezelfde selectie als voor #72: vanaf de eerste maand, elke 'every'
                 want = ["%s '%s" % (MONTHS[int(k[5:]) - 1], k[2:4]) for i, k in enumerate(ks) if i % every == 0]
