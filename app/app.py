@@ -18,12 +18,14 @@ import json
 import re
 import os
 import shlex
+import shutil
 import socketserver
 import sqlite3
 import stat
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import webbrowser
 from datetime import date, datetime, timedelta
@@ -125,6 +127,158 @@ CREATE TABLE IF NOT EXISTS own_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, mode
 
 class DatabaseFout(Exception):
     """De database kan niet worden geopend of omgezet; de tekst is bedoeld voor de gebruiker."""
+
+
+# ---------------------------------------------------------------- back-up (#17)
+# Plan: docs/plans/2026-12-24-backup-downloaden-en-terugzetten.md
+
+class BackupFout(Exception):
+    """Een back-up kon niet worden gemaakt; de tekst is bedoeld voor de gebruiker."""
+
+
+# Statuscodes van sqlite3_backup_step die Python aan de progress-callback
+# doorgeeft. Python 3.9 en 3.10 hebben er geen constanten voor.
+SQLITE_OK, SQLITE_BUSY, SQLITE_LOCKED, SQLITE_DONE = 0, 5, 6, 101
+
+COPY_STEP = 256             # pagina's per stap van Connection.backup()
+COPY_DEADLINE = 120.0       # seconden dat een kopie hooguit mag duren, ook wachtend op een slot
+COPY_BUSY_TIMEOUT = 0.2     # seconden busy-timeout van de verbindingen van een kopie
+
+BUSY_MESSAGE = "De database bleef te lang bezet. Probeer het over enkele ogenblikken opnieuw."
+
+COPY_DONE = "gekopieerd"
+COPY_NOT = "niet gekopieerd"
+COPY_UNCERTAIN = "onzeker"
+
+
+class CopyFout(Exception):
+    """copy_db is mislukt. outcome is COPY_NOT (er is zeker niets in het doel
+    vastgelegd) of COPY_UNCERTAIN (niet vast te stellen); cause is de
+    oorspronkelijke fout."""
+
+    def __init__(self, outcome, cause):
+        super().__init__("%s: %s" % (type(cause).__name__, cause))
+        self.outcome = outcome
+        self.cause = cause
+
+
+def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeout=COPY_BUSY_TIMEOUT):
+    """Kopieert de database src naar dst (paden) met Connection.backup(), in
+    stappen, op eigen verbindingen die altijd weer sluiten. Beide moeten al
+    bestaan: src gaat open met mode=ro en dst met mode=rw, zodat er nooit
+    een lege database wordt aangemaakt als een bestand ontbreekt. deadline
+    is een tijdstip van clock (monotoon); een stap die al loopt, kan de
+    deadline iets overschrijden. Geeft COPY_DONE terug of gooit CopyFout.
+
+    Python roept na elke sqlite3_backup_step de progress-callback aan met de
+    status van die stap (nagelezen in de broncode van 3.9 tot en met 3.12).
+    Gooit de callback, dan breekt Python af met sqlite3_backup_finish; dat
+    draait alleen een kopie terug die nog niet is vastgelegd. Na SQLITE_DONE
+    is de kopie al vastgelegd: daarom gooit de callback alleen bij OK, BUSY
+    of LOCKED, en nooit bij een andere status. remaining == 0 bewijst niets."""
+    seen = {"done": False, "called": False}
+    ours = []
+
+    def progress(status, remaining, total):
+        seen["called"] = True
+        if status == SQLITE_DONE:
+            seen["done"] = True
+            return
+        if status in (SQLITE_OK, SQLITE_BUSY, SQLITE_LOCKED) and clock() > deadline:
+            e = TimeoutError("de database bleef te lang bezet")
+            ours.append(e)
+            raise e
+
+    s = d = None
+    try:
+        s = sqlite3.connect(_db_uri(src, "ro"), uri=True, timeout=busy_timeout)
+        d = sqlite3.connect(_db_uri(dst, "rw"), uri=True, timeout=busy_timeout)
+        s.backup(d, pages=step, progress=progress)
+        return COPY_DONE
+    except Exception as e:
+        if seen["done"]:
+            return COPY_DONE
+        if (ours and e is ours[0]) or not seen["called"]:
+            raise CopyFout(COPY_NOT, e) from e
+        raise CopyFout(COPY_UNCERTAIN, e) from e
+    finally:
+        for c in (d, s):
+            if c is not None:
+                c.close()
+
+
+def _db_uri(path, mode):
+    """SQLite-URI voor een bestaand bestand; mode 'ro' of 'rw' maakt nooit een bestand aan."""
+    return "%s?mode=%s" % (Path(path).resolve().as_uri(), mode)
+
+
+# Tijdelijke bestanden staan naast de database, met de volledige naam van de
+# database ervoor: finapp.db.tmp-<doel>-<8 tekens>. Zo raakt het opruimen
+# geen bestanden van een andere database in dezelfde map. Twee FinApps
+# tegelijk op dezelfde database worden niet ondersteund; daar beschermt dit
+# niet tegen. In Docker is /tmp een tmpfs in het geheugen; de map van de
+# database niet.
+TMP_KINDS = ("download",)
+_SIDECARS = ("-wal", "-shm", "-journal")
+
+
+def tmp_file(db_path, kind):
+    """Een nieuw, leeg tijdelijk bestand (rechten 0600) naast de database;
+    geeft het pad terug. De descriptor van mkstemp gaat direct dicht; lukt
+    dat niet, dan gaat het bestand meteen weer weg."""
+    db_path = Path(db_path)
+    fd, name = tempfile.mkstemp(dir=str(db_path.parent), prefix="%s.tmp-%s-" % (db_path.name, kind))
+    try:
+        os.close(fd)
+    except BaseException:
+        remove_tmp(name)
+        raise
+    return Path(name)
+
+
+def remove_tmp(path):
+    """Verwijdert een tijdelijk bestand met de -wal, -shm en -journal die
+    SQLite ernaast kan hebben gemaakt. Gooit nooit, zodat een fout bij het
+    opruimen een oorspronkelijke fout niet verdringt; een bestand dat er niet
+    is, is goed, een ander probleem komt op stderr."""
+    for p in [str(path)] + [str(path) + x for x in _SIDECARS]:
+        try:
+            os.unlink(p)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print("FinApp: tijdelijk bestand %s niet opgeruimd (%s)" % (p, e.strerror or e), file=sys.stderr)
+
+
+def tmp_pattern(db_path, kinds=TMP_KINDS):
+    """De namen van tijdelijke bestanden: mkstemp kiest 8 tekens uit a-z, 0-9 en _."""
+    return re.compile(r"%s\.tmp-(?:%s)-[a-z0-9_]{8}(?:-wal|-shm|-journal)?" % (
+        re.escape(Path(db_path).name), "|".join(re.escape(k) for k in kinds)))
+
+
+def cleanup_tmp(db_path, kinds=TMP_KINDS):
+    """Ruimt bij het starten tijdelijke bestanden van een afgebroken proces op:
+    alleen gewone bestanden naast de database die precies op het patroon
+    passen. Migratieback-ups en andere bestanden blijven altijd staan. Geeft
+    de verwijderde namen terug."""
+    db_path = Path(db_path)
+    pat = tmp_pattern(db_path, kinds)
+    removed = []
+    try:
+        names = os.listdir(str(db_path.parent))
+    except OSError:
+        return removed
+    for n in sorted(names):
+        if not pat.fullmatch(n):
+            continue
+        p = db_path.parent / n
+        try:
+            if stat.S_ISREG(os.lstat(str(p)).st_mode):
+                os.unlink(str(p))
+                removed.append(n)
+        except OSError as e:
+            print("FinApp: tijdelijk bestand %s niet opgeruimd (%s)" % (p, e.strerror or e), file=sys.stderr)
+    return removed
 
 
 # Eigen herkenningsregels (#50): alleen letterlijk zoeken ('contains').
@@ -374,6 +528,8 @@ class Store:
         self.path = Path(path)
         self._check_writable()
         self.lock = threading.Lock()
+        self.clock = time.monotonic     # voor deadlines; in de tests te vervangen
+        self.now = datetime.now         # voor namen van back-ups; in de tests te vervangen
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
         self.backup_path = None
         self._migrate()
@@ -520,6 +676,49 @@ class Store:
                 "Controleer de schijfruimte en de schrijfrechten op %s."
                 % (type(e).__name__, e, self.path.parent)) from e
         return target
+
+    def backup_download(self):
+        """Een kopie van de database voor de download (#17): (pad, bestandsnaam).
+        De aanroeper verwijdert het pad met remove_tmp, ook bij een fout
+        tijdens het versturen. Een logische kopie: dezelfde tabellen, rijen en
+        user_version, als één losstaand bestand (journal_mode DELETE, ook als
+        de database zelf in WAL-modus staat). Onder self.lock, zodat er
+        tijdens het kopiëren niets verandert; niet tijdens het versturen.
+        Gooit BackupFout met een melding voor de gebruiker."""
+        name = "finapp-backup-%s.db" % self.now().strftime("%Y-%m-%d-%H%M")
+        # de deadline geldt vanaf hier: het wachten op het slot telt mee
+        deadline = self.clock() + COPY_DEADLINE
+        if not self.lock.acquire(timeout=max(0.0, deadline - self.clock())):
+            raise BackupFout(BUSY_MESSAGE)
+        tmp = None
+        try:
+            try:
+                tmp = tmp_file(self.path, "download")
+                copy_db(self.path, tmp, deadline, clock=self.clock)
+            finally:
+                self.lock.release()
+            c = sqlite3.connect(_db_uri(tmp, "rw"), uri=True)
+            try:
+                c.execute("PRAGMA journal_mode=DELETE")
+                ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            finally:
+                c.close()
+            if not ok:
+                raise sqlite3.DatabaseError("de kopie is beschadigd")
+        except (CopyFout, sqlite3.Error, OSError) as e:
+            if tmp is not None:
+                remove_tmp(tmp)
+            cause = e.cause if isinstance(e, CopyFout) else e
+            if isinstance(cause, TimeoutError):
+                raise BackupFout(BUSY_MESSAGE) from e
+            raise BackupFout(
+                "De back-up kon niet worden gemaakt (%s: %s). Controleer de schijfruimte en de schrijfrechten "
+                "op %s." % (type(cause).__name__, cause, self.path.parent)) from e
+        except BaseException:
+            if tmp is not None:
+                remove_tmp(tmp)
+            raise
+        return tmp, name
 
     # ------------------------------------------------------------ lezen
     def catalog(self, c=None):
@@ -1558,12 +1757,43 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 self.send_header("Content-Encoding", encoding)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self._security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _security_headers(self):
+            """Koppen voor elk antwoord: niet bewaren, niet raden naar het type, en de CSP."""
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
-            self.end_headers()
-            self.wfile.write(body)
+
+        def _send_backup(self):
+            """GET /api/backup (#17): de database als download. Alleen met precies
+            één kop X-FinApp: 1, zodat een andere website geen download kan
+            starten (een eigen kop kan alleen een script van FinApp zelf
+            meesturen). Een GET, geen POST: een POST maakt het bewaarde
+            antwoord van /api/data ongeldig."""
+            if (self.headers.get_all("X-FinApp") or []) != ["1"]:
+                return self._send(403, {"error": "Ontbrekende header"})
+            try:
+                tmp, name = store.backup_download()
+            except BackupFout as e:
+                return self._send(500, {"error": str(e)})
+            try:
+                with open(str(tmp), "rb") as f:
+                    size = os.fstat(f.fileno()).st_size
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+                    self.send_header("Content-Length", str(size))
+                    self._security_headers()
+                    self.end_headers()
+                    shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True     # de browser brak de download af
+            finally:
+                remove_tmp(tmp)
 
         def _guard(self):
             # Bescherming tegen DNS-rebinding en verzoeken vanaf andere websites
@@ -1596,6 +1826,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             if path == "/api/data":
                 raw, gz = cache.get()
                 return self._send(200, raw, compressible=True, gz=gz)
+            if path == "/api/backup":
+                return self._send_backup()
             if path in ("/", "/index.html"):
                 path = "/static/index.html"
             if path.startswith("/static/"):
@@ -1728,6 +1960,9 @@ def main():
         store = Store(a.db)
     except DatabaseFout as e:
         sys.exit("FinApp start niet: %s" % e)
+    # tijdelijke bestanden van een afgebroken proces, vóór het eerste verzoek
+    for name in cleanup_tmp(store.path):
+        print("Tijdelijk bestand opgeruimd: %s" % name)
     if store.migrated_from is not None:
         print("Database omgezet van versie %d naar %d." % (store.migrated_from, len(MIGRATIONS)))
         print("Back-up van voor het omzetten: %s" % store.backup_path)
