@@ -98,19 +98,25 @@ def build(tmp):
     # uitgesloten transactie
     t = first(lambda t: t["source"] == "amex" and t["amount"] < 0)
     store.set_exclude(t["uid"], True)
+    # een label op twee transacties
+    lid = store.label({"action": "add", "name": "Voorbeeld"})["id"]
+    store.tx_labels({"label_id": lid, "action": "add", "uids": [txs[0]["uid"], txs[1]["uid"]]})
     return store
 
 
 def snapshot(store):
     d = store.data()
     txs = {}
-    for t in sorted(d["transactions"], key=lambda t: t["uid"]):
+    for t in d["transactions"]:
         txs[t["uid"]] = [t["date"], t["amount"], t["category"], t["reason"], t["kind"],
-                         bool(t["excluded_by_category"]), bool(t["excluded"]), t.get("group")]
-    recurring = sorted([r["key"], r["category"]] for r in d["recurring"])
-    home = {"places": d["home"]["places"],
+                         bool(t["excluded_by_category"]), bool(t["excluded"]), t.get("group"),
+                         bool(t.get("has_merchant_rule")), t.get("labels") or [], t.get("split_repayment")]
+    recurring = [[r["key"], r["category"], r["name"], r["period"], r["amount"], r["monthly"], r["count"],
+                  r["first"], r["last"], r["active"], r["manual"]] for r in d["recurring"]]
+    home = {"learn": d["home"]["learn"], "places": d["home"]["places"], "never_learn": d["home"]["never_learn"],
             "seen": [[s["name"], s["months"], s["learned"]] for s in d["home"]["seen"]]}
-    return {"transactions": txs, "recurring": recurring, "home": home}
+    return {"transactions": txs, "order": [t["uid"] for t in d["transactions"]],
+            "recurring": recurring, "home": home}
 
 
 class DataSnapshotTest(unittest.TestCase):
@@ -122,7 +128,10 @@ class DataSnapshotTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             got = snapshot(build(tmp))
         self.assertGreater(len(got["transactions"]), 100)
-        # eerst per transactie, met een leesbare melding
+        # elke uid één keer, in dezelfde volgorde
+        self.assertEqual(len(got["order"]), len(set(got["order"])), "dubbele uid")
+        self.assertEqual(got["order"], want["order"])
+        # dan per transactie, met een leesbare melding
         self.assertEqual(sorted(got["transactions"]), sorted(want["transactions"]), "andere transacties")
         for uid, row in want["transactions"].items():
             self.assertEqual(got["transactions"][uid], row, uid)
@@ -142,6 +151,9 @@ class DataSnapshotTest(unittest.TestCase):
         self.assertTrue(any(r[5] for r in rows), "geen categorie buiten de gemiddelden")
         self.assertTrue(any(r[6] and not r[5] for r in rows), "geen uitgesloten transactie")
         self.assertTrue(any(r[7] for r in rows), "geen vaste lasten")
+        self.assertTrue(any(r[8] for r in rows), "geen transactie met een tegenpartij-regel")
+        self.assertTrue(any(r[9] for r in rows), "geen labels")
+        self.assertTrue(any(r[10] for r in rows), "geen gesplitste hypotheektermijn")
         # een tegenpartij-regel heet sinds #50 zo; "eigen regel" is voor eigen regels
         self.assertIn("tegenpartij-regel", reasons)
         self.assertNotIn("eigen regel", reasons)

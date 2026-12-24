@@ -89,7 +89,7 @@ hypotheeksplitsing en de terugkerende lasten in `Store.data`.
 - **Alleen voor eigen regels.** De hulpfunctie levert de oorspronkelijke
   zoektekst; de standaardregels en de terugval (`geen regel`) blijven
   daarop werken met `re.I`, precies zoals nu. In de database staat de
-  tekst zoals de gebruiker hem invoerde.
+  tekst zoals de gebruiker hem invoerde, zonder witruimte aan de randen.
 - **Voorwaarden**: `source` (`bank`, `amex` of beide) en `sign` (`in`,
   `out` of beide), net als bij de standaardregels.
 
@@ -153,7 +153,8 @@ bewerken, testen én laden. Ze controleert:
   `mode`;
 - `mode` is `contains`; `source` is `''`, `bank` of `amex`; `sign` is
   `''`, `in` of `out`;
-- `pattern` heeft na normaliseren minstens 2 en hooguit 100 tekens;
+- `pattern` heeft na normaliseren minstens 2 en hooguit 100 tekens
+  (en de ingevoerde tekst hooguit 400);
 - `category` staat in de catalogus van `Store.catalog(c)` (standaard plus
   eigen) en is geen categorie uit `TX_ONLY`: *Declaraties werkgever* geldt
   alleen per transactie, net als bij tegenpartij-regels.

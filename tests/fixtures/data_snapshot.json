@@ -1,5 +1,7 @@
 {
  "home": {
+  "learn": true,
+  "never_learn": [],
   "places": [],
   "seen": [
    [
@@ -14,42 +16,615 @@
    ]
   ]
  },
+ "order": [
+  "bank:2b353288aa963ddfbcd8",
+  "bank:af3e7ea746f0784d71f5",
+  "bank:118381db3ed36f3fb0f1",
+  "bank:dca1c0f82898fcbc3639",
+  "bank:f06cffb6362419239d00",
+  "bank:4879c8a32cc13e7a7e15",
+  "bank:ea2f5fb2f1431414b33f",
+  "bank:0575ab16f11ad93a8e30",
+  "bank:46b5ad53ee82206e1584",
+  "bank:a582d4583a2a2d775f4a",
+  "bank:7e4c7efe65832527dfd7",
+  "bank:78354b36926f6b6e5d95",
+  "bank:9b27225e0c73f2614ef0",
+  "bank:b4920cc4d1a558db86a5",
+  "bank:5c17578af7221923dec9",
+  "bank:62ce80854e471b0a30b3",
+  "bank:8df7194a5d24b2f6d1bd",
+  "amex:DEMO00000165",
+  "bank:bb455406e4907df50d42",
+  "bank:73c263ab186b0d2aca4f",
+  "bank:8abcdca8c8c91832f412",
+  "bank:3b97c4696a5a8ef665bf",
+  "bank:aa3f12346a1b50f97eb6",
+  "bank:4dc3ee0f5cc59aa65275",
+  "bank:88dea4289dd9897902a3",
+  "bank:a8d91f143731a5eb0397",
+  "bank:532b6601c81b7c16261d",
+  "amex:DEMO00000717",
+  "bank:0adaa73e96e445b33eac",
+  "bank:e8fd5346b2b0d2d95c2e",
+  "bank:cfaf689948ec3506f9ff",
+  "amex:DEMO00000164",
+  "bank:7346aa953512370bd812",
+  "bank:e13d892923f82b45e774",
+  "bank:130328b338038c23b1a3",
+  "bank:4a389227c5d0508dd132",
+  "bank:e8c30cf73078e02fbe2f",
+  "bank:071143a7785a7eae383e",
+  "bank:732e2862e53b1d0f16fa",
+  "bank:80f99ed72c5d2e2dbf22",
+  "bank:1449906a80fb68261054",
+  "bank:1449906a80fb68261054#aflossing",
+  "bank:bc365edc670a44ff7660",
+  "bank:f621e3d470ca70e19004",
+  "bank:f653f23c5d0e19bb31d1",
+  "bank:57fde9608c327b48ce2a",
+  "bank:e0fb398bdf1210145cb8",
+  "bank:87b5157f612aba34a816",
+  "bank:91bf0e63f2e35517d286",
+  "bank:85a500bb4f3f98bc57eb",
+  "bank:49a8fb052cc896ffa915",
+  "bank:69a600a5965e6ba4a2c9",
+  "bank:c797b7ff1e4b9cd34b38",
+  "bank:3924d2d4a6483263cc77",
+  "bank:cf591c371b4df9f96fc4",
+  "bank:c048627ba18f8feb0d34",
+  "bank:c26364ce1c440344e948",
+  "bank:2159aec9370b9f507a4c",
+  "bank:b909c6538619033fb81d",
+  "bank:f5227fbe5fa009a08b1a",
+  "bank:1bb56a902529786b716e",
+  "bank:6bb43fde206ad55fec9c",
+  "bank:56db7a9cec8d35623c56",
+  "bank:8809a6e8fc185ec18869",
+  "bank:c1c6a36458090e1dee11",
+  "bank:4379440f5e467713585d",
+  "bank:f7ec19f013098066cbf1",
+  "amex:DEMO00000715",
+  "bank:05d0a14ee2947a30bd73",
+  "amex:DEMO00000151",
+  "bank:85e47e3e3030ae09056f",
+  "bank:c3068032f8230c4abb2d",
+  "bank:62f94f3807a5addd4d3c",
+  "bank:ec59732740feabd4bc4a",
+  "bank:53823c8304c54e39a99f",
+  "bank:6c5d46469438dbaf5f05",
+  "bank:7ce1e1f62441543e6e2c",
+  "bank:061d3bd89cf098a74f74",
+  "bank:061d3bd89cf098a74f74#aflossing",
+  "bank:3c54782f496732600cc4",
+  "bank:a66262f9f88e4266681f",
+  "bank:c493b71d71cc5b4e14d3",
+  "bank:98a01dc68502df9e2b4e",
+  "bank:334443cf76bc573284d7",
+  "bank:af4b47f0ae548a8efbab",
+  "bank:ecfbc4ba12ddaf4a86ae",
+  "bank:96deef6b6074064dceda",
+  "bank:75549a3ad216f475699c",
+  "bank:a3c20cff89c52b226d75",
+  "bank:c9a92ab8d8fc3c58841e",
+  "bank:26bce1923445fe221a2c",
+  "bank:2d819084e77c50d32220",
+  "bank:38ccb9c8674ecdebe870",
+  "bank:a6c5b209e424fc27a966",
+  "bank:f9d15a42696e2332ce53",
+  "bank:a3f81350e55187960104",
+  "bank:aa9dd4a2e9f72411f6c9",
+  "bank:f9be5b098af5422f1081",
+  "bank:df6c23448e7081f99b56",
+  "bank:60e9864af8cd47ee430d",
+  "bank:da456df6385b51752d98",
+  "bank:3f5cbec35fbbaec9db5a",
+  "bank:fbde68c2c11fb453921d",
+  "bank:d59c824403661177640f",
+  "amex:DEMO00000138",
+  "bank:8ced094e49076c427190",
+  "bank:a2f268d5380a684b7649",
+  "bank:8a9db80ed8cce270d48d",
+  "amex:DEMO00000713",
+  "bank:4eefb6fc0c069726fecc",
+  "bank:c5da2c898d7bffc0611e",
+  "bank:d82ce5c5ad5b4c9f33a2",
+  "bank:fc1e7c9a5de1f17e5815",
+  "amex:DEMO00000137",
+  "bank:c38709ebca6ce2afab05",
+  "bank:cd900847da0ce8ea9da4",
+  "bank:ce5c4478db9269afed93",
+  "bank:b1d8a30f93a92a663746",
+  "bank:2fd2b11c61f1d46d77a9",
+  "amex:DEMO00000139",
+  "bank:f6e56285b12c9dd8cef2",
+  "bank:1890d5631634c8b6332b",
+  "bank:2aea2b8089bf4c92ef30",
+  "bank:143021649358c0e6a3b1",
+  "bank:e3ddfdc68adc40461f6c",
+  "bank:eace3e2b4446385bf387",
+  "bank:0d56528a36568190db85",
+  "bank:0d56528a36568190db85#aflossing",
+  "bank:23036d810664f0435f5e",
+  "bank:28a2d1255d58bb84d7b4",
+  "bank:35516e18a33795b1073e",
+  "bank:7062b9e763c9ca77686f",
+  "bank:22d56c9f92730e01acb7",
+  "bank:5cbc1d70aaa05b929107",
+  "bank:7ac2c377c3729d7cabb0",
+  "bank:7f5f31f43f392b05567f",
+  "bank:9905cbe4e9e0debf3ed5",
+  "bank:a80bb39dea5786c3d138",
+  "bank:262b7e079104aed96195",
+  "bank:2e31e3160a84ef6cbaf9",
+  "bank:7fbf34922c4eb37cb5c8",
+  "bank:6e42379a48758d682830",
+  "bank:bbc41fd336a575ebddb7",
+  "bank:2bbc731af385f2d9ef4f",
+  "bank:6d1bb9cfb2afa4695576",
+  "bank:2bde8ecc566d5366cdb4",
+  "bank:efed33ea58c9afdc9dad",
+  "amex:DEMO00000125",
+  "bank:104696542e8678d71a0d",
+  "bank:20863485affa1b703a9b",
+  "amex:DEMO00000520",
+  "bank:122205bfb6a4b2461fe8",
+  "bank:56c4c9af4396ae93670d",
+  "bank:84b7eced323d57c6483c",
+  "bank:deaa4b76df94b7c30b66",
+  "amex:DEMO00000513",
+  "bank:e58349355d99f64a9314",
+  "bank:c60f3f6537d551442a64",
+  "bank:72877c2b8d8381364eb2",
+  "amex:DEMO00000508",
+  "bank:ba417f61a50ee83c23c8",
+  "bank:c345f2809b134ba89bc2",
+  "amex:DEMO00000711",
+  "bank:7a6023a0e914fb39fb9e",
+  "bank:a39699b1fccaddb1f4ad",
+  "bank:d1d9857f3ac048f98690",
+  "amex:DEMO00000124",
+  "bank:027bf863dd6b6c6fe044",
+  "bank:33f0ea892b6d655b530d",
+  "bank:d5e23f608e79a7ec593c",
+  "bank:5f6f03f15fa3af81b6e1",
+  "bank:6aa0b90112c8b7a52de0",
+  "amex:DEMO00000489",
+  "bank:1a5cfab591f7b4b56292",
+  "bank:d5444686720bc3750629",
+  "bank:61b195510216896cd6dd",
+  "bank:ad872438a417ea888a36",
+  "bank:170cc74bdee4ffe8e6a9",
+  "bank:500f0b9b85a3a2e75ad5",
+  "bank:55fc73cb0b6b8b78dae6",
+  "bank:65b11b23318bdf9b2ae2",
+  "bank:65b11b23318bdf9b2ae2#aflossing",
+  "bank:97ca6222329f7a8c85ae",
+  "bank:47498cc17c3df472931c",
+  "bank:2f83eca42af813e6e613",
+  "bank:518ebc0889d39c714200",
+  "bank:db3afbbf68909a34fd61",
+  "bank:4afd1dc00aa55d7dbc2f",
+  "bank:8b4003ef93aa8dc60de0",
+  "bank:a06731b1ad68db9ec350",
+  "bank:a282ea934becdb4b6aff",
+  "bank:7988ff626041258ca018",
+  "bank:a3f072571f0b9140b0fe",
+  "bank:47186d974722e68912b3",
+  "bank:e35b4301c39475ebc9d2",
+  "bank:20b7d950b332676d0fd5",
+  "bank:fda79caf5250d2ab2ed4",
+  "bank:3dd0f916c7a0702d8c44",
+  "bank:e87d547b87350373f701",
+  "amex:DEMO00000709",
+  "bank:6f2925cef8c8dd222c5e",
+  "amex:DEMO00000110",
+  "bank:d8068f597d8bc20ceac8",
+  "bank:f2349fc870af784f6958",
+  "amex:DEMO00000111",
+  "bank:7311b9bcfbe7d71a3034",
+  "bank:2ebc82fdda5a18a20dea",
+  "bank:c40dfcedb5510ed5d700",
+  "bank:4252f4b551d7e747116b",
+  "bank:4252f4b551d7e747116b#aflossing",
+  "bank:520628e186030754f2af",
+  "bank:5a13ee70980b48c0f60c",
+  "bank:488622ba600e076b9126",
+  "bank:9be55add902644834c36",
+  "bank:e7d9e8e667791a9521ff",
+  "bank:b3844aa608d6a1d99ea7",
+  "bank:ab11621570ae832c462f",
+  "bank:f7d0c447c83fad92f1a4",
+  "bank:05f880881d4b11319fc6",
+  "bank:6d1cc60e9fe7817de7af",
+  "bank:c1e495130dfadb94df5b",
+  "bank:e38fdccabcaebf3cf6a3",
+  "bank:f5b74d655c143cde648a",
+  "bank:7efaa0474a632ac07a58",
+  "bank:83d9d43f1b2b72dcfa7a",
+  "bank:bb34d5d3f52b6b70c554",
+  "bank:c37a4a58f154d4f00ad1",
+  "bank:e3fa6ad412d6fe456423",
+  "bank:5c82ae0c1a9766d65370",
+  "bank:5e6cc81ae76c1b9e4cc9",
+  "bank:67189476135d2b579070",
+  "bank:e0fe31004568659dcd44",
+  "bank:7ccd8c1f7c225f2e137a",
+  "bank:ec5a72b3441e4934b895",
+  "bank:d79b8ffe934bc6ebf8d7",
+  "amex:DEMO00000707",
+  "bank:7dce571a824c7160579e",
+  "amex:DEMO00000096",
+  "bank:0a9bf30ef1294739f249",
+  "amex:DEMO00000097",
+  "bank:8a60a3a172de1b5ec0df",
+  "bank:2b63ed830d3d21937f40",
+  "bank:a214cb5128df13bd1121",
+  "bank:fe8bb75740d608a23b33",
+  "bank:dac9a577294e53508f71",
+  "bank:015453541522c813f0e0",
+  "bank:4b71c5c803d15d356350",
+  "bank:f53670ea3cc0a914f751",
+  "bank:f53670ea3cc0a914f751#aflossing",
+  "bank:6a3ea3ec3feb7ec8ff22",
+  "bank:1caf35a0b835d32b7c9e",
+  "bank:5ad1a40c3ecbea07bd7d",
+  "bank:b8f5f6f755610b9a4b25",
+  "bank:2a74f8f0133bd871ee53",
+  "bank:6d92276d5a5758210d06",
+  "bank:6ec3732a01bc58cc8cf7",
+  "bank:07161ac7fc965380e00e",
+  "bank:a8d5c57867cd945d4fed",
+  "bank:4bc3b1f8ba0ebbc4d43e",
+  "bank:a53640535a10e4615f44",
+  "bank:121499bfc8aeac175045",
+  "bank:9cd07a252e400eb2b8e7",
+  "bank:c291978136dfb74b5cac",
+  "bank:40d3da6572a4d46c0766",
+  "bank:8494ac97e0b74d7ea158",
+  "bank:afae77bf2a52260b505a",
+  "bank:b860acc7b15ddebc7447",
+  "bank:6cd435ef60144993f6ec",
+  "bank:65f21cdf3e14a4f93952",
+  "bank:85be282fc4defe3da572",
+  "bank:0ccbbc63bcdc3922fd52",
+  "bank:05b9826d34eca71a6726",
+  "bank:8ef60f4ff1b3746a3ffb",
+  "bank:22bc60f1736b6415d212",
+  "amex:DEMO00000705",
+  "bank:24c401f55b0a03759b7e",
+  "bank:2b676dafc251f284193a",
+  "bank:414516009554d53091fa",
+  "bank:5cc1ce73adf75015cade",
+  "amex:DEMO00000083",
+  "bank:b2ee654d3f6c14fb9bf6",
+  "bank:fa6f0345b18627dc39af",
+  "amex:DEMO00000084",
+  "bank:f1db558ee31c44da5a9e",
+  "bank:87a08f3ee41055e937bd",
+  "bank:6afd766e1a859f7a84e7",
+  "bank:0a46b8d86f72ccb1e893",
+  "bank:7150635632e12277af2e",
+  "bank:7556316e1076783ce604",
+  "bank:96b1789ddce93c637e24",
+  "bank:96b1789ddce93c637e24#aflossing",
+  "bank:47619947f1d4cb7c0d76",
+  "bank:50ac8247897cb30ff44d",
+  "bank:c3ffaaca9364ba275d5c",
+  "bank:d6e5b2854abb3b3754fd",
+  "bank:0ec5163699e0c93838b7",
+  "bank:690c9b9513671036095e",
+  "bank:bc150e27a9323570ddce",
+  "bank:bf9bc083ab7f6ad61023",
+  "bank:3addcc523e3cc67f6fe3",
+  "bank:710ef2c53b3647272c71",
+  "bank:1d92286629c486916de2",
+  "bank:531d9f74b0803a5b401e",
+  "bank:8b56c0371314e4bd89e4",
+  "bank:c89c29d8474093d55fcf",
+  "bank:adc53f749ea11070a298",
+  "bank:d8ffdce6b27cde6ddc6b",
+  "bank:05f355f6ac22605186c5",
+  "bank:1101cd72e23c96cae784",
+  "bank:1dd47700acc0e2855aed",
+  "bank:1e0d6e5c59d47af0daa3",
+  "bank:3662c5206a4ed7882065",
+  "bank:3272ec3819f897f9252a",
+  "bank:03ed48d64181105970db",
+  "bank:7557ff1091d80a40b99b",
+  "bank:1083d7db3d9c508f9ec8",
+  "bank:5029ab598ffac79bf48e",
+  "amex:DEMO00000703",
+  "bank:0bc11449dabaf3f2c4a9",
+  "bank:3b3b7dc6fd42733f3728",
+  "bank:5bcb345e1ba693c02509",
+  "bank:6a787dd089cbce1b5083",
+  "bank:423502a6ac536a01eeae",
+  "amex:DEMO00000067",
+  "bank:3b5286df0ef56f960835",
+  "bank:2ae87ad2dba5a20a6137",
+  "x-tab",
+  "bank:68cd04b4b126f5ad007f",
+  "x-unicode",
+  "bank:1768cde215098d3b6259",
+  "bank:585481a4bb118754633e",
+  "bank:eb21a6092b01a2868a67",
+  "x-ruimte",
+  "amex:DEMO00000068",
+  "bank:4b22d94e522650fe50fd",
+  "bank:363c1ede1b8fb17fdf84",
+  "bank:363c1ede1b8fb17fdf84#aflossing",
+  "bank:36e5314ffeab752e9b85",
+  "bank:fc3c81932db4f3571f66",
+  "bank:f08c62b1fc19c6b6e768",
+  "bank:b1c2feefccaae3566986",
+  "bank:ffef7704aff74b3ce539",
+  "bank:0656b024c5e8a6ab3374",
+  "bank:1c06979cbc4e33667c2a",
+  "bank:e4beeafd9b41db641bc1",
+  "bank:73e6af1f0d0e7157dcdf",
+  "bank:c4d486ff03d7f4be87db",
+  "bank:02397906f7f8c4811ffc",
+  "bank:25e85d1078244e8da67c",
+  "bank:57fefca54d9373d04850",
+  "bank:bc4d60db47ccf5a2b7f1",
+  "bank:da5f1d9e342af7a03d15",
+  "bank:18e7273d353034852739",
+  "bank:05d6aeccda3e33d43cad",
+  "bank:9ec280f31cd5564c4e06",
+  "bank:5741fb8a70b858d33a12",
+  "bank:5c12c6627dbf9b07bf3e",
+  "amex:DEMO00000701",
+  "bank:00732a9529491d33bb19",
+  "bank:2bc31728ecf6cf07f0a3",
+  "amex:DEMO00000054",
+  "bank:3b8d9a70fcafbaf671d3",
+  "bank:d4a93b4b9de6626304d1",
+  "bank:ef0308800172302d2dbf",
+  "bank:bcea9a53dfc44bbd3ec0",
+  "bank:049f5b495f940698e197",
+  "bank:588eb9fabb79b3626ea1",
+  "bank:f627d9646ee78ed1492c",
+  "bank:981cdd6827347a6d3897",
+  "bank:a2a4e2cd263c38d8e603",
+  "bank:08e231ac9716b702e6f0",
+  "bank:02f5cb78983a6b0ac2b3",
+  "bank:02f5cb78983a6b0ac2b3#aflossing",
+  "bank:72980fff3d9b281ceb23",
+  "bank:c9a912d4f1a7123733ee",
+  "bank:25664ea9c49b99e0901c",
+  "bank:b6b93d016ae5d9907b50",
+  "bank:ad7b3a6c71c19b495dfb",
+  "bank:32f83feb080373ea4d4e",
+  "bank:09b8dde62f4fdc70c0b5",
+  "bank:4bbf8e482849a372e033",
+  "bank:2ba8066fedfe3c7fb75f",
+  "bank:f3b6f0a130a4c0b1d26e",
+  "bank:3d8f9099efee3e2d3392",
+  "bank:3e3c234bb7fdb962fc21",
+  "bank:300f4951b787cbc1ca29",
+  "bank:5b2ce7b026c2b08b09d1",
+  "amex:DEMO00000042",
+  "bank:d82a3903ed09ea76d36d",
+  "bank:fea9cb3a632042d73770",
+  "bank:bedd15cf00f07d0fa4aa",
+  "bank:f7c84894612087642806",
+  "bank:17a6285a2572f5eb1b1b",
+  "bank:a59e16a6b1e988092ee2",
+  "bank:394cd8d1cc21e722ef1d",
+  "bank:c3b3cb296929205c1a1a",
+  "bank:9507cf582493ec0a624b",
+  "amex:DEMO00000699",
+  "bank:55d559a8fe8f77c85df1",
+  "bank:b3685d36a8f0a22c1df6",
+  "bank:cd91ea2915e590964319",
+  "amex:DEMO00000041",
+  "bank:5824f8277e78a888f474",
+  "bank:7819ef8095a551684c2f",
+  "bank:76f18a39874d85cf2b24",
+  "bank:0c02dc32924741f86bf8",
+  "bank:e930f95bee187373cfff",
+  "bank:0a7dd504b3d4505d9a17",
+  "bank:598a404b593fadaa741c",
+  "bank:5eecbbf7c885346896fa",
+  "bank:5eecbbf7c885346896fa#aflossing",
+  "bank:983e1a578d3c387705c9",
+  "bank:c50baeaec4f0f2d72691",
+  "bank:3193765552b0d334d816",
+  "bank:f6c1c443b45e5d88d2a7",
+  "bank:1a69ea3a59f359a08fe6",
+  "bank:297dfb4a6fb37df2bc48",
+  "bank:3cdafafcdaf71a5aa7f2",
+  "bank:9c57745a80c9af83c8c1",
+  "bank:f2739546ef236724d96c",
+  "bank:45bf70099027225e0ef4",
+  "bank:ba5d8a1595a3f65801ea",
+  "bank:24f77bad0b12f5109286",
+  "amex:DEMO00000027",
+  "bank:2456d908fe0001be6bf8",
+  "bank:9bc9f1dd2dd057d9b2c6",
+  "bank:dca7d3e1643836a9e7c4",
+  "bank:3ae4f7b5c671cbfb4ece",
+  "bank:961e513a90892068475e",
+  "amex:DEMO00000697",
+  "bank:b9fafb03c23b9130abfc",
+  "bank:c3afb317583ab30b93fe",
+  "bank:09411f5c0cd652729b0f",
+  "amex:DEMO00000026",
+  "bank:fd07bdd2bd8175a45527",
+  "bank:0f13d1a542395d1c32e2",
+  "bank:77e894a849478daf8335",
+  "bank:92fc289f81d15c45d724",
+  "amex:DEMO00000028",
+  "bank:8da93065f40e10cf7cc6",
+  "bank:c634465572797d242151",
+  "bank:4944450286a72cd47047",
+  "bank:0c260006eb39ef097fcb",
+  "bank:1744c601445c3cb49cd0",
+  "bank:8472a972976998524e79",
+  "bank:8472a972976998524e79#aflossing",
+  "bank:f68a95e5359fb0174420",
+  "bank:12f6643f9ebb906bb44b",
+  "bank:8a17f433ce5d9bd197e4",
+  "bank:15a7c13debe1c72576f8",
+  "bank:77b617635505869932a6",
+  "bank:d4c8739a1766d1d7d12a",
+  "bank:44c5af4c68476a9eb8f7",
+  "bank:5d3cbac5e6aa0fdcce8e",
+  "bank:690c33a93dffaf07cd3a",
+  "bank:69775d66944b278abe24",
+  "bank:7f31597ea819a1842c97",
+  "bank:89904120a5c3244ee022",
+  "bank:2a2b2c4e34e953a626a0",
+  "bank:1aef861fc0fb6effaab6",
+  "bank:3bebcd22f2eb2ff8d10b",
+  "bank:a3bf580d2270431a9619",
+  "bank:de364f2255f24fdfcb05",
+  "bank:192dabe6ac1d0892d824",
+  "bank:ef6009d1e453c403e566",
+  "bank:b36c840c0ab62a41b653",
+  "bank:e74bdd98a40af7699dc9",
+  "bank:af0a71d3fd68896af156",
+  "bank:e6b1c5562530f302bfd3",
+  "bank:304a02c4b20f4e5749ad",
+  "bank:700baf2449bb3c7ece7c",
+  "bank:48d6e3d60108622d02e0",
+  "x-amex",
+  "amex:DEMO00000014",
+  "amex:DEMO00000012",
+  "bank:9f1488ee7e7dcc6aa41f",
+  "bank:68dac9e47523e7117bf3",
+  "bank:8475c6989ee57b866b87",
+  "bank:b024528b3a4507388582",
+  "bank:eee87193c49816de9bfd",
+  "bank:c19cfa0499317fbdedc5",
+  "bank:2431b76b0501209dade2",
+  "bank:6007aa004293d6fdf95f",
+  "bank:7fc472e818fb85c4ed9d",
+  "amex:DEMO00000013",
+  "bank:229f6a9f540254e22b1b",
+  "bank:520a330dce2729ee3c82",
+  "bank:608ff2e8071736141ce2",
+  "bank:bdd4e675b6ac2c560a35",
+  "bank:d078dc6f69ed20c66157"
+ ],
  "recurring": [
   [
    "INC|NL00ZZZ000000000001|MDT-000001",
-   "Energie"
-  ],
-  [
-   "INC|NL00ZZZ000000000002|MDT-000002",
-   "Telecom & internet"
-  ],
-  [
-   "INC|NL00ZZZ000000000003|MDT-000003",
-   "Zorgverzekering"
-  ],
-  [
-   "INC|NL00ZZZ000000000004|MDT-000004",
-   "Software & apps"
-  ],
-  [
-   "INC|NL00ZZZ000000000005|MDT-000005",
-   "Verzekeringen"
-  ],
-  [
-   "INC|NL00ZZZ000000000006|MDT-000006",
-   "Sport & wellness"
-  ],
-  [
-   "INC|NL00ZZZ000000000007|MDT-000007",
-   "Water"
-  ],
-  [
-   "SPOTIFY",
-   "Streaming"
+   "Energie",
+   "Vattenfall Klantenservice",
+   "Maandelijks",
+   13500,
+   13500,
+   12,
+   "2025-11-03",
+   "2026-10-03",
+   true,
+   false
   ],
   [
    "WOONSTICHTING VOORBEELD",
-   "Huur & hypotheek"
+   "Huur & hypotheek",
+   "Woonstichting Voorbeeld",
+   "Maandelijks",
+   74611,
+   74611,
+   12,
+   "2025-11-01",
+   "2026-10-01",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   "Software & apps",
+   "Netflix International BV",
+   "Maandelijks",
+   1399,
+   1399,
+   12,
+   "2025-11-12",
+   "2026-10-12",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   "Sport & wellness",
+   "Basic-Fit Nederland BV",
+   "Maandelijks",
+   3990,
+   3990,
+   12,
+   "2025-11-27",
+   "2026-10-27",
+   true,
+   false
+  ],
+  [
+   "SPOTIFY",
+   "Streaming",
+   "Spotify",
+   "Maandelijks",
+   1199,
+   1199,
+   12,
+   "2025-11-08",
+   "2026-10-08",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   "Telecom & internet",
+   "Ziggo Services BV",
+   "Maandelijks",
+   5950,
+   5950,
+   12,
+   "2025-11-05",
+   "2026-10-05",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   "Verzekeringen",
+   "Centraal Beheer",
+   "Maandelijks",
+   3150,
+   3150,
+   12,
+   "2025-11-20",
+   "2026-10-20",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   "Water",
+   "Vitens NV",
+   "Per kwartaal",
+   4560,
+   1520,
+   4,
+   "2026-01-15",
+   "2026-10-15",
+   true,
+   false
+  ],
+  [
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   "Zorgverzekering",
+   "Zilveren Kruis Zorgverzekeringen",
+   "Maandelijks",
+   14215,
+   14215,
+   12,
+   "2025-11-01",
+   "2026-10-01",
+   true,
+   false
   ]
  ],
  "transactions": {
@@ -61,7 +636,12 @@
    "expense",
    false,
    true,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [
+    1
+   ],
+   null
   ],
   "amex:DEMO00000013": [
    "2025-11-02",
@@ -71,6 +651,11 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [
+    1
+   ],
    null
   ],
   "amex:DEMO00000014": [
@@ -81,6 +666,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000026": [
@@ -91,7 +679,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000027": [
    "2025-12-19",
@@ -101,6 +692,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000028": [
@@ -111,6 +705,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000041": [
@@ -121,7 +718,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000042": [
    "2026-01-21",
@@ -131,6 +731,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000054": [
@@ -141,7 +744,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000067": [
    "2026-03-08",
@@ -151,7 +757,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000068": [
    "2026-03-02",
@@ -161,6 +770,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000083": [
@@ -171,7 +783,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000084": [
    "2026-04-06",
@@ -181,6 +796,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000096": [
@@ -191,7 +809,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000097": [
    "2026-05-05",
@@ -201,6 +822,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000110": [
@@ -211,7 +835,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000111": [
    "2026-06-03",
@@ -221,6 +848,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000124": [
@@ -231,7 +861,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000125": [
    "2026-07-19",
@@ -241,6 +874,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000137": [
@@ -251,7 +887,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000138": [
    "2026-08-13",
@@ -261,6 +900,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000139": [
@@ -271,6 +913,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000151": [
@@ -281,7 +926,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000164": [
    "2026-10-08",
@@ -291,7 +939,10 @@
    "expense",
    false,
    false,
-   "SPOTIFY"
+   "SPOTIFY",
+   false,
+   [],
+   null
   ],
   "amex:DEMO00000165": [
    "2026-10-16",
@@ -301,6 +952,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000489": [
@@ -311,6 +965,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000508": [
@@ -321,6 +978,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000513": [
@@ -331,6 +991,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000520": [
@@ -341,6 +1004,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000697": [
@@ -351,6 +1017,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000699": [
@@ -361,6 +1030,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000701": [
@@ -371,6 +1043,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000703": [
@@ -381,6 +1056,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000705": [
@@ -391,6 +1069,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000707": [
@@ -401,6 +1082,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000709": [
@@ -411,6 +1095,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000711": [
@@ -421,6 +1108,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000713": [
@@ -431,6 +1121,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000715": [
@@ -441,6 +1134,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "amex:DEMO00000717": [
@@ -451,6 +1147,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:00732a9529491d33bb19": [
@@ -461,6 +1160,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:015453541522c813f0e0": [
@@ -471,7 +1173,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:02397906f7f8c4811ffc": [
    "2026-02-22",
@@ -481,6 +1186,9 @@
    "income",
    true,
    true,
+   null,
+   false,
+   [],
    null
   ],
   "bank:027bf863dd6b6c6fe044": [
@@ -491,6 +1199,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:02f5cb78983a6b0ac2b3": [
@@ -501,7 +1212,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39574
   ],
   "bank:02f5cb78983a6b0ac2b3#aflossing": [
    "2026-02-01",
@@ -511,6 +1225,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:03ed48d64181105970db": [
@@ -521,6 +1238,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:049f5b495f940698e197": [
@@ -531,6 +1251,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0575ab16f11ad93a8e30": [
@@ -541,6 +1264,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:05b9826d34eca71a6726": [
@@ -551,7 +1277,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:05d0a14ee2947a30bd73": [
    "2026-09-10",
@@ -561,6 +1290,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:05d6aeccda3e33d43cad": [
@@ -571,6 +1303,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:05f355f6ac22605186c5": [
@@ -581,7 +1316,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:05f880881d4b11319fc6": [
    "2026-05-25",
@@ -591,6 +1329,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:061d3bd89cf098a74f74": [
@@ -601,7 +1342,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   40389
   ],
   "bank:061d3bd89cf098a74f74#aflossing": [
    "2026-09-01",
@@ -611,6 +1355,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0656b024c5e8a6ab3374": [
@@ -621,6 +1368,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:071143a7785a7eae383e": [
@@ -631,6 +1381,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:07161ac7fc965380e00e": [
@@ -641,6 +1394,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:08e231ac9716b702e6f0": [
@@ -651,6 +1407,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:09411f5c0cd652729b0f": [
@@ -661,6 +1420,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:09b8dde62f4fdc70c0b5": [
@@ -671,6 +1433,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0a46b8d86f72ccb1e893": [
@@ -681,6 +1446,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0a7dd504b3d4505d9a17": [
@@ -691,6 +1459,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0a9bf30ef1294739f249": [
@@ -701,6 +1472,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0adaa73e96e445b33eac": [
@@ -711,6 +1485,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0bc11449dabaf3f2c4a9": [
@@ -721,6 +1498,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0c02dc32924741f86bf8": [
@@ -731,6 +1511,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0c260006eb39ef097fcb": [
@@ -741,6 +1524,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0ccbbc63bcdc3922fd52": [
@@ -751,6 +1537,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0d56528a36568190db85": [
@@ -761,7 +1550,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   40272
   ],
   "bank:0d56528a36568190db85#aflossing": [
    "2026-08-01",
@@ -771,6 +1563,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0ec5163699e0c93838b7": [
@@ -781,6 +1576,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:0f13d1a542395d1c32e2": [
@@ -791,6 +1589,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:104696542e8678d71a0d": [
@@ -801,6 +1602,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1083d7db3d9c508f9ec8": [
@@ -811,6 +1615,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1101cd72e23c96cae784": [
@@ -821,6 +1628,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:118381db3ed36f3fb0f1": [
@@ -831,6 +1641,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:121499bfc8aeac175045": [
@@ -841,6 +1654,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:122205bfb6a4b2461fe8": [
@@ -851,6 +1667,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:12f6643f9ebb906bb44b": [
@@ -861,6 +1680,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:130328b338038c23b1a3": [
@@ -871,6 +1693,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:143021649358c0e6a3b1": [
@@ -881,6 +1706,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1449906a80fb68261054": [
@@ -891,7 +1719,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   40507
   ],
   "bank:1449906a80fb68261054#aflossing": [
    "2026-10-01",
@@ -901,6 +1732,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:15a7c13debe1c72576f8": [
@@ -911,6 +1745,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:170cc74bdee4ffe8e6a9": [
@@ -921,7 +1758,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:1744c601445c3cb49cd0": [
    "2025-12-01",
@@ -931,7 +1771,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:1768cde215098d3b6259": [
    "2026-03-03",
@@ -941,6 +1784,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:17a6285a2572f5eb1b1b": [
@@ -951,6 +1797,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1890d5631634c8b6332b": [
@@ -961,7 +1810,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:18e7273d353034852739": [
    "2026-02-16",
@@ -971,6 +1823,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:192dabe6ac1d0892d824": [
@@ -981,6 +1836,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1a5cfab591f7b4b56292": [
@@ -991,6 +1849,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1a69ea3a59f359a08fe6": [
@@ -1001,6 +1862,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1aef861fc0fb6effaab6": [
@@ -1011,6 +1875,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1bb56a902529786b716e": [
@@ -1021,6 +1888,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1c06979cbc4e33667c2a": [
@@ -1031,6 +1901,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1caf35a0b835d32b7c9e": [
@@ -1041,7 +1914,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:1d92286629c486916de2": [
    "2026-03-23",
@@ -1051,6 +1927,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1dd47700acc0e2855aed": [
@@ -1061,6 +1940,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:1e0d6e5c59d47af0daa3": [
@@ -1071,6 +1953,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:20863485affa1b703a9b": [
@@ -1081,6 +1966,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:20b7d950b332676d0fd5": [
@@ -1091,7 +1979,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:2159aec9370b9f507a4c": [
    "2026-09-20",
@@ -1101,6 +1992,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:229f6a9f540254e22b1b": [
@@ -1111,6 +2005,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:22bc60f1736b6415d212": [
@@ -1121,6 +2018,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:22d56c9f92730e01acb7": [
@@ -1131,7 +2031,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:23036d810664f0435f5e": [
    "2026-08-01",
@@ -1141,6 +2044,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2431b76b0501209dade2": [
@@ -1151,6 +2057,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2456d908fe0001be6bf8": [
@@ -1161,6 +2070,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:24c401f55b0a03759b7e": [
@@ -1171,6 +2083,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:24f77bad0b12f5109286": [
@@ -1181,7 +2096,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:25664ea9c49b99e0901c": [
    "2026-01-31",
@@ -1191,6 +2109,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:25e85d1078244e8da67c": [
@@ -1201,7 +2122,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:262b7e079104aed96195": [
    "2026-07-25",
@@ -1211,6 +2135,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:26bce1923445fe221a2c": [
@@ -1221,6 +2148,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:28a2d1255d58bb84d7b4": [
@@ -1231,7 +2161,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:297dfb4a6fb37df2bc48": [
    "2025-12-25",
@@ -1241,6 +2174,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2a2b2c4e34e953a626a0": [
@@ -1251,6 +2187,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2a74f8f0133bd871ee53": [
@@ -1261,6 +2200,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2ae87ad2dba5a20a6137": [
@@ -1271,7 +2213,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:2aea2b8089bf4c92ef30": [
    "2026-08-03",
@@ -1281,6 +2226,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2b353288aa963ddfbcd8": [
@@ -1291,6 +2239,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2b63ed830d3d21937f40": [
@@ -1301,6 +2252,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2b676dafc251f284193a": [
@@ -1311,6 +2265,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2ba8066fedfe3c7fb75f": [
@@ -1321,6 +2278,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2bbc731af385f2d9ef4f": [
@@ -1331,6 +2291,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2bc31728ecf6cf07f0a3": [
@@ -1341,6 +2304,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2bde8ecc566d5366cdb4": [
@@ -1351,6 +2317,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2d819084e77c50d32220": [
@@ -1361,6 +2330,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2e31e3160a84ef6cbaf9": [
@@ -1371,6 +2343,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2ebc82fdda5a18a20dea": [
@@ -1381,6 +2356,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:2f83eca42af813e6e613": [
@@ -1391,7 +2369,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:2fd2b11c61f1d46d77a9": [
    "2026-08-05",
@@ -1401,7 +2382,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:300f4951b787cbc1ca29": [
    "2026-01-22",
@@ -1411,6 +2395,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:304a02c4b20f4e5749ad": [
@@ -1421,6 +2408,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3193765552b0d334d816": [
@@ -1431,6 +2421,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3272ec3819f897f9252a": [
@@ -1441,6 +2434,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:32f83feb080373ea4d4e": [
@@ -1451,7 +2447,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:334443cf76bc573284d7": [
    "2026-08-30",
@@ -1461,6 +2460,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:33f0ea892b6d655b530d": [
@@ -1471,6 +2473,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:35516e18a33795b1073e": [
@@ -1481,6 +2486,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:363c1ede1b8fb17fdf84": [
@@ -1491,7 +2499,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39690
   ],
   "bank:363c1ede1b8fb17fdf84#aflossing": [
    "2026-03-01",
@@ -1501,6 +2512,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3662c5206a4ed7882065": [
@@ -1511,6 +2525,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:36e5314ffeab752e9b85": [
@@ -1521,7 +2538,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:38ccb9c8674ecdebe870": [
    "2026-08-25",
@@ -1531,6 +2551,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3924d2d4a6483263cc77": [
@@ -1541,6 +2564,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:394cd8d1cc21e722ef1d": [
@@ -1551,7 +2577,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000007|MDT-000007"
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   false,
+   [],
+   null
   ],
   "bank:3addcc523e3cc67f6fe3": [
    "2026-03-24",
@@ -1561,6 +2590,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3ae4f7b5c671cbfb4ece": [
@@ -1571,7 +2603,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:3b3b7dc6fd42733f3728": [
    "2026-03-10",
@@ -1581,6 +2616,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3b5286df0ef56f960835": [
@@ -1591,6 +2629,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3b8d9a70fcafbaf671d3": [
@@ -1601,6 +2642,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3b97c4696a5a8ef665bf": [
@@ -1611,6 +2655,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3bebcd22f2eb2ff8d10b": [
@@ -1621,6 +2668,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3c54782f496732600cc4": [
@@ -1631,6 +2681,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3cdafafcdaf71a5aa7f2": [
@@ -1641,6 +2694,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3d8f9099efee3e2d3392": [
@@ -1651,6 +2707,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3dd0f916c7a0702d8c44": [
@@ -1661,6 +2720,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3e3c234bb7fdb962fc21": [
@@ -1671,6 +2733,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:3f5cbec35fbbaec9db5a": [
@@ -1681,6 +2746,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:40d3da6572a4d46c0766": [
@@ -1691,6 +2759,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:414516009554d53091fa": [
@@ -1701,6 +2772,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:423502a6ac536a01eeae": [
@@ -1711,6 +2785,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4252f4b551d7e747116b": [
@@ -1721,7 +2798,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   40038
   ],
   "bank:4252f4b551d7e747116b#aflossing": [
    "2026-06-01",
@@ -1731,6 +2811,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4379440f5e467713585d": [
@@ -1741,7 +2824,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:44c5af4c68476a9eb8f7": [
    "2025-11-25",
@@ -1751,6 +2837,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:45bf70099027225e0ef4": [
@@ -1761,6 +2850,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:46b5ad53ee82206e1584": [
@@ -1771,6 +2863,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:47186d974722e68912b3": [
@@ -1781,6 +2876,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:47498cc17c3df472931c": [
@@ -1791,6 +2889,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:47619947f1d4cb7c0d76": [
@@ -1801,6 +2902,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4879c8a32cc13e7a7e15": [
@@ -1811,6 +2915,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:488622ba600e076b9126": [
@@ -1821,6 +2928,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:48d6e3d60108622d02e0": [
@@ -1831,7 +2941,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:4944450286a72cd47047": [
    "2025-12-02",
@@ -1841,6 +2954,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:49a8fb052cc896ffa915": [
@@ -1851,6 +2967,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4a389227c5d0508dd132": [
@@ -1861,7 +2980,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:4afd1dc00aa55d7dbc2f": [
    "2026-06-24",
@@ -1871,6 +2993,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4b22d94e522650fe50fd": [
@@ -1881,6 +3006,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4b71c5c803d15d356350": [
@@ -1891,6 +3019,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4bbf8e482849a372e033": [
@@ -1901,6 +3032,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4bc3b1f8ba0ebbc4d43e": [
@@ -1911,6 +3045,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4dc3ee0f5cc59aa65275": [
@@ -1921,6 +3058,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:4eefb6fc0c069726fecc": [
@@ -1931,6 +3071,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:500f0b9b85a3a2e75ad5": [
@@ -1941,6 +3084,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5029ab598ffac79bf48e": [
@@ -1951,7 +3097,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:50ac8247897cb30ff44d": [
    "2026-03-29",
@@ -1961,6 +3110,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:518ebc0889d39c714200": [
@@ -1971,6 +3123,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:520628e186030754f2af": [
@@ -1981,7 +3136,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:520a330dce2729ee3c82": [
    "2025-11-01",
@@ -1991,7 +3149,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   null
   ],
   "bank:531d9f74b0803a5b401e": [
    "2026-03-22",
@@ -2001,6 +3162,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:532b6601c81b7c16261d": [
@@ -2011,7 +3175,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:53823c8304c54e39a99f": [
    "2026-09-04",
@@ -2021,6 +3188,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:55d559a8fe8f77c85df1": [
@@ -2031,6 +3201,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:55fc73cb0b6b8b78dae6": [
@@ -2041,6 +3214,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:56c4c9af4396ae93670d": [
@@ -2051,6 +3227,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:56db7a9cec8d35623c56": [
@@ -2061,6 +3240,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5741fb8a70b858d33a12": [
@@ -2071,7 +3253,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:57fde9608c327b48ce2a": [
    "2026-09-29",
@@ -2081,6 +3266,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:57fefca54d9373d04850": [
@@ -2091,6 +3279,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5824f8277e78a888f474": [
@@ -2101,6 +3292,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:585481a4bb118754633e": [
@@ -2111,7 +3305,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:588eb9fabb79b3626ea1": [
    "2026-02-04",
@@ -2121,6 +3318,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:598a404b593fadaa741c": [
@@ -2131,6 +3331,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5a13ee70980b48c0f60c": [
@@ -2141,6 +3344,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5ad1a40c3ecbea07bd7d": [
@@ -2151,6 +3357,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5b2ce7b026c2b08b09d1": [
@@ -2161,6 +3370,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5bcb345e1ba693c02509": [
@@ -2171,6 +3383,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5c12c6627dbf9b07bf3e": [
@@ -2181,6 +3396,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5c17578af7221923dec9": [
@@ -2191,6 +3409,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5c82ae0c1a9766d65370": [
@@ -2201,6 +3422,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5cbc1d70aaa05b929107": [
@@ -2211,6 +3435,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5cc1ce73adf75015cade": [
@@ -2221,6 +3448,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5d3cbac5e6aa0fdcce8e": [
@@ -2231,6 +3461,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5e6cc81ae76c1b9e4cc9": [
@@ -2241,6 +3474,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5eecbbf7c885346896fa": [
@@ -2251,7 +3487,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39459
   ],
   "bank:5eecbbf7c885346896fa#aflossing": [
    "2026-01-01",
@@ -2261,6 +3500,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:5f6f03f15fa3af81b6e1": [
@@ -2271,6 +3513,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6007aa004293d6fdf95f": [
@@ -2281,6 +3526,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:608ff2e8071736141ce2": [
@@ -2291,6 +3539,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:60e9864af8cd47ee430d": [
@@ -2301,6 +3552,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:61b195510216896cd6dd": [
@@ -2311,6 +3565,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:62ce80854e471b0a30b3": [
@@ -2321,6 +3578,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:62f94f3807a5addd4d3c": [
@@ -2331,6 +3591,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:65b11b23318bdf9b2ae2": [
@@ -2341,7 +3604,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   40155
   ],
   "bank:65b11b23318bdf9b2ae2#aflossing": [
    "2026-07-01",
@@ -2351,6 +3617,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:65f21cdf3e14a4f93952": [
@@ -2361,6 +3630,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:67189476135d2b579070": [
@@ -2371,6 +3643,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:68cd04b4b126f5ad007f": [
@@ -2381,6 +3656,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:68dac9e47523e7117bf3": [
@@ -2391,6 +3669,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:690c33a93dffaf07cd3a": [
@@ -2401,6 +3682,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:690c9b9513671036095e": [
@@ -2411,7 +3695,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:69775d66944b278abe24": [
    "2025-11-25",
@@ -2421,6 +3708,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:69a600a5965e6ba4a2c9": [
@@ -2431,6 +3721,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6a3ea3ec3feb7ec8ff22": [
@@ -2441,6 +3734,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6a787dd089cbce1b5083": [
@@ -2451,6 +3747,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6aa0b90112c8b7a52de0": [
@@ -2461,6 +3760,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6afd766e1a859f7a84e7": [
@@ -2471,7 +3773,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:6bb43fde206ad55fec9c": [
    "2026-09-17",
@@ -2481,6 +3786,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6c5d46469438dbaf5f05": [
@@ -2491,6 +3799,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6cd435ef60144993f6ec": [
@@ -2501,6 +3812,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6d1bb9cfb2afa4695576": [
@@ -2511,6 +3825,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6d1cc60e9fe7817de7af": [
@@ -2521,6 +3838,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6d92276d5a5758210d06": [
@@ -2531,6 +3851,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6e42379a48758d682830": [
@@ -2541,6 +3864,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6ec3732a01bc58cc8cf7": [
@@ -2551,6 +3877,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:6f2925cef8c8dd222c5e": [
@@ -2561,6 +3890,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:700baf2449bb3c7ece7c": [
@@ -2571,6 +3903,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7062b9e763c9ca77686f": [
@@ -2581,6 +3916,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:710ef2c53b3647272c71": [
@@ -2591,6 +3929,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7150635632e12277af2e": [
@@ -2601,7 +3942,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:72877c2b8d8381364eb2": [
    "2026-07-12",
@@ -2611,7 +3955,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:72980fff3d9b281ceb23": [
    "2026-02-01",
@@ -2621,7 +3968,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:7311b9bcfbe7d71a3034": [
    "2026-06-03",
@@ -2631,7 +3981,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:732e2862e53b1d0f16fa": [
    "2026-10-03",
@@ -2641,6 +3994,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7346aa953512370bd812": [
@@ -2651,6 +4007,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:73c263ab186b0d2aca4f": [
@@ -2661,7 +4020,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000007|MDT-000007"
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   false,
+   [],
+   null
   ],
   "bank:73e6af1f0d0e7157dcdf": [
    "2026-02-24",
@@ -2671,6 +4033,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:75549a3ad216f475699c": [
@@ -2681,6 +4046,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7556316e1076783ce604": [
@@ -2691,6 +4059,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7557ff1091d80a40b99b": [
@@ -2701,6 +4072,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:76f18a39874d85cf2b24": [
@@ -2711,6 +4085,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:77b617635505869932a6": [
@@ -2721,7 +4098,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:77e894a849478daf8335": [
    "2025-12-05",
@@ -2731,7 +4111,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:7819ef8095a551684c2f": [
    "2026-01-05",
@@ -2741,7 +4124,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:78354b36926f6b6e5d95": [
    "2026-10-21",
@@ -2751,6 +4137,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7988ff626041258ca018": [
@@ -2761,7 +4150,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:7a6023a0e914fb39fb9e": [
    "2026-07-10",
@@ -2771,6 +4163,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7ac2c377c3729d7cabb0": [
@@ -2781,6 +4176,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7ccd8c1f7c225f2e137a": [
@@ -2791,6 +4189,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7ce1e1f62441543e6e2c": [
@@ -2801,7 +4202,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:7dce571a824c7160579e": [
    "2026-05-10",
@@ -2811,6 +4215,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7e4c7efe65832527dfd7": [
@@ -2821,6 +4228,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7efaa0474a632ac07a58": [
@@ -2831,6 +4241,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7f31597ea819a1842c97": [
@@ -2841,6 +4254,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7f5f31f43f392b05567f": [
@@ -2851,6 +4267,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7fbf34922c4eb37cb5c8": [
@@ -2861,6 +4280,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:7fc472e818fb85c4ed9d": [
@@ -2871,7 +4293,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:80f99ed72c5d2e2dbf22": [
    "2026-10-03",
@@ -2881,7 +4306,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:83d9d43f1b2b72dcfa7a": [
    "2026-05-21",
@@ -2891,6 +4319,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8472a972976998524e79": [
@@ -2901,7 +4332,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39345
   ],
   "bank:8472a972976998524e79#aflossing": [
    "2025-12-01",
@@ -2911,6 +4345,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8475c6989ee57b866b87": [
@@ -2921,6 +4358,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8494ac97e0b74d7ea158": [
@@ -2931,6 +4371,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:84b7eced323d57c6483c": [
@@ -2941,6 +4384,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:85a500bb4f3f98bc57eb": [
@@ -2951,6 +4397,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:85be282fc4defe3da572": [
@@ -2961,7 +4410,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000007|MDT-000007"
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   false,
+   [],
+   null
   ],
   "bank:85e47e3e3030ae09056f": [
    "2026-09-08",
@@ -2971,6 +4423,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:87a08f3ee41055e937bd": [
@@ -2981,7 +4436,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:87b5157f612aba34a816": [
    "2026-09-27",
@@ -2991,6 +4449,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8809a6e8fc185ec18869": [
@@ -3001,6 +4462,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:88dea4289dd9897902a3": [
@@ -3011,6 +4475,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:89904120a5c3244ee022": [
@@ -3021,6 +4488,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8a17f433ce5d9bd197e4": [
@@ -3031,6 +4501,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8a60a3a172de1b5ec0df": [
@@ -3041,7 +4514,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:8a9db80ed8cce270d48d": [
    "2026-08-11",
@@ -3051,6 +4527,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8abcdca8c8c91832f412": [
@@ -3061,6 +4540,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8b4003ef93aa8dc60de0": [
@@ -3071,6 +4553,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8b56c0371314e4bd89e4": [
@@ -3081,6 +4566,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8ced094e49076c427190": [
@@ -3091,6 +4579,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8da93065f40e10cf7cc6": [
@@ -3101,6 +4592,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8df7194a5d24b2f6d1bd": [
@@ -3111,6 +4605,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:8ef60f4ff1b3746a3ffb": [
@@ -3121,6 +4618,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:91bf0e63f2e35517d286": [
@@ -3131,7 +4631,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:92fc289f81d15c45d724": [
    "2025-12-05",
@@ -3141,6 +4644,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9507cf582493ec0a624b": [
@@ -3151,7 +4657,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:961e513a90892068475e": [
    "2025-12-12",
@@ -3161,6 +4670,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:96b1789ddce93c637e24": [
@@ -3171,7 +4683,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39806
   ],
   "bank:96b1789ddce93c637e24#aflossing": [
    "2026-04-01",
@@ -3181,6 +4696,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:96deef6b6074064dceda": [
@@ -3191,6 +4709,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:97ca6222329f7a8c85ae": [
@@ -3201,7 +4722,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:981cdd6827347a6d3897": [
    "2026-02-03",
@@ -3211,7 +4735,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:983e1a578d3c387705c9": [
    "2026-01-01",
@@ -3221,7 +4748,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:98a01dc68502df9e2b4e": [
    "2026-08-31",
@@ -3231,6 +4761,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9905cbe4e9e0debf3ed5": [
@@ -3241,6 +4774,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9b27225e0c73f2614ef0": [
@@ -3251,6 +4787,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9bc9f1dd2dd057d9b2c6": [
@@ -3261,6 +4800,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9be55add902644834c36": [
@@ -3271,6 +4813,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9c57745a80c9af83c8c1": [
@@ -3281,6 +4826,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9cd07a252e400eb2b8e7": [
@@ -3291,7 +4839,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:9ec280f31cd5564c4e06": [
    "2026-02-13",
@@ -3301,6 +4852,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:9f1488ee7e7dcc6aa41f": [
@@ -3311,6 +4865,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a06731b1ad68db9ec350": [
@@ -3321,6 +4878,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a214cb5128df13bd1121": [
@@ -3331,6 +4891,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a282ea934becdb4b6aff": [
@@ -3341,6 +4904,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a2a4e2cd263c38d8e603": [
@@ -3351,6 +4917,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a2f268d5380a684b7649": [
@@ -3361,7 +4930,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:a39699b1fccaddb1f4ad": [
    "2026-07-10",
@@ -3371,6 +4943,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a3bf580d2270431a9619": [
@@ -3381,6 +4956,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a3c20cff89c52b226d75": [
@@ -3391,6 +4969,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a3f072571f0b9140b0fe": [
@@ -3401,6 +4982,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a3f81350e55187960104": [
@@ -3411,6 +4995,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a53640535a10e4615f44": [
@@ -3421,6 +5008,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a582d4583a2a2d775f4a": [
@@ -3431,6 +5021,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a59e16a6b1e988092ee2": [
@@ -3441,6 +5034,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a66262f9f88e4266681f": [
@@ -3451,6 +5047,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a6c5b209e424fc27a966": [
@@ -3461,6 +5060,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a80bb39dea5786c3d138": [
@@ -3471,6 +5073,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a8d5c57867cd945d4fed": [
@@ -3481,6 +5086,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:a8d91f143731a5eb0397": [
@@ -3491,6 +5099,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:aa3f12346a1b50f97eb6": [
@@ -3501,6 +5112,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:aa9dd4a2e9f72411f6c9": [
@@ -3511,6 +5125,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ab11621570ae832c462f": [
@@ -3521,6 +5138,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ad7b3a6c71c19b495dfb": [
@@ -3531,6 +5151,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ad872438a417ea888a36": [
@@ -3541,6 +5164,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:adc53f749ea11070a298": [
@@ -3551,6 +5177,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:af0a71d3fd68896af156": [
@@ -3561,6 +5190,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:af3e7ea746f0784d71f5": [
@@ -3571,6 +5203,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:af4b47f0ae548a8efbab": [
@@ -3581,6 +5216,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:afae77bf2a52260b505a": [
@@ -3591,6 +5229,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b024528b3a4507388582": [
@@ -3601,6 +5242,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b1c2feefccaae3566986": [
@@ -3611,7 +5255,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:b1d8a30f93a92a663746": [
    "2026-08-06",
@@ -3621,6 +5268,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b2ee654d3f6c14fb9bf6": [
@@ -3631,6 +5281,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b3685d36a8f0a22c1df6": [
@@ -3641,6 +5294,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b36c840c0ab62a41b653": [
@@ -3651,6 +5307,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b3844aa608d6a1d99ea7": [
@@ -3661,6 +5320,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b4920cc4d1a558db86a5": [
@@ -3671,7 +5333,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:b6b93d016ae5d9907b50": [
    "2026-01-29",
@@ -3681,6 +5346,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b860acc7b15ddebc7447": [
@@ -3691,6 +5359,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b8f5f6f755610b9a4b25": [
@@ -3701,6 +5372,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:b909c6538619033fb81d": [
@@ -3711,7 +5385,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:b9fafb03c23b9130abfc": [
    "2025-12-10",
@@ -3721,6 +5398,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ba417f61a50ee83c23c8": [
@@ -3731,6 +5411,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ba5d8a1595a3f65801ea": [
@@ -3741,6 +5424,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bb34d5d3f52b6b70c554": [
@@ -3751,6 +5437,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bb455406e4907df50d42": [
@@ -3761,6 +5450,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bbc41fd336a575ebddb7": [
@@ -3771,6 +5463,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bc150e27a9323570ddce": [
@@ -3781,6 +5476,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bc365edc670a44ff7660": [
@@ -3791,6 +5489,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bc4d60db47ccf5a2b7f1": [
@@ -3801,6 +5502,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bcea9a53dfc44bbd3ec0": [
@@ -3811,7 +5515,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:bdd4e675b6ac2c560a35": [
    "2025-11-01",
@@ -3821,6 +5528,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bedd15cf00f07d0fa4aa": [
@@ -3831,6 +5541,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:bf9bc083ab7f6ad61023": [
@@ -3841,6 +5554,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c048627ba18f8feb0d34": [
@@ -3851,6 +5567,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c19cfa0499317fbdedc5": [
@@ -3861,6 +5580,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c1c6a36458090e1dee11": [
@@ -3871,6 +5593,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c1e495130dfadb94df5b": [
@@ -3881,6 +5606,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c26364ce1c440344e948": [
@@ -3891,6 +5619,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c291978136dfb74b5cac": [
@@ -3901,6 +5632,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c3068032f8230c4abb2d": [
@@ -3911,6 +5645,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c345f2809b134ba89bc2": [
@@ -3921,6 +5658,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c37a4a58f154d4f00ad1": [
@@ -3931,7 +5671,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:c38709ebca6ce2afab05": [
    "2026-08-07",
@@ -3941,6 +5684,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c3afb317583ab30b93fe": [
@@ -3951,6 +5697,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c3b3cb296929205c1a1a": [
@@ -3961,6 +5710,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c3ffaaca9364ba275d5c": [
@@ -3971,6 +5723,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c40dfcedb5510ed5d700": [
@@ -3981,6 +5736,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c493b71d71cc5b4e14d3": [
@@ -3991,7 +5749,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:c4d486ff03d7f4be87db": [
    "2026-02-23",
@@ -4001,6 +5762,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c50baeaec4f0f2d72691": [
@@ -4011,6 +5775,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c5da2c898d7bffc0611e": [
@@ -4021,6 +5788,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c60f3f6537d551442a64": [
@@ -4031,6 +5801,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c634465572797d242151": [
@@ -4041,7 +5814,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:c797b7ff1e4b9cd34b38": [
    "2026-09-25",
@@ -4051,6 +5827,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c89c29d8474093d55fcf": [
@@ -4061,6 +5840,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c9a912d4f1a7123733ee": [
@@ -4071,6 +5853,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:c9a92ab8d8fc3c58841e": [
@@ -4081,7 +5866,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:cd900847da0ce8ea9da4": [
    "2026-08-07",
@@ -4091,6 +5879,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:cd91ea2915e590964319": [
@@ -4101,6 +5892,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ce5c4478db9269afed93": [
@@ -4111,6 +5905,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:cf591c371b4df9f96fc4": [
@@ -4121,6 +5918,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:cfaf689948ec3506f9ff": [
@@ -4131,6 +5931,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d078dc6f69ed20c66157": [
@@ -4141,7 +5944,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:d1d9857f3ac048f98690": [
    "2026-07-09",
@@ -4151,6 +5957,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d4a93b4b9de6626304d1": [
@@ -4161,6 +5970,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d4c8739a1766d1d7d12a": [
@@ -4171,6 +5983,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d5444686720bc3750629": [
@@ -4181,7 +5996,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:d59c824403661177640f": [
    "2026-08-14",
@@ -4191,6 +6009,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d5e23f608e79a7ec593c": [
@@ -4201,6 +6022,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d6e5b2854abb3b3754fd": [
@@ -4211,6 +6035,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d79b8ffe934bc6ebf8d7": [
@@ -4221,6 +6048,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d8068f597d8bc20ceac8": [
@@ -4231,7 +6061,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:d82a3903ed09ea76d36d": [
    "2026-01-21",
@@ -4241,6 +6074,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d82ce5c5ad5b4c9f33a2": [
@@ -4251,6 +6087,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:d8ffdce6b27cde6ddc6b": [
@@ -4261,6 +6100,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:da456df6385b51752d98": [
@@ -4271,7 +6113,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:da5f1d9e342af7a03d15": [
    "2026-02-18",
@@ -4281,6 +6126,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:dac9a577294e53508f71": [
@@ -4291,6 +6139,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:db3afbbf68909a34fd61": [
@@ -4301,6 +6152,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:dca1c0f82898fcbc3639": [
@@ -4311,7 +6165,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:dca7d3e1643836a9e7c4": [
    "2025-12-13",
@@ -4321,6 +6178,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:de364f2255f24fdfcb05": [
@@ -4331,6 +6191,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:deaa4b76df94b7c30b66": [
@@ -4341,7 +6204,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000007|MDT-000007"
+   "INC|NL00ZZZ000000000007|MDT-000007",
+   false,
+   [],
+   null
   ],
   "bank:df6c23448e7081f99b56": [
    "2026-08-21",
@@ -4351,6 +6217,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e0fb398bdf1210145cb8": [
@@ -4361,6 +6230,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e0fe31004568659dcd44": [
@@ -4371,6 +6243,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e13d892923f82b45e774": [
@@ -4381,6 +6256,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e35b4301c39475ebc9d2": [
@@ -4391,6 +6269,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e38fdccabcaebf3cf6a3": [
@@ -4401,6 +6282,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e3ddfdc68adc40461f6c": [
@@ -4411,6 +6295,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e3fa6ad412d6fe456423": [
@@ -4421,6 +6308,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e4beeafd9b41db641bc1": [
@@ -4431,6 +6321,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e58349355d99f64a9314": [
@@ -4441,6 +6334,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e6b1c5562530f302bfd3": [
@@ -4451,6 +6347,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e74bdd98a40af7699dc9": [
@@ -4461,6 +6360,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e7d9e8e667791a9521ff": [
@@ -4471,6 +6373,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e87d547b87350373f701": [
@@ -4481,6 +6386,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e8c30cf73078e02fbe2f": [
@@ -4491,6 +6399,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e8fd5346b2b0d2d95c2e": [
@@ -4501,6 +6412,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:e930f95bee187373cfff": [
@@ -4511,7 +6425,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:ea2f5fb2f1431414b33f": [
    "2026-10-26",
@@ -4521,6 +6438,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:eace3e2b4446385bf387": [
@@ -4531,6 +6451,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:eb21a6092b01a2868a67": [
@@ -4541,6 +6464,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ec59732740feabd4bc4a": [
@@ -4551,7 +6477,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:ec5a72b3441e4934b895": [
    "2026-05-12",
@@ -4561,7 +6490,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000004|MDT-000004"
+   "INC|NL00ZZZ000000000004|MDT-000004",
+   true,
+   [],
+   null
   ],
   "bank:ecfbc4ba12ddaf4a86ae": [
    "2026-08-29",
@@ -4571,6 +6503,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:eee87193c49816de9bfd": [
@@ -4581,7 +6516,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000002|MDT-000002"
+   "INC|NL00ZZZ000000000002|MDT-000002",
+   false,
+   [],
+   null
   ],
   "bank:ef0308800172302d2dbf": [
    "2026-02-06",
@@ -4591,6 +6529,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ef6009d1e453c403e566": [
@@ -4601,7 +6542,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:efed33ea58c9afdc9dad": [
    "2026-07-20",
@@ -4611,7 +6555,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:f06cffb6362419239d00": [
    "2026-10-27",
@@ -4621,6 +6568,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f08c62b1fc19c6b6e768": [
@@ -4631,6 +6581,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f1db558ee31c44da5a9e": [
@@ -4641,6 +6594,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f2349fc870af784f6958": [
@@ -4651,6 +6607,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f2739546ef236724d96c": [
@@ -4661,6 +6620,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f3b6f0a130a4c0b1d26e": [
@@ -4671,6 +6633,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f5227fbe5fa009a08b1a": [
@@ -4681,6 +6646,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f53670ea3cc0a914f751": [
@@ -4691,7 +6659,10 @@
    "expense",
    false,
    false,
-   "WOONSTICHTING VOORBEELD"
+   "WOONSTICHTING VOORBEELD",
+   false,
+   [],
+   39922
   ],
   "bank:f53670ea3cc0a914f751#aflossing": [
    "2026-05-01",
@@ -4701,6 +6672,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f5b74d655c143cde648a": [
@@ -4711,6 +6685,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f621e3d470ca70e19004": [
@@ -4721,6 +6698,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f627d9646ee78ed1492c": [
@@ -4731,6 +6711,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f653f23c5d0e19bb31d1": [
@@ -4741,7 +6724,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000003|MDT-000003"
+   "INC|NL00ZZZ000000000003|MDT-000003",
+   false,
+   [],
+   null
   ],
   "bank:f68a95e5359fb0174420": [
    "2025-12-01",
@@ -4751,6 +6737,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f6c1c443b45e5d88d2a7": [
@@ -4761,7 +6750,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:f6e56285b12c9dd8cef2": [
    "2026-08-04",
@@ -4771,6 +6763,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f7c84894612087642806": [
@@ -4781,7 +6776,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000005|MDT-000005"
+   "INC|NL00ZZZ000000000005|MDT-000005",
+   false,
+   [],
+   null
   ],
   "bank:f7d0c447c83fad92f1a4": [
    "2026-05-27",
@@ -4791,7 +6789,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000006|MDT-000006"
+   "INC|NL00ZZZ000000000006|MDT-000006",
+   false,
+   [],
+   null
   ],
   "bank:f7ec19f013098066cbf1": [
    "2026-09-11",
@@ -4801,6 +6802,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f9be5b098af5422f1081": [
@@ -4811,6 +6815,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:f9d15a42696e2332ce53": [
@@ -4821,6 +6828,9 @@
    "transfer",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fa6f0345b18627dc39af": [
@@ -4831,6 +6841,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fbde68c2c11fb453921d": [
@@ -4841,6 +6854,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fc1e7c9a5de1f17e5815": [
@@ -4851,6 +6867,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fc3c81932db4f3571f66": [
@@ -4861,6 +6880,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fd07bdd2bd8175a45527": [
@@ -4871,6 +6893,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fda79caf5250d2ab2ed4": [
@@ -4881,6 +6906,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:fe8bb75740d608a23b33": [
@@ -4891,7 +6919,10 @@
    "expense",
    false,
    false,
-   "INC|NL00ZZZ000000000001|MDT-000001"
+   "INC|NL00ZZZ000000000001|MDT-000001",
+   false,
+   [],
+   null
   ],
   "bank:fea9cb3a632042d73770": [
    "2026-01-21",
@@ -4901,6 +6932,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "bank:ffef7704aff74b3ce539": [
@@ -4911,6 +6945,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "x-amex": [
@@ -4921,6 +6958,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "x-ruimte": [
@@ -4931,6 +6971,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "x-tab": [
@@ -4941,6 +6984,9 @@
    "income",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ],
   "x-unicode": [
@@ -4951,6 +6997,9 @@
    "expense",
    false,
    false,
+   null,
+   false,
+   [],
    null
   ]
  }

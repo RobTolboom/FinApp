@@ -207,6 +207,23 @@ class StoreTest(unittest.TestCase):
     def order(self):
         return [r["pattern"] for r in self.store.data()["own_rules"]]
 
+    def check_prediction(self, test_body, save):
+        """Testen voorspelt per uid wat Store.data na opslaan geeft, en slaat
+        zelf niets op. Werkt voor situaties met hooguit 10 wijzigingen."""
+        before = self.cats()
+        db_before = dump(self.db)
+        res = self.act(action="test", **test_body)
+        self.assertEqual(dump(self.db), db_before)
+        self.assertLessEqual(res["changed"], app.CHANGED_EXAMPLES)
+        save()
+        after = self.cats()
+        want = {u: after[u] for u in after if after[u][0] != before[u][0]}
+        got = {e["uid"]: (e["after"], e["after_reason"]) for e in res["examples"]}
+        self.assertEqual(got, want)
+        for e in res["examples"]:
+            self.assertEqual((e["before"], e["before_reason"]), before[e["uid"]])
+        return res
+
     # ------------------------------------------------------------ validatie
     def test_validation(self):
         bad = [
@@ -220,6 +237,11 @@ class StoreTest(unittest.TestCase):
             ({"pattern": "voorbeeld", "category": "Winkelen", "sign": "plus"}, "richting"),
             ({"pattern": 12, "category": "Winkelen"}, "Ongeldige waarde"),
             ({"pattern": "voorbeeld", "category": ["Winkelen"]}, "Ongeldige waarde"),
+            ({"pattern": "voorbeeld", "category": "Winkelen", "source": None}, "Ongeldige waarde"),
+            ({"pattern": "voorbeeld", "category": "Winkelen", "sign": None}, "Ongeldige waarde"),
+            ({"pattern": "voorbeeld", "category": "Winkelen", "mode": None}, "Ongeldige waarde"),
+            ({"pattern": "ß" * 51, "category": "Winkelen"}, "hooguit"),   # 102 tekens na casefold
+            ({"pattern": "a" + " " * 400 + "b", "category": "Winkelen"}, "hooguit"),
             ("voorbeeld", "Ongeldige regel"),
         ]
         for rule, msg in bad:
@@ -233,6 +255,9 @@ class StoreTest(unittest.TestCase):
         self.add("  voorbeeld  ", "Winkelen", source="amex", sign="out")
         self.assertEqual(self.sql("SELECT pattern, source, sign FROM own_rules ORDER BY sort")[2],
                          ("voorbeeld", "amex", "out"))
+        # witruimte binnenin telt bij de grens als één spatie en blijft bewaard
+        self.add("a" + " " * 100 + "b", "Winkelen")
+        self.assertEqual(self.sql("SELECT pattern FROM own_rules ORDER BY sort")[3][0], "a" + " " * 100 + "b")
 
     def test_unknown_action_and_id(self):
         rid = self.add("voorbeeld", "Winkelen")
@@ -240,6 +265,11 @@ class StoreTest(unittest.TestCase):
                           ({"action": "delete", "id": 999}, "Onbekende regel"),
                           ({"action": "delete", "id": True}, "Ongeldige regel"),
                           ({"action": "delete", "id": str(rid)}, "Ongeldige regel"),
+                          ({"action": "delete", "id": 0}, "Ongeldige regel"),
+                          ({"action": "delete", "id": 2 ** 63}, "Ongeldige regel"),
+                          ({"action": "delete", "id": 2 ** 63 - 1}, "Onbekende regel"),
+                          ({"action": "test", "id": None, "rule": {"pattern": "voorbeeld", "category": "Winkelen"}},
+                           "Ongeldige regel"),
                           ({"action": "move", "id": rid, "to": "boven"}, "Onbekende richting"),
                           ({"action": "update", "id": rid, "rule": {"pattern": "", "category": "Winkelen"}},
                            "minstens")):
@@ -363,6 +393,48 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(keys(), ["INC|NL00ZZZ000000000009|MDT-000009"])
 
     # ------------------------------------------------------------ testen
+    def test_prediction_add_and_update(self):
+        add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld Noord", "aankoop")
+        add_tx(self.db, "t2", "2026-03-02", -500, "Winkel Voorbeeld Zuid", "aankoop")
+        add_tx(self.db, "t3", "2026-03-03", 900, "Winkel Voorbeeld Zuid", "retour")
+        add_tx(self.db, "t4", "2026-03-04", -500, "Netflix", "abonnement")
+        rule = {"pattern": "winkel voorbeeld", "category": "Huis & tuin", "sign": "out"}
+        res = self.check_prediction({"rule": rule}, lambda: self.add(**rule))
+        self.assertEqual(res["changed"], 2)
+        rid = self.store.data()["own_rules"][0]["id"]
+        new = {"pattern": "voorbeeld zuid", "category": "Winkelen"}
+        res = self.check_prediction({"id": rid, "rule": new},
+                                    lambda: self.act(action="update", id=rid, rule=new))
+        self.assertEqual(res["changed"], 3)   # t1 valt terug, t2 en t3 worden Winkelen
+
+    def test_prediction_with_learned_home_and_vacation(self):
+        # Thuisstad wordt geleerd uit pinbetalingen buiten de vakantie; een betaling
+        # daar tijdens de vakantie is dus geen vakantie-uitgave
+        for i, m in enumerate(("01", "02", "03", "04")):
+            add_tx(self.db, "p%d" % i, "2026-%s-10" % m, -800, "Bakker Voorbeeld",
+                   "Bakker Voorbeeld  THUISSTAD  BEA Nr 1AB234 10.%s.26 09.00" % m, tx_type="pin")
+        add_tx(self.db, "v1", "2026-07-10", -900, "Bakker Voorbeeld",
+               "Bakker Voorbeeld  THUISSTAD  BEA Nr 1AB234 10.07.26 09.00", tx_type="pin")
+        add_tx(self.db, "v2", "2026-07-11", -1500, "Restaurant Voorbeeld",
+               "Restaurant Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 11.07.26 20.00", tx_type="pin")
+        self.store.vacation({"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"})
+        self.assertTrue(self.cats()["v2"][1].startswith("vakantie"))
+        self.assertFalse(self.cats()["v1"][1].startswith("vakantie"))
+        rule = {"pattern": "voorbeeld", "category": "Winkelen"}
+        res = self.check_prediction({"rule": rule}, lambda: self.add(**rule))
+        self.assertEqual(self.cats()["v2"], ("Winkelen", "eigen regel"))
+        self.assertGreater(res["changed"], 0)
+
+    def test_prediction_for_invalid_stored_rule(self):
+        add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
+        self.sql("INSERT INTO own_rules (mode, pattern, category, source, sign, sort) "
+                 "VALUES ('contains', 'winkel', 'Bestaat niet', '', '', 0)")
+        rid = self.store.data()["own_rules"][0]["id"]
+        new = {"pattern": "winkel", "category": "Huis & tuin"}
+        res = self.check_prediction({"id": rid, "rule": new},
+                                    lambda: self.act(action="update", id=rid, rule=new))
+        self.assertEqual((res["hits"], res["changed"]), (1, 1))
+
     def test_test_action_add(self):
         add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")
         add_tx(self.db, "t2", "2026-03-02", -500, "Winkel Voorbeeld", "aankoop", iban="NL00DEMO0000000002")
@@ -485,9 +557,29 @@ class RouteTest(unittest.TestCase):
     def test_size_limit(self):
         self.assertEqual(self.send("/api/rules", self.padded(app.RULES_MAX_BODY))[0], 200)
         self.assertEqual(self.send("/api/rules", self.padded(app.RULES_MAX_BODY + 1))[0], 413)
-        for bad in ("-1", "abc", "1e3", "+5"):
-            self.assertEqual(self.send("/api/rules", b"", length=bad)[0], 400, bad)
+        for bad in ("-1", "abc", "1e3", "+5", "", "9" * 5000):
+            self.assertEqual(self.send("/api/rules", b"", length=bad)[0], 400, bad[:10])
         self.assertEqual(len(self.store.data()["own_rules"]), 1)
+
+    def test_missing_or_double_length(self):
+        for lengths in ([], ["2", "2"]):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            self.addCleanup(c.close)
+            c.putrequest("POST", "/api/rules", skip_host=True, skip_accept_encoding=True)
+            c.putheader("Host", "127.0.0.1:%d" % self.port)
+            c.putheader("X-FinApp", "1")
+            for n in lengths:
+                c.putheader("Content-Length", n)
+            c.endheaders()
+            r = c.getresponse()
+            self.assertEqual(r.status, 400, lengths)
+            r.read()
+
+    def test_bad_json_gives_dutch_message(self):
+        for raw in (b"{", b"\xff\xfe", b"[" * 60000):
+            st, body = self.send("/api/rules", raw)
+            self.assertEqual(st, 400, raw[:5])
+            self.assertIn("geen geldige JSON", body["error"])
 
     def test_other_routes_keep_their_limit(self):
         # bulklabels sturen lange lijsten met uid's mee

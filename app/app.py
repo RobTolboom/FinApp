@@ -150,19 +150,23 @@ def validate_own_rule(rule, allowed):
         raise ValueError("Ongeldige regel")
 
     def text(key, default=""):
-        v = rule.get(key)
-        if v is None:
+        # de standaardwaarde alleen als het veld ontbreekt; null is ongeldig
+        if key not in rule:
             return default
+        v = rule[key]
         if not isinstance(v, str):
             raise ValueError("Ongeldige waarde voor %s" % key)
         return v
 
     if text("mode", "contains") != "contains":
         raise ValueError("Een eigen regel zoekt op tekst die in de tegenpartij of omschrijving voorkomt")
+    # opgeslagen zonder witruimte aan de randen; de grenzen gelden voor de
+    # genormaliseerde tekst, waarop ook gezocht wordt
     pattern = text("pattern").strip()
-    if len(engine.normalize_text(pattern)) < OWN_RULE_MIN:
+    norm = engine.normalize_text(pattern)
+    if len(norm) < OWN_RULE_MIN:
         raise ValueError("De tekst van een regel heeft minstens %d tekens" % OWN_RULE_MIN)
-    if len(pattern) > OWN_RULE_MAX:
+    if len(norm) > OWN_RULE_MAX or len(pattern) > 4 * OWN_RULE_MAX:
         raise ValueError("De tekst van een regel is hooguit %d tekens" % OWN_RULE_MAX)
     category = text("category")
     if category in default_rules.TX_ONLY:
@@ -689,7 +693,8 @@ class Store:
     @staticmethod
     def _rule_id(c, body):
         rid = body.get("id")
-        if isinstance(rid, bool) or not isinstance(rid, int):
+        # SQLite kent gehele getallen tot 2**63 - 1; daarbuiten geen query
+        if isinstance(rid, bool) or not isinstance(rid, int) or not 1 <= rid <= 2 ** 63 - 1:
             raise ValueError("Ongeldige regel")
         if not c.execute("SELECT 1 FROM own_rules WHERE id=?", (rid,)).fetchone():
             raise ValueError("Onbekende regel")
@@ -751,17 +756,20 @@ class Store:
     def _test_own_rule(self, body):
         """Wat verandert er als deze regel wordt toegevoegd (zonder id) of een
         bestaande regel vervangt (met id)? Slaat niets op."""
-        with self.conn() as c:
+        # Alle invoer onder het slot verzamelen, zodat een gelijktijdige
+        # schrijfactie geen halve toestand oplevert. Het rekenwerk daarna kan
+        # zonder slot.
+        with self.lock, self.conn() as c:
             cats = self.catalog(c)
             allowed = rule_categories(cats)
             new = validate_own_rule(body.get("rule"), allowed)
-            rid = self._rule_id(c, body) if body.get("id") is not None else None
+            rid = self._rule_id(c, body) if "id" in body else None
             rows = self._own_rules(c, allowed)
             txs = [dict(r) for r in c.execute("SELECT * FROM transactions ORDER BY date DESC, uid")]
             tx_ov = {r["uid"]: r["category"] for r in c.execute("SELECT * FROM tx_overrides")}
             m_rules = {r["key"]: r["category"] for r in c.execute("SELECT * FROM merchant_rules")}
             vacations = [dict(r) for r in c.execute("SELECT * FROM vacations ORDER BY start DESC")]
-        st = self.settings()
+            st = self.settings()
         # een nieuwe regel krijgt id 0; echte id's beginnen bij 1
         new_rule = dict(new, id=rid if rid is not None else 0)
         current = [r for r in rows if r["valid"]]
@@ -783,7 +791,8 @@ class Store:
             elif engine.own_rule_applies(rule, t):
                 blocked += 1
             if a[0] != b[0]:
-                changed.append({"date": t["date"], "counterparty": t["counterparty"] or "", "amount": t["amount"],
+                changed.append({"uid": t["uid"], "date": t["date"], "counterparty": t["counterparty"] or "",
+                                "amount": t["amount"],
                                 "before": b[0], "before_reason": b[1], "after": a[0], "after_reason": a[1]})
         return {"ok": True, "hits": hits, "blocked": blocked, "changed": len(changed),
                 "examples": changed[:CHANGED_EXAMPLES]}
@@ -1356,11 +1365,12 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 return self._send(403, {"error": "Ontbrekende header"})
             path = urlparse(self.path).path
             if path == "/api/rules":
-                # een kleine grens, en alleen een geldig, niet-negatief getal
-                raw_len = self.headers.get("Content-Length") or "0"
-                if not re.fullmatch(r"[0-9]+", raw_len):
+                # een kleine grens, en precies één geldig, niet-negatief getal
+                # van hooguit 8 cijfers (int() weigert heel lange getallen)
+                lens = self.headers.get_all("Content-Length") or []
+                if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,8}", lens[0].strip()):
                     return self._send(400, {"error": "Ongeldige lengte van het verzoek"})
-                if int(raw_len) > RULES_MAX_BODY:
+                if int(lens[0]) > RULES_MAX_BODY:
                     return self._send(413, {"error": "Verzoek te groot"})
             length = int(self.headers.get("Content-Length") or 0)
             if length > 50 * 1024 * 1024:
@@ -1370,7 +1380,11 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                 if path == "/api/import":
                     fname = unquote(self.headers.get("X-Filename") or "upload")
                     return self._send(200, store.import_file(fname, raw))
-                body = json.loads(raw or b"{}")
+                try:
+                    body = json.loads(raw or b"{}")
+                except (ValueError, RecursionError):
+                    # ook UnicodeDecodeError (een ValueError) en te diep geneste JSON
+                    return self._send(400, {"error": "Ongeldig verzoek: geen geldige JSON"})
                 if path == "/api/categorize":
                     return self._send(200, store.categorize(body["uid"], body.get("category"),
                                                             body.get("scope", "tx")))
