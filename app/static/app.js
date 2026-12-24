@@ -279,13 +279,19 @@ function render() {
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + S.tab));
   const empty = !S.data.transactions.length;
   $("#period").disabled = empty;
+  // de periodekeuze geldt niet voor het Jaaroverzicht: dat heeft een eigen jaarkeuze (#100)
+  const ownCtl = S.tab === "year" && !empty;
+  $("#period-box").hidden = ownCtl;
+  const ctl = $("#tabctl");
+  ctl.hidden = !ownCtl;
+  ctl.innerHTML = ownCtl ? yearPickHtml() : "";
   if (empty && !["import", "settings"].includes(S.tab)) {
     $("#tab-" + S.tab).innerHTML = `<div class="panel empty"><strong>Nog geen transacties</strong>
       Importeer eerst je exports van de bank en American Express.<br><br>
       <button class="primary" data-goto="import">Naar importeren</button></div>`;
     return;
   }
-  ({ overview: renderOverview, trends: renderTrends, projects: renderProjects, networth: renderNetworth, fixed: renderFixed, tx: renderTx, import: renderImport, settings: renderSettings })[S.tab]();
+  ({ overview: renderOverview, trends: renderTrends, year: renderYear, projects: renderProjects, networth: renderNetworth, fixed: renderFixed, tx: renderTx, import: renderImport, settings: renderSettings })[S.tab]();
 }
 
 /* ---------- Overzicht */
@@ -656,29 +662,6 @@ function renderTrends() {
   const catAvg = cat ? months.reduce((a, k) => a + catData[k], 0) / n : 0;
   const col = pickColor(pick, meta);
 
-  // 3. Vergelijking met dezelfde periode een jaar eerder
-  const prev = months.map((k) => addMonths(k, -12));
-  const prevSet = new Set(prev), curSet = new Set(months);
-  const cmp = Object.create(null);
-  for (const t of S.data.transactions) {
-    if (t.excluded || t.kind !== "expense") continue;
-    const k = monthKey(t.date);
-    const side = curSet.has(k) ? "cur" : prevSet.has(k) ? "prev" : null;
-    if (!side) continue;
-    const c = (cmp[t.category] = cmp[t.category] || { cur: 0, prev: 0 });
-    c[side] -= t.amount;
-  }
-  const src = S.data.sources;
-  const covered = (s) => !s || monthKey(s.from) <= prev[0];
-  const prevWarn = [];
-  if (!covered(src.bank)) prevWarn.push(`bank vanaf ${fmtDate(src.bank.from)}`);
-  if (!covered(src.amex)) prevWarn.push(`Amex vanaf ${fmtDate(src.amex.from)}`);
-  const rows = Object.entries(cmp).map(([c, v]) => ({ c, ...v, d: v.cur - v.prev }))
-    .filter((x) => Math.abs(x.d) >= 100).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 12);
-  const maxD = Math.max(1, ...rows.map((x) => Math.abs(x.d)));
-  const sumCur = Object.values(cmp).reduce((a, v) => a + v.cur, 0), sumPrev = Object.values(cmp).reduce((a, v) => a + v.prev, 0);
-  const pct = (a, b) => (b > 0 ? `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%` : "nieuw");
-
   $("#tab-trends").innerHTML = `
     <div class="panel">
       <div class="row" style="justify-content:space-between;align-items:baseline">
@@ -700,40 +683,15 @@ function renderTrends() {
       <p class="muted" style="font-size:12px;margin:8px 0 0">Beweeg over een maand voor het overschot. Uitgesloten posten (auto, schenkingen) tellen niet mee.</p>
     </div>
 
-    <div class="grid2">
-      <div class="panel">
-        <div class="row" style="justify-content:space-between">
-          <h2 style="margin:0">Categorie door de tijd</h2>
-          <select id="trend-cat">${groupedOptions(shownCats, S.trendCat, { groups: true })}</select>
-        </div>
-        <p class="muted" style="font-size:12.5px;margin:6px 0 10px">${cat ? `Gemiddeld ${eur(catAvg, 1)} per maand, ${eur(catAvg * 12, 1)} per jaar` : ""}</p>
-        ${cat ? barChart(months, [{ name: cat, data: catData, cls: "bar-cat", color: col }], { label: cat + " per maand", avg: catAvg, h: 210 }) : ""}
-        <p style="margin:8px 0 0"><button class="link small" data-cat="${esc(S.trendCat || "")}">Transacties bekijken</button></p>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Categorie door de tijd</h2>
+        <select id="trend-cat">${groupedOptions(shownCats, S.trendCat, { groups: true })}</select>
       </div>
-
-      <div class="panel">
-        <h2>Vergeleken met een jaar eerder</h2>
-        <p class="muted" style="font-size:12.5px;margin:-4px 0 10px">${monthLabel(r.from)} t/m ${monthLabel(r.to)} tegenover ${monthLabel(prev[0])} t/m ${monthLabel(prev[prev.length - 1])}.
-          Totaal ${eur(sumCur, 1)} tegenover ${eur(sumPrev, 1)} (${pct(sumCur, sumPrev)}).</p>
-        ${prevWarn.length ? `<div class="notice">De vergelijkingsperiode is onvolledig (${esc(prevWarn.join(", "))}); verschillen kunnen vertekend zijn.</div>` : ""}
-        <div class="legend"><span><i class="sw-exp"></i>Meer uitgegeven</span><span><i class="sw-inc"></i>Minder uitgegeven</span></div>
-        <table class="cmp">
-          <tr><th>Categorie</th><th class="num">Jaar eerder</th><th class="num">Nu</th><th style="width:34%">Verschil</th></tr>
-          ${rows.map((x) => {
-            const w = (Math.abs(x.d) / maxD) * 50;
-            const bar = x.d >= 0
-              ? `<span class="dbar up" style="left:50%;width:${w}%"></span>`
-              : `<span class="dbar down" style="left:${50 - w}%;width:${w}%"></span>`;
-            return `<tr class="catlink" data-cat="${esc("c:" + x.c)}" title="${esc(x.c)}: ${eur(x.prev)} → ${eur(x.cur)}">
-              <td><span class="dot" style="background:${(meta[x.c] || {}).color || "#999"}"></span>${esc(x.c)}</td>
-              <td class="num muted">${eur(x.prev, 1)}</td><td class="num">${eur(x.cur, 1)}</td>
-              <td><div class="dtrack"><span class="dmid"></span>${bar}</div>
-                <div class="dval ${x.d >= 0 ? "up" : "down"}">${x.d >= 0 ? "+" : "−"}${eur(Math.abs(x.d), 1).replace("-", "")} · ${pct(x.cur, x.prev)}</div></td></tr>`;
-          }).join("") || '<tr><td colspan="4" class="muted">Geen noemenswaardige verschillen.</td></tr>'}
-        </table>
-      </div>
-    </div>
-    ${yearReview()}`;
+      <p class="muted" style="font-size:12.5px;margin:6px 0 10px">${cat ? `Gemiddeld ${eur(catAvg, 1)} per maand, ${eur(catAvg * 12, 1)} per jaar` : ""}</p>
+      ${cat ? barChart(months, [{ name: cat, data: catData, cls: "bar-cat", color: col }], { label: cat + " per maand", avg: catAvg, h: 210 }) : ""}
+      <p style="margin:8px 0 0"><button class="link small" data-cat="${esc(S.trendCat || "")}">Transacties bekijken</button></p>
+    </div>`;
 }
 
 
@@ -830,6 +788,32 @@ function monthEnd(k) {
   return `${k}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
 }
 
+/* Vermogen aan het eind van maand k (in de lopende maand: vandaag). Per
+   rekening het saldo (null als het nog niet bekend is: de reeks begint bij de
+   eerste transactie), per post de laatst ingevoerde waarde (null als die er
+   toen nog niet was), de restschuld van de hypotheek (null zonder
+   leningdelen; 0 vóór de start) en de totalen. Onbekende delen tellen in de
+   totalen als 0, zoals in de grafiek; 'complete' zegt of alle rekeningen een
+   bekend saldo hadden. Gebruikt door Vermogen en het Jaaroverzicht (#100). */
+function networthAt(k, today = localToday()) {
+  const nw = S.data.networth || { accounts: [], assets: [] };
+  const accts = nw.accounts || [], assets = nw.assets || [];
+  const mbal = (S.data.mortgage || {}).monthly_balance || {};
+  const hasMort = Object.keys(mbal).length > 0;
+  const day = k === today.slice(0, 7) ? today : monthEnd(k);
+  const accounts = accts.map((a) => ({ account: a.account, value: k in a.monthly ? a.monthly[k] : null }));
+  const posts = assets.map((a) => ({ id: a.id, name: a.name, side: a.side, value: valueAt(a.valuations, day) }));
+  const mortgage = hasMort ? mbal[k] || 0 : null;
+  let assetsSum = 0, debt = mortgage || 0;
+  accounts.forEach((a) => (assetsSum += a.value || 0));
+  posts.forEach((p) => {
+    if (p.value == null) return;
+    if (p.side === "schuld") debt += p.value; else assetsSum += p.value;
+  });
+  return { k, accounts, posts, mortgage, assetsSum, debt, net: assetsSum - debt,
+    complete: accounts.every((a) => a.value != null) };
+}
+
 function renderNetworth() {
   const nw = S.data.networth || { accounts: [], assets: [] };
   const today = localToday();
@@ -840,18 +824,7 @@ function renderNetworth() {
   // onderdeel dat later begint, telt mee vanaf zijn eerste waarde.
   const starts = [...accts.map((a) => Object.keys(a.monthly)[0]), ...assets.filter((a) => a.valuations.length).map((a) => a.valuations[0].date.slice(0, 7))].filter(Boolean).sort();
   const months = starts.length ? monthsBetween(starts[0], today.slice(0, 7)) : [];
-  const series = months.map((k) => {
-    const day = k === today.slice(0, 7) ? today : monthEnd(k);
-    let assetsSum = 0, debt = 0;
-    accts.forEach((a) => (assetsSum += a.monthly[k] || 0));
-    if (hasMort) debt += mbal[k] || 0;
-    assets.forEach((a) => {
-      const v = valueAt(a.valuations, day);
-      if (v == null) return;
-      if (a.side === "schuld") debt += v; else assetsSum += v;
-    });
-    return { k, assetsSum, debt, net: assetsSum - debt };
-  });
+  const series = months.map((k) => networthAt(k, today));
   const last = series[series.length - 1];
   const yearAgo = series.find((s) => s.k === addMonths(today.slice(0, 7), -12));
   const nowRows = [
@@ -1020,78 +993,464 @@ function lineChart(series) {
   return s + "</svg>";
 }
 
-/* ---------- Jaaroverzicht (in Trends) */
+/* ---------- Jaaroverzicht (#100) */
 
-function yearReview() {
-  const years = [...new Set(S.data.transactions.map((t) => t.date.slice(0, 4)))].sort().reverse();
-  if (!years.length) return "";
-  if (!S.reviewYear || !years.includes(S.reviewYear)) S.reviewYear = years[0];
-  const Y = S.reviewYear;
-  const meta = catMeta();
-  const tx = S.data.transactions.filter((t) => t.date.startsWith(Y) && !t.excluded);
-  const exp = tx.filter((t) => t.kind === "expense"), inc = tx.filter((t) => t.kind === "income");
-  const E = exp.reduce((a, t) => a - t.amount, 0), I = inc.reduce((a, t) => a + t.amount, 0);
-  const months = [...new Set(tx.map((t) => monthKey(t.date)))].sort();
-  const perMonth = {};
-  exp.forEach((t) => (perMonth[monthKey(t.date)] = (perMonth[monthKey(t.date)] || 0) - t.amount));
-  const mSorted = Object.entries(perMonth).sort((a, b) => b[1] - a[1]);
-  const merch = {};
-  exp.forEach((t) => {
-    const k = t.merchant_key;
-    const m = (merch[k] = merch[k] || { name: t.counterparty, n: 0, s: 0, cat: t.category });
-    m.n++; m.s -= t.amount;
-  });
-  const topMerch = Object.values(merch).sort((a, b) => b.s - a.s).slice(0, 10);
-  const topTx = exp.filter((t) => !t.group).sort((a, b) => a.amount - b.amount).slice(0, 8);
-  // stijgers en dalers t.o.v. vorig jaar, over dezelfde maanden
+const MONTHS_FULL = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+const YEAR = {
+  gifts: "Schenkingen & giften", decl: "Declaraties werkgever", charity: "Goede doelen",
+  care: ["Zorgkosten", "Tandarts", "Brillen & lenzen"], taxIn: "Belastingdienst & toeslagen",
+  before: ["Reizen", "Overnachtingen"], there: "Uitgaven op vakantie", refunds: "Terugbetalingen (Tikkie e.d.)",
+};
+const monthName = (k) => MONTHS_FULL[+k.slice(5, 7) - 1];
+const monthsText = (list) => (list.length === 1 ? monthName(list[0]) : `${monthName(list[0])} t/m ${monthName(list[list.length - 1])}`);
+
+/* De jaren met gegevens, nieuwste eerst. */
+function yearChoices() {
+  return [...new Set(S.data.transactions.map((t) => t.date.slice(0, 4)))].sort().reverse();
+}
+
+/* Welke maanden van jaar Y meetellen (keuze 1 in het plan): van januari, of
+   de eerste maand met gegevens, tot en met de laatste volledige maand, met
+   dezelfde grens als Per kalenderjaar. 'partial' zijn de onvolledige maanden
+   van dat jaar, 'common' de maandnummers ("01".."12") die in Y en Y−1 allebei
+   volledig zijn: alleen daarover gaat de vergelijking met het vorige jaar. */
+function yearMonths(Y) {
+  const d = S.data, txs = d.transactions;
+  const firstKey = monthKey(txs[txs.length - 1].date), endKey = monthKey(d.end_date);
+  const lastFull = lastFullMonth(coverageEnd().through);
+  const span = (y) => {
+    const from = `${y}-01` < firstKey ? firstKey : `${y}-01`, to = `${y}-12` < lastFull ? `${y}-12` : lastFull;
+    return from <= to ? monthsBetween(from, to) : [];
+  };
   const prevY = String(+Y - 1);
-  const mset = new Set(months.map((k) => k.slice(5)));
-  const catNow = {}, catPrev = {};
-  exp.forEach((t) => (catNow[t.category] = (catNow[t.category] || 0) - t.amount));
-  S.data.transactions.filter((t) => t.date.startsWith(prevY) && !t.excluded && t.kind === "expense" && mset.has(t.date.slice(5, 7)))
-    .forEach((t) => (catPrev[t.category] = (catPrev[t.category] || 0) - t.amount));
-  const hasPrev = Object.keys(catPrev).length > 0;
-  const deltas = Object.keys({ ...catNow, ...catPrev }).map((c) => ({ c, d: (catNow[c] || 0) - (catPrev[c] || 0) }));
-  const up = deltas.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 4);
-  const down = deltas.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 4);
-  const labelsY = (S.data.labels || []).map((l) => ({ l, s: labelStats(l.id) })).filter(({ s }) => s.from && s.from.startsWith(Y) || (s.to && s.to.startsWith(Y)));
+  const months = span(Y), prevMonths = span(prevY);
+  const prevNums = new Set(prevMonths.map((k) => k.slice(5)));
+  const partStart = addMonths(lastFull, 1) > `${Y}-01` ? addMonths(lastFull, 1) : `${Y}-01`;
+  const partEnd = `${Y}-12` < endKey ? `${Y}-12` : endKey;
+  const partial = partStart <= partEnd ? monthsBetween(partStart, partEnd) : [];
+  return { Y, prevY, months, prevMonths, partial, lastFull, common: months.map((k) => k.slice(5)).filter((m) => prevNums.has(m)) };
+}
 
-  return `<div class="panel">
-    <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">Jaaroverzicht</h2>
-      <select id="review-year">${years.map((y) => `<option ${y === Y ? "selected" : ""}>${y}</option>`).join("")}</select>
-    </div>
-    <p class="muted" style="font-size:12.5px;margin:6px 0 12px">${months.length < 12 ? `Gegevens over ${months.length} maanden (${monthLabel(months[0])} t/m ${monthLabel(months[months.length - 1])}). ` : ""}Uitgesloten posten tellen niet mee.</p>
-    <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
-      <div class="kpi"><div class="l">Uitgaven</div><div class="v" style="font-size:20px">${eur(E, 1)}</div></div>
-      <div class="kpi"><div class="l">Inkomsten</div><div class="v" style="font-size:20px">${eur(I, 1)}</div></div>
-      <div class="kpi"><div class="l">${isDeficit(I - E) ? "Tekort" : "Overschot"}</div><div class="v ${isDeficit(I - E) ? "deficit" : "surplus"}" style="font-size:20px">${eur(balanceShown(I - E), 1)}</div><div class="h">${I > 0 ? Math.round((balanceShown(I - E) / I) * 100) + (isDeficit(I - E) ? "% meer uitgegeven dan binnengekomen" : "% van de inkomsten") : ""}</div></div>
-      <div class="kpi"><div class="l">Duurste maand</div><div class="v" style="font-size:20px">${mSorted[0] ? monthLabel(mSorted[0][0]) : "–"}</div>
-        <div class="h">${mSorted[0] ? eur(mSorted[0][1], 1) + (mSorted.length > 1 ? ` · zuinigste: ${monthLabel(mSorted[mSorted.length - 1][0])} ${eur(mSorted[mSorted.length - 1][1], 1)}` : "") : ""}</div></div>
-    </div>
-    <div class="grid3">
-      <div>
-        <h3>Meeste uitgegeven bij</h3>
-        <table class="compact">${topMerch.map((m, i) => `<tr><td class="muted num" style="width:22px;text-align:left">${i + 1}</td>
-          <td><span class="dot" style="background:${(meta[m.cat] || {}).color || "#999"}"></span>${esc(m.name)} <span class="muted" style="font-size:12px">${m.n}×</span></td>
-          <td class="num">${eur(m.s, 1)}</td></tr>`).join("")}</table>
+/* Alle bedragen van het Jaaroverzicht in één ronde over de transacties,
+   volgens de rekenregels in het plan: uitgaven −Σ amount, inkomsten Σ amount,
+   uitgesloten posten en overboekingen tellen niet mee in de gewone cijfers. */
+function yearSums(ym) {
+  const { Y, prevY } = ym;
+  const cur = new Set(ym.months), prev = new Set(ym.prevMonths);
+  const comCur = new Set(ym.common.map((m) => `${Y}-${m}`)), comPrev = new Set(ym.common.map((m) => `${prevY}-${m}`));
+  const r = {
+    exp: 0, inc: 0, expByMonth: {}, prevExpByMonth: {}, cat: Object.create(null), incCat: Object.create(null),
+    excl: { n: 0, total: 0, cats: new Set() }, gifts: 0, decl: { n: 0, total: 0 },
+    charity: 0, care: 0, taxIn: 0, merch: {}, oneoff: [], labels: {},
+  };
+  ym.months.forEach((k) => (r.expByMonth[k] = 0));
+  ym.prevMonths.forEach((k) => (r.prevExpByMonth[k] = 0));
+  const careSet = new Set(YEAR.care);
+  for (const t of S.data.transactions) {
+    const k = monthKey(t.date), inCur = cur.has(k), inPrev = prev.has(k);
+    if (!inCur && !inPrev) continue;
+    // projecten: zoals op het tabblad Projecten tellen uitgesloten posten mee
+    if (inCur && t.labels && t.labels.length) {
+      for (const id of t.labels) {
+        const l = (r.labels[id] = r.labels[id] || { cost: 0, refunds: 0 });
+        if (t.kind === "expense") l.cost -= t.amount;
+        else if (t.kind === "income" && t.category === YEAR.refunds) l.refunds += t.amount;
+      }
+    }
+    if (inCur && t.category === YEAR.gifts && t.amount > 0) r.gifts += t.amount;
+    if (t.excluded) {
+      if (inCur && t.kind === "expense") { r.excl.n++; r.excl.total -= t.amount; r.excl.cats.add(t.category); }
+      continue;
+    }
+    const com = comCur.has(k) ? "cur" : comPrev.has(k) ? "prev" : null;
+    if (t.kind === "expense") {
+      const v = -t.amount;
+      if (inPrev) r.prevExpByMonth[k] += v;
+      if (com) (r.cat[t.category] = r.cat[t.category] || { cur: 0, prev: 0 })[com] += v;
+      if (!inCur) continue;
+      r.exp += v; r.expByMonth[k] += v;
+      if (t.category === YEAR.decl) { r.decl.n++; r.decl.total += v; }
+      if (t.category === YEAR.charity) r.charity += v;
+      if (careSet.has(t.category)) r.care += v;
+      const m = (r.merch[t.merchant_key] = r.merch[t.merchant_key] || { name: t.counterparty, n: 0, s: 0, cat: t.category });
+      m.n++; m.s += v;
+      if (!t.group && t.amount < 0) r.oneoff.push(t);
+    } else if (t.kind === "income") {
+      if (com) (r.incCat[t.category] = r.incCat[t.category] || { cur: 0, prev: 0 })[com] += t.amount;
+      if (!inCur) continue;
+      r.inc += t.amount;
+      if (t.category === YEAR.taxIn && t.amount > 0) r.taxIn += t.amount;
+    }
+  }
+  r.oneoff.sort((a, b) => a.amount - b.amount);
+  return r;
+}
+
+/* Vermogen begin en eind (keuze in het plan): 31 december van het vorige
+   jaar en het eind van de laatste meetellende maand. */
+function networthYear(ym) {
+  const nw = S.data.networth || { accounts: [], assets: [] };
+  const hasMort = Object.keys((S.data.mortgage || {}).monthly_balance || {}).length > 0;
+  if (!(nw.accounts || []).length && !(nw.assets || []).length && !hasMort) return null;
+  const today = localToday(), endK = ym.months[ym.months.length - 1];
+  const a = networthAt(`${ym.prevY}-12`, today), b = networthAt(endK, today);
+  const sum = (x) => (x.accounts.length && x.accounts.every((r) => r.value != null) ? x.accounts.reduce((s, r) => s + r.value, 0) : null);
+  const rows = [];
+  if (a.accounts.length && (sum(a) != null || sum(b) != null)) rows.push({ name: "Rekeningen", begin: sum(a), end: sum(b), side: "bezit" });
+  // een post die er toen nog niet was, telt als 0; bestond hij op geen van beide momenten, dan valt hij weg
+  b.posts.forEach((p, i) => {
+    if (p.value != null || a.posts[i].value != null) rows.push({ name: p.name, begin: a.posts[i].value || 0, end: p.value || 0, side: p.side });
+  });
+  if (b.mortgage != null) rows.push({ name: "Hypotheek (restschuld)", begin: a.mortgage, end: b.mortgage, side: "schuld" });
+  if (!rows.length) return null;
+  const endDay = endK === today.slice(0, 7) ? today : monthEnd(endK);
+  return { rows, begin: a.complete ? a.net : null, end: b.complete ? b.net : null, endDay };
+}
+
+/* Rente over het hele kalenderjaar, aflossing (met correcties) van januari
+   tot en met de laatste meetellende maand (keuze 3). */
+function mortgageYear(ym) {
+  const m = S.data.mortgage || {};
+  if (!(m.parts || []).length) return null;
+  const endK = ym.months[ym.months.length - 1];
+  let interest = 0, repaid = 0;
+  for (const [k, v] of Object.entries(m.interest_by_month || {})) if (k.slice(0, 4) === ym.Y) interest += v;
+  for (const [k, v] of Object.entries(m.repaid_by_month || {})) if (k.slice(0, 4) === ym.Y && k <= endK) repaid += v;
+  return { interest, repaid, partial: endK < `${ym.Y}-12` };
+}
+
+/* Vaste lasten aan het eind van het jaar tegenover eind vorig jaar (keuzes 7
+   en 8). Het jaar van de nieuwste gegevens gebruikt de huidige stand, eerdere
+   jaren de stand op 31 december uit de server. Vergeleken wordt alleen als de
+   gegevens het hele vorige jaar beslaan. */
+function fixedYear(ym) {
+  const d = S.data, newest = d.end_date.slice(0, 4);
+  const at = (y) => (y === newest ? d.recurring : (d.recurring_year_end || {})[y]);
+  const now = at(ym.Y) || [];
+  const firstKey = monthKey(d.transactions[d.transactions.length - 1].date);
+  // vergelijken vraagt minstens vier maanden in het vorige jaar (september
+  // t/m december), genoeg om maandelijkse lasten te herkennen
+  const before = firstKey <= `${ym.prevY}-09` ? at(ym.prevY) || null : null;
+  // begint de reeks pas in de loop van het vorige jaar, dan kon een jaarlijkse
+  // last daar nog niet herkend worden: 'nieuw' alleen met een eerste betaling in Y
+  const partPrev = firstKey > `${ym.prevY}-01`;
+  const total = (list) => list.filter((x) => x.active).reduce((a, x) => a + x.monthly, 0);
+  const out = { total: total(now), peil: ym.Y === newest ? d.end_date : `${ym.Y}-12-31`, before: null, partPrev, since: firstKey, added: [], back: [], stopped: [], dearer: [] };
+  if (!before) return out;
+  out.before = total(before);
+  const bKey = new Map(before.map((x) => [x.key, x])), bMerch = new Set(before.map((x) => x.merchant_key));
+  const yearStart = `${ym.Y}-01-01`;
+  for (const x of now) {
+    const b = bKey.get(x.key);
+    if (!b) {
+      // een andere indeling in bedragclusters: geen betrouwbare overeenkomst
+      if (x.active && x.last >= yearStart && !bMerch.has(x.merchant_key) && (!partPrev || x.first >= yearStart)) out.added.push(x);
+      continue;
+    }
+    if (x.active && !b.active && x.last >= yearStart) out.back.push(x);
+    if (!x.active && b.active) out.stopped.push(x);
+    if (x.active && b.active && x.period === b.period && x.amount > b.amount)
+      out.dearer.push({ x, old: b.amount, perYear: Math.round((x.amount - b.amount) * x.per_year) });
+  }
+  // actief eind vorig jaar en nu niet meer herkend telt niet als gestopt: een
+  // verdwenen sleutel is onzeker (bijvoorbeeld een andere clusterindeling)
+  out.dearer.sort((a, b) => b.perYear - a.perYear);
+  out.added.sort((a, b) => b.monthly - a.monthly);
+  return out;
+}
+
+/* Vakanties die in jaar Y beginnen (keuze 4): vooraf zijn Reizen en
+   Overnachtingen strikt vóór de start, bij de eerstvolgende vakantie binnen
+   365 dagen; ter plaatse is Uitgaven op vakantie binnen de periode, in
+   volledige maanden. Elke transactie telt bij hoogstens één vakantie. */
+function vacationsYear(ym) {
+  const vacs = (S.data.vacations || []).slice().sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
+  if (!vacs.length) return [];
+  const before = new Set(YEAR.before);
+  const costs = new Map(vacs.map((v) => [v, { before: 0, there: 0 }]));
+  for (const t of S.data.transactions) {
+    if (t.excluded || t.kind !== "expense") continue;
+    if (before.has(t.category)) {
+      const v = vacs.find((x) => x.start > t.date);
+      if (v && dayDiff(t.date, v.start) <= 365) costs.get(v).before -= t.amount;
+    } else if (t.category === YEAR.there && monthKey(t.date) <= ym.lastFull) {
+      const v = vacs.find((x) => x.start <= t.date && t.date <= x.end);
+      if (v) costs.get(v).there -= t.amount;
+    }
+  }
+  return vacs.filter((v) => v.start.slice(0, 4) === ym.Y).map((v) => ({ v, ...costs.get(v) }))
+    .filter((x) => x.before || x.there);
+}
+
+/* Meldingen bij onvolledige bronnen: een bron die later begint of eerder
+   eindigt dan de maanden die meetellen of worden vergeleken. Een bron
+   waarvan alle rekeningen zijn afgesloten, mag eerder eindigen. */
+function yearWarnings(ym) {
+  const s = S.data.sources || {}, w = [];
+  if (!ym.months.length) return w;
+  const first = ym.months[0], last = ym.months[ym.months.length - 1];
+  const cmpFirst = ym.common.length ? `${ym.prevY}-${ym.common[0]}` : null;
+  for (const [name, src, key] of [["Bank", s.bank, "bank"], ["Amex", s.amex, "amex"]]) {
+    if (!src) continue;
+    const accts = (S.data.accounts || []).filter((a) => a.source === key);
+    const open = accts.filter((a) => !a.closed), closed = accts.length && !open.length;
+    // zoals coverageEnd: de nieuwste open rekening, zodat een afgesloten kaart
+    // met recente posten een achterlopende open kaart niet verbergt
+    const to = open.length ? open.map((a) => a.to).sort().pop() : src.to;
+    if (monthKey(src.from) > first)
+      w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de maanden daarvoor missen die posten.`);
+    else if (cmpFirst && monthKey(src.from) > cmpFirst)
+      w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de vergelijking met ${ym.prevY} is daardoor vertekend.`);
+    // een bron die een paar dagen voor het maandeinde ophoudt, valt al onder
+    // de grens van de laatste volledige maand; dit gaat over een stilgevallen bron
+    if (!closed && monthKey(to) < last)
+      w.push(`${name}-gegevens lopen tot ${fmtDate(to)}; latere maanden missen die posten.`);
+  }
+  return w;
+}
+
+const pctChange = (cur, prev) => (prev > 0 ? `${cur >= prev ? "+" : "−"}${Math.abs(Math.round(((cur - prev) / prev) * 100))}%` : cur > 0 ? "nieuw" : "–");
+const money = (v) => (v < 0 ? "−" + eur(-v, 1) : eur(v, 1));
+const signed = (v, round = 1) => (v === 0 ? "gelijk" : `${v > 0 ? "+" : "−"}${eur(Math.abs(v), round)}`);
+
+/* Maandritme: per maand de uitgaven van Y naast die van Y−1. */
+function yearBars(ym, sums) {
+  const W = 1120, H = 222, pl = 64, pr = 16, pt = 12, pb = 26;
+  const curK = (m) => `${ym.Y}-${m}`, prevK = (m) => `${ym.prevY}-${m}`;
+  const nums = MONTHS.map((_, i) => String(i + 1).padStart(2, "0"));
+  const val = (map, k) => (k in map ? map[k] : null);
+  const all = nums.flatMap((m) => [val(sums.expByMonth, curK(m)) || 0, val(sums.prevExpByMonth, prevK(m)) || 0]);
+  const { step, top } = axisScale(Math.max(1, ...all));
+  // een maand met meer terugbetaald dan uitgegeven krijgt een staaf onder de nullijn
+  const bottom = -Math.ceil(-Math.min(0, ...all) / step) * step;
+  const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - bottom));
+  const bar = (cls, x, v) => `<rect class="${cls}" x="${x}" y="${Math.min(y(v), y(0))}" width="${bw}" height="${Math.abs(y(0) - y(v))}" rx="2"/>`;
+  const cw = (W - pl - pr) / 12, bw = Math.min(28, cw * 0.32);
+  const part = new Set(ym.partial);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand in ${ym.Y} naast ${ym.prevY}">`;
+  for (let v = bottom; v <= top; v += step) {
+    s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
+    s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
+  }
+  nums.forEach((m, i) => {
+    const x0 = pl + cw * i + cw / 2 - bw - 1, a = val(sums.prevExpByMonth, prevK(m)), b = val(sums.expByMonth, curK(m));
+    const tip = `${MONTHS_FULL[i]}: ${ym.prevY} ${a == null ? "geen gegevens" : eur(a)}, ${ym.Y} ${b == null ? (part.has(curK(m)) ? "onvolledig" : "nog geen gegevens") : eur(b)}`;
+    s += `<g class="hover"><title>${esc(tip)}</title><rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
+    if (a) s += bar("bar-prev", x0, a);
+    if (b) s += bar("bar-exp", x0 + bw + 2, b);
+    // boven de staaf van het vorige jaar, zodat de tekst die niet raakt
+    else if (b == null) s += `<text x="${x0 + bw + 2}" y="${(a > 0 ? y(a) : y(0)) - 6}" text-anchor="middle" class="barnote">${part.has(curK(m)) ? "onvolledig" : "nog geen"}</text>`;
+    s += `</g><text x="${pl + cw * i + cw / 2}" y="${H - 8}" text-anchor="middle">${MONTHS[i]}</text>`;
+  });
+  return s + "</svg>";
+}
+
+/* De jaarkeuze in de kop, op de plek van de periodekeuze. */
+function yearPickHtml() {
+  const years = yearChoices();
+  if (!S.year || !years.includes(S.year)) S.year = years[0];
+  return `<label for="year-pick">Jaar</label><select id="year-pick">${years.map((y) => `<option value="${esc(y)}" ${y === S.year ? "selected" : ""}>${esc(y)}</option>`).join("")}</select>`;
+}
+
+function renderYear() {
+  const years = yearChoices();
+  if (!S.year || !years.includes(S.year)) S.year = years[0];
+  const Y = S.year, ym = yearMonths(Y), el = $("#tab-year");
+  if (!ym.months.length) {
+    el.innerHTML = `<div class="panel"><h2>Jaaroverzicht ${esc(Y)}</h2>
+      <p class="muted">Nog geen volledige maand in ${esc(Y)}. Het overzicht begint zodra de eerste maand compleet is${years.includes(ym.prevY) ? `; kies hierboven eventueel ${esc(ym.prevY)}` : ""}.</p></div>`;
+    return;
+  }
+  const meta = catMeta(), sections = S.data.sections || [];
+  const sums = yearSums(ym), per = esc(`y${Y}`);
+  const full = ym.months.length === 12;
+  const periodTxt = full ? `heel ${Y}` : `${monthsText(ym.months)} ${Y} · gegevens over ${ym.months.length} ${ym.months.length === 1 ? "maand" : "maanden"}`;
+  const net = sums.inc - sums.exp;
+  const mSorted = ym.months.map((k) => [k, sums.expByMonth[k]]).sort((a, b) => b[1] - a[1]);
+  const cmpTxt = ym.common.length ? monthsText(ym.common.map((m) => `${Y}-${m}`)) : "";
+  const partCmp = ym.common.length < ym.months.length || ym.common.length < 12;
+  const link = (cat, label = "Transacties bekijken") => `<button class="link small" data-cat="${esc(cat)}" data-period="${per}">${esc(label)}</button>`;
+
+  // 3. per hoofdgroep over dezelfde maanden
+  const open = S.openYearGroups || (S.openYearGroups = new Set());
+  const groups = sections.filter((g) => g.kind === "expense").map((g) => {
+    const cats = Object.keys(sums.cat).filter((c) => sectionOf(c, meta) === g.name).map((c) => ({ c, ...sums.cat[c] }))
+      .sort((a, b) => b.cur - a.cur || b.prev - a.prev);
+    const cur = cats.reduce((a, x) => a + x.cur, 0), prev = cats.reduce((a, x) => a + x.prev, 0);
+    return { g, cats, cur, prev, d: cur - prev };
+  }).filter((x) => x.cats.some((c) => c.cur || c.prev)).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  const totCur = groups.reduce((a, x) => a + x.cur, 0), totPrev = groups.reduce((a, x) => a + x.prev, 0);
+  const maxD = Math.max(1, ...groups.map((x) => Math.abs(x.d)));
+  const groupRows = groups.map((x) => {
+    const w = (Math.abs(x.d) / maxD) * 50, isOpen = open.has(x.g.name);
+    const bar = x.d > 0 ? `<span class="dbar up" style="left:50%;width:${w}%"></span>` : x.d < 0 ? `<span class="dbar down" style="left:${50 - w}%;width:${w}%"></span>` : "";
+    return `<tr class="${isOpen ? "open" : ""}"><td><button class="grouptoggle" data-yeargroup="${esc(x.g.name)}" aria-expanded="${isOpen}"><span class="caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span><span class="dot" style="background:${x.g.color}"></span>${esc(x.g.name)}</button></td>
+      <td class="num muted">${eur(x.prev, 1)}</td><td class="num">${eur(x.cur, 1)}</td>
+      <td><div class="dtrack"><span class="dmid"></span>${bar}</div><div class="dval ${x.d > 0 ? "up" : x.d < 0 ? "down" : ""}">${x.d ? `${signed(x.d)} · ${pctChange(x.cur, x.prev)}` : "gelijk"}</div></td></tr>` +
+      (isOpen ? x.cats.map((c) => `<tr class="sub"><td><span class="dot" style="background:${(meta[c.c] || {}).color || "#999"}"></span>${esc(c.c)}</td>
+        <td class="num muted">${eur(c.prev, 1)}</td><td class="num">${eur(c.cur, 1)}</td>
+        <td class="chg ${c.cur > c.prev ? "up" : c.cur < c.prev ? "down" : ""}">${signed(c.cur - c.prev)}</td></tr>`).join("") +
+        `<tr class="sub"><td colspan="4">${link("g:" + x.g.name)}</td></tr>` : "");
+  }).join("");
+
+  // 4. inkomsten per bron, in de volgorde van de categorieën
+  const incRows = S.data.categories.filter((c) => c.kind === "income" && c.name !== YEAR.gifts && sums.incCat[c.name])
+    .map((c) => ({ c: c.name, ...sums.incCat[c.name] })).filter((x) => x.cur || x.prev);
+
+  const nw = networthYear(ym), mort = mortgageYear(ym), fx = fixedYear(ym), vacs = vacationsYear(ym);
+  const warns = yearWarnings(ym);
+  const projects = (S.data.labels || []).filter((l) => sums.labels[l.id]).map((l) => ({ l, net: sums.labels[l.id].cost - sums.labels[l.id].refunds }));
+  const topMerch = Object.values(sums.merch).filter((m) => m.s > 0).sort((a, b) => b.s - a.s).slice(0, 10);
+  const topTx = sums.oneoff.slice(0, 8);
+  const fixedName = (x) => `${esc(x.name)} <span class="muted" style="font-size:12px">${esc(x.period.toLowerCase())}</span>`;
+  const vDates = (v) => {
+    const [a, b] = [v.start, v.end];
+    return a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)} t/m ${+b.slice(8)} ${monthName(b)}` : `${fmtDate(a)} t/m ${fmtDate(b)}`;
+  };
+
+  el.innerHTML = `
+    ${warns.map((w) => `<div class="notice">${esc(w)}</div>`).join("")}
+    <div class="panel">
+      <div class="row spread">
+        <h2 style="margin:0">Jaaroverzicht ${esc(Y)}</h2>
+        <span class="muted" style="font-size:13px">${esc(periodTxt)} · uitgesloten posten tellen niet mee</span>
       </div>
-      <div>
-        <h3>Grootste eenmalige uitgaven</h3>
-        <table class="compact">${topTx.map((t) => `<tr><td class="muted" style="font-size:12.5px;white-space:nowrap">${fmtDate(t.date)}</td>
-          <td>${esc(t.counterparty)}</td><td class="num">${eur(-t.amount, 1)}</td></tr>`).join("")}</table>
-      </div>
-      <div>
-        <h3>Ten opzichte van ${prevY}</h3>
-        ${hasPrev ? `<table class="compact">
-          ${up.map((x) => `<tr><td>${esc(x.c)}</td><td class="num up-txt">+${eur(x.d, 1)}</td></tr>`).join("")}
-          ${down.map((x) => `<tr><td>${esc(x.c)}</td><td class="num down-txt">−${eur(-x.d, 1)}</td></tr>`).join("")}
-        </table><p class="muted" style="font-size:12px">Zelfde maanden vergeleken. Let op: onvolledige gegevens in ${prevY} vertekenen dit.</p>`
-        : `<p class="muted">Geen gegevens over ${prevY}.</p>`}
-        ${labelsY.length ? `<h3>Projecten</h3><table class="compact">${labelsY.map(({ l, s }) => `<tr><td><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</td><td class="num">${eur(s.net, 1)}</td></tr>`).join("")}</table>` : ""}
+      <div class="kpis kpis4" style="margin:14px 0 0">
+        <div class="kpi"><div class="l">Uitgaven</div><div class="v sm">${eur(sums.exp, 1)}</div></div>
+        <div class="kpi"><div class="l">Inkomsten</div><div class="v sm">${eur(sums.inc, 1)}</div></div>
+        <div class="kpi"><div class="l">${isDeficit(net) ? "Tekort" : "Overschot"}</div><div class="v sm ${isDeficit(net) ? "deficit" : "surplus"}">${eur(balanceShown(net), 1)}</div>
+          <div class="h">${sums.inc > 0 ? Math.round((balanceShown(net) / sums.inc) * 100) + (isDeficit(net) ? "% meer uitgegeven dan binnengekomen" : "% van de inkomsten") : ""}</div></div>
+        <div class="kpi"><div class="l">Duurste maand</div><div class="v sm">${esc(monthName(mSorted[0][0]))}</div>
+          <div class="h">${eur(mSorted[0][1], 1)}${mSorted.length > 1 ? ` · zuinigste: ${esc(monthName(mSorted[mSorted.length - 1][0]))} ${eur(mSorted[mSorted.length - 1][1], 1)}` : ""}</div></div>
       </div>
     </div>
-  </div>`;
+
+    <div class="panel">
+      <div class="row spread"><h2 style="margin:0">Maandritme</h2>
+        <span class="muted" style="font-size:13px">uitgaven per maand, ${esc(Y)} naast ${esc(ym.prevY)}</span></div>
+      <div class="legend" style="margin-top:10px"><span><i class="sw-prev"></i>${esc(ym.prevY)}</span><span><i class="sw-exp"></i>${esc(Y)}</span></div>
+      <div class="scroll-x">${yearBars(ym, sums)}</div>
+    </div>
+
+    <div class="panel">
+      <div class="row spread"><h2 style="margin:0">Per hoofdgroep ten opzichte van ${esc(ym.prevY)}</h2>
+        ${ym.common.length ? `<span class="muted" style="font-size:13px">zelfde maanden: ${esc(cmpTxt)}</span>` : ""}</div>
+      ${ym.common.length && !groupRows ? `<p class="muted" style="margin:8px 0 0">Geen uitgaven in ${esc(cmpTxt)} van beide jaren.</p>`
+      : ym.common.length ? `<p class="muted" style="font-size:12.5px;margin:6px 0 10px">Totaal ${eur(totCur, 1)} tegenover ${eur(totPrev, 1)} (${pctChange(totCur, totPrev)}). Klik op een groep voor de categorieën.${partCmp ? ` De bedragen gaan over ${esc(cmpTxt)}; <em>Transacties bekijken</em> toont heel ${esc(Y)}.` : ""}</p>
+      <div class="legend"><span><i class="sw-exp"></i>Meer uitgegeven</span><span><i class="sw-inc"></i>Minder uitgegeven</span></div>
+      <div class="scroll-x"><table class="cmp">
+        <tr><th>Hoofdgroep</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th style="width:34%">Verschil</th></tr>
+        ${groupRows}
+      </table></div>`
+      : `<p class="muted" style="margin:8px 0 0">Geen gegevens over dezelfde maanden in ${esc(ym.prevY)}; er valt nog niets te vergelijken.</p>`}
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Inkomsten per bron</h2>
+        ${ym.common.length && incRows.length ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Zelfde maanden als hierboven${partCmp ? ` (${esc(cmpTxt)})` : ""}.</p>
+        <div class="scroll-x"><table class="compact"><tr><th>Bron</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th class="num">Verschil</th></tr>
+          ${incRows.map((x) => `<tr><td>${esc(x.c)}</td><td class="num muted">${eur(x.prev, 1)}</td><td class="num">${eur(x.cur, 1)}</td><td class="num muted">${signed(x.cur - x.prev)}</td></tr>`).join("")}
+          <tr class="cathead"><td>Totaal</td><td class="num muted">${eur(incRows.reduce((a, x) => a + x.prev, 0), 1)}</td><td class="num">${eur(incRows.reduce((a, x) => a + x.cur, 0), 1)}</td>
+            <td class="num">${signed(incRows.reduce((a, x) => a + x.cur - x.prev, 0))}</td></tr></table></div>`
+        : `<p class="muted">${ym.common.length ? "Geen inkomsten in deze maanden." : `Geen gegevens over dezelfde maanden in ${esc(ym.prevY)}.`}</p>`}
+      </div>
+      <div class="panel">
+        <h2>Vermogen en hypotheek</h2>
+        ${nw ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Op 31 december ${esc(ym.prevY)} en ${full ? `op 31 december ${esc(Y)}` : `aan het eind van de gegevens (${fmtDate(nw.endDay)})`}.</p>
+        <div class="scroll-x"><table class="compact"><tr><th></th><th class="num">Begin</th><th class="num">Eind</th><th class="num">Verschil</th></tr>
+          ${nw.rows.map((r) => {
+            const sg = r.side === "schuld" ? -1 : 1, f = (v) => (v == null ? "–" : (sg < 0 && v ? "−" : "") + eur(v, 1));
+            return `<tr><td>${esc(r.name)}</td><td class="num muted">${f(r.begin)}</td><td class="num">${f(r.end)}</td>
+              <td class="num">${r.begin == null || r.end == null ? "–" : signed(sg * (r.end - r.begin))}</td></tr>`;
+          }).join("")}
+          <tr class="cathead"><td>Netto vermogen</td><td class="num muted">${nw.begin == null ? "–" : money(nw.begin)}</td><td class="num">${nw.end == null ? "–" : money(nw.end)}</td>
+            <td class="num">${nw.begin == null || nw.end == null ? "–" : signed(nw.end - nw.begin)}</td></tr></table></div>
+        ${nw.begin == null ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Het saldo van een rekening is aan het begin nog niet bekend: de reeks begint bij de eerste transactie.</p>` : ""}`
+        : '<p class="muted">Nog geen rekeningsaldo, bezittingen of hypotheek ingevoerd.</p>'}
+        ${mort ? `<p style="font-size:13px;margin:10px 0 0">Afgelost in ${esc(Y)}${mort.partial ? ` (${esc(monthsText([`${Y}-01`, ym.months[ym.months.length - 1]]))})` : ""}: <strong>${mort.repaid < 0 ? "−" : ""}${eur(Math.abs(mort.repaid), 1)}</strong>${mort.repaid < 0 ? ' <span class="muted">(een correctie verhoogde de restschuld)</span>' : ""}
+          · rente: <strong>${eur(mort.interest, 1)}</strong> <span class="muted">(berekend over het hele jaar)</span></p>` : ""}
+        <p style="margin:8px 0 0"><button class="link small" data-goto="networth">Naar Vermogen</button></p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="grid2 even">
+        <div>
+          <h2>Vaste lasten</h2>
+          ${!fx.total && fx.before == null ? `<p class="muted" style="margin:0 0 10px">Nog geen vaste lasten herkend ${fx.peil.slice(5) === "12-31" ? `aan het eind van ${esc(Y)}` : `op ${fmtDate(fx.peil)}`}.</p>` : `<p style="margin:0 0 10px"><span class="big">${eur(fx.total)}</span> <span class="muted">per maand ${fx.peil.slice(5) === "12-31" ? `aan het eind van ${esc(Y)}` : `op ${fmtDate(fx.peil)}`}</span>
+            ${fx.before != null ? `<br><span class="chg ${fx.total > fx.before ? "up" : fx.total < fx.before ? "down" : ""}">${signed(fx.total - fx.before, 0)}</span> <span class="muted">ten opzichte van eind ${esc(ym.prevY)} (${eur(fx.before)})</span>` : ""}</p>`}
+          ${fx.before == null ? `<p class="muted" style="font-size:12.5px">Geen vergelijking: er zijn te weinig gegevens over ${esc(ym.prevY)} om de vaste lasten van toen te herkennen.</p>`
+            : fx.partPrev ? `<p class="muted" style="font-size:12.5px">De gegevens beginnen pas in ${esc(monthName(fx.since))} ${esc(ym.prevY)}; een last die minder vaak dan elk halfjaar komt, kan eind ${esc(ym.prevY)} nog ontbreken.</p>` : ""}
+          ${fx.added.length || fx.back.length || fx.stopped.length ? `<table class="compact">
+            ${fx.added.length ? `<tr><th colspan="2">Nieuw in ${esc(Y)}</th></tr>${fx.added.map((x) => `<tr><td>${fixedName(x)} <span class="muted" style="font-size:12px">${x.first.slice(0, 4) === Y ? `sinds ${esc(monthName(x.first))}` : `eerste betaling ${esc(monthName(x.first))} ${esc(x.first.slice(0, 4))}`}</span></td><td class="num up-txt">+${eur(x.monthly)} p/m</td></tr>`).join("")}` : ""}
+            ${fx.back.length ? `<tr><th colspan="2">Weer actief in ${esc(Y)}</th></tr>${fx.back.map((x) => `<tr><td>${fixedName(x)}</td><td class="num up-txt">+${eur(x.monthly)} p/m</td></tr>`).join("")}` : ""}
+            ${fx.stopped.length ? `<tr><th colspan="2">Gestopt in ${esc(Y)}</th></tr>${fx.stopped.map((x) => `<tr><td>${fixedName(x)} <span class="muted" style="font-size:12px">laatste betaling ${esc(monthName(x.last))}${x.last.slice(0, 4) !== Y ? " " + esc(x.last.slice(0, 4)) : ""}</span></td><td class="num down-txt">−${eur(x.monthly)} p/m</td></tr>`).join("")}` : ""}
+          </table>` : fx.before != null ? '<p class="muted" style="font-size:12.5px">Geen vaste lasten bijgekomen of gestopt.</p>' : ""}
+          <p style="margin:8px 0 0"><button class="link small" data-goto="fixed">Naar Vaste lasten</button></p>
+        </div>
+        <div>
+          <h2>Duurder geworden</h2>
+          ${fx.before == null ? '<p class="muted">Nog geen vorig jaar om mee te vergelijken.</p>'
+            : fx.dearer.length ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Het gebruikelijke bedrag per keer eind ${esc(Y)} tegenover eind ${esc(ym.prevY)}.</p>
+            <div class="scroll-x"><table class="compact"><tr><th>Vaste last</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th class="num">Per jaar</th></tr>
+              ${fx.dearer.map((r) => `<tr><td>${fixedName(r.x)}</td><td class="num muted">${eur(r.old)}</td><td class="num">${eur(r.x.amount)}</td><td class="num up-txt">+${eur(r.perYear)}</td></tr>`).join("")}
+              <tr class="cathead"><td>Samen</td><td></td><td></td><td class="num up-txt">+${eur(fx.dearer.reduce((a, r) => a + r.perYear, 0))}</td></tr></table></div>`
+            : '<p class="muted">Geen vaste lasten duurder geworden.</p>'}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Vakanties</h2>
+        ${vacs.length ? `<div class="scroll-x"><table class="compact"><tr><th>Vakantie</th><th class="num">Vooraf</th><th class="num">Ter plaatse</th><th class="num">Totaal</th></tr>
+          ${vacs.map((x) => `<tr><td>${esc(x.v.name)} <span class="muted" style="font-size:12px">${esc(vDates(x.v))}</span></td><td class="num">${eur(x.before, 1)}</td><td class="num">${eur(x.there, 1)}</td><td class="num"><strong>${eur(x.before + x.there, 1)}</strong></td></tr>`).join("")}</table></div>
+          <p class="muted" style="font-size:12px;margin:6px 0 14px">Vooraf: Reizen en Overnachtingen in het jaar voor de start, bij de eerstvolgende vakantie; ter plaatse: Uitgaven op vakantie tijdens de vakantie.</p>`
+        : `<p class="muted">Geen vakanties met uitgaven in ${esc(Y)}.</p>`}
+        <h2 style="margin-top:4px">Declaraties werkgever</h2>
+        ${sums.decl.n ? `<p style="margin:0"><span class="big">${eur(sums.decl.total, 1)}</span> <span class="muted">voorgeschoten in ${sums.decl.n} ${sums.decl.n === 1 ? "betaling" : "betalingen"}</span> ${link("c:" + YEAR.decl)}</p>`
+          : `<p class="muted" style="margin:0">Geen declaraties in deze maanden.</p>`}
+      </div>
+      <div class="panel">
+        <h2>Niet meegeteld</h2>
+        ${sums.excl.n || sums.gifts ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Staat wel op je afschrift, maar niet in de cijfers hierboven.</p>
+        <table class="compact">
+          ${sums.excl.n ? `<tr><td>Uitgesloten uitgaven <span class="muted" style="font-size:12px">${sums.excl.n} ${sums.excl.n === 1 ? "post" : "posten"} · ${esc([...sums.excl.cats].join(", "))}</span></td><td class="num">${eur(sums.excl.total, 1)}</td></tr>` : ""}
+          ${sums.gifts ? `<tr><td>Ontvangen schenkingen <span class="muted" style="font-size:12px">${esc(YEAR.gifts)} · telt nooit mee</span></td><td class="num">${eur(sums.gifts, 1)}</td></tr>` : ""}
+        </table>
+        <p style="margin:8px 0 0"><button class="link small" data-showexcluded="1" data-period="${per}">Uitgesloten posten bekijken</button></p>`
+        : `<p class="muted">Niets buiten de cijfers gehouden in deze maanden.</p>`}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row spread"><h2 style="margin:0">Voor de aangifte</h2>
+        <span class="muted" style="font-size:13px">totalen uit je eigen gegevens · of iets aftrekbaar is, hangt af van de regels van de Belastingdienst</span></div>
+      <div class="kpis kpis4" style="margin:14px 0 0">
+        <div class="kpi"><div class="l">Berekende hypotheekrente</div><div class="v sm">${mort ? eur(mort.interest, 1) : "–"}</div>
+          <div class="h">${mort ? "berekend uit de hypotheekgegevens, heel het jaar" : "geen hypotheek ingevoerd"} · <button class="link small" data-goto="networth">Hypotheek</button></div></div>
+        <div class="kpi"><div class="l">Giften</div><div class="v sm">${eur(sums.charity, 1)}</div><div class="h">categorie ${esc(YEAR.charity)} · ${link("c:" + YEAR.charity, "Transacties")}</div></div>
+        <div class="kpi"><div class="l">Zorgkosten</div><div class="v sm">${eur(sums.care, 1)}</div><div class="h">${YEAR.care.map((c) => link("c:" + c, c)).join(" ")}</div></div>
+        <div class="kpi"><div class="l">Ontvangen van de Belastingdienst</div><div class="v sm">${eur(sums.taxIn, 1)}</div><div class="h">teruggaven en toeslagen · ${link("c:" + YEAR.taxIn, "Transacties")}</div></div>
+      </div>
+      ${full ? "" : `<p class="muted" style="font-size:12px;margin:8px 0 0">Behalve de rente gaat het over ${esc(monthsText(ym.months))}.</p>`}
+    </div>
+
+    <div class="panel">
+      <div class="grid3">
+        <div><h3 style="margin-top:0">Meeste uitgegeven bij</h3>
+          ${topMerch.length ? `<table class="compact">${topMerch.map((m, i) => `<tr><td class="muted num" style="width:22px;text-align:left">${i + 1}</td>
+            <td><span class="dot" style="background:${(meta[m.cat] || {}).color || "#999"}"></span>${esc(m.name)} <span class="muted" style="font-size:12px">${m.n}×</span></td>
+            <td class="num">${eur(m.s, 1)}</td></tr>`).join("")}</table>` : '<p class="muted">Geen uitgaven.</p>'}</div>
+        <div><h3 style="margin-top:0">Grootste eenmalige uitgaven</h3>
+          ${topTx.length ? `<table class="compact">${topTx.map((t) => `<tr><td class="muted" style="font-size:12.5px;white-space:nowrap">${fmtDate(t.date)}</td>
+            <td>${esc(t.counterparty)}</td><td class="num">${eur(-t.amount, 1)}</td></tr>`).join("")}</table>` : '<p class="muted">Geen eenmalige uitgaven.</p>'}</div>
+        <div><h3 style="margin-top:0">Projecten</h3>
+          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
+            <p class="muted" style="font-size:12px">Netto in deze maanden; uitgesloten posten tellen hier mee, zoals bij Projecten.</p>` : '<p class="muted">Geen projecten in deze maanden.</p>'}</div>
+      </div>
+    </div>`;
 }
 
 /* ---------- Vaste lasten */
@@ -1184,6 +1543,22 @@ function exportFixedCsv() {
 }
 
 /* ---------- Transacties */
+
+/* Naar Transacties vanuit een blok elders: alleen de gevraagde categorie of
+   hoofdgroep ("c:..." of "g:...") of richting, de andere filters (ook een
+   label, dat de periode negeert) gaan eraf. Met 'period' ("y2025", "12")
+   komt ook de periodekeuze daarop te staan, zodat de lijst bij het blok past;
+   zonder blijft de gekozen periode staan. */
+function showTx({ cat = "", flow = "", period = "" } = {}) {
+  Object.assign(S.txFilter, { cat, q: "", source: "", flow, fixedOnly: false, label: "", limit: 300 });
+  if (period) {
+    S.period = period;
+    const sel = $("#period");
+    if (sel) sel.value = period;
+  }
+  S.tab = "tx";
+  render();
+}
 
 function renderTx() {
   const f = S.txFilter;
@@ -1797,10 +2172,14 @@ document.addEventListener("click", async (e) => {
       const again = [...document.querySelectorAll("#tab-overview [data-section]")].find((x) => x.dataset.section === b.dataset.section);
       if (again) again.focus();
     }
-    else if (b.dataset.cat) {
-      Object.assign(S.txFilter, { cat: b.dataset.cat, q: "", source: "", flow: "", fixedOnly: false, label: "", limit: 300 });
-      S.tab = "tx"; render();
+    else if (b.dataset.yeargroup) {
+      const open = S.openYearGroups || (S.openYearGroups = new Set()), g = b.dataset.yeargroup;
+      if (open.has(g)) open.delete(g); else open.add(g);
+      renderYear();
+      const again = [...document.querySelectorAll("#tab-year [data-yeargroup]")].find((x) => x.dataset.yeargroup === g);
+      if (again) again.focus();
     }
+    else if (b.dataset.cat) showTx({ cat: b.dataset.cat, period: b.dataset.period });
     else if (b.dataset.more) { S.txFilter.limit += 500; renderTx(); }
     else if (b.dataset.notfixed) { await api("/api/recurring", { key: b.dataset.notfixed, state: "no" }); toast("Gemarkeerd als geen vaste last"); await reload(); }
     else if (b.dataset.markfixed) { await api("/api/recurring", { key: b.dataset.markfixed, state: "yes" }); toast("Gemarkeerd als vaste last"); await reload(); }
@@ -1829,10 +2208,7 @@ document.addEventListener("click", async (e) => {
       await api("/api/exclude", { uid: b.dataset.exclude, exclude: b.dataset.state === "1" });
       toast(b.dataset.state === "1" ? "Uitgesloten van overzicht en gemiddelden" : "Telt weer mee"); await reload();
     }
-    else if (b.dataset.showexcluded) {
-      Object.assign(S.txFilter, { cat: "", q: "", source: "", flow: "excl", fixedOnly: false, limit: 300 });
-      S.tab = "tx"; render();
-    }
+    else if (b.dataset.showexcluded) showTx({ flow: "excl", period: b.dataset.period });
     else if (b.dataset.addvacation) {
       await api("/api/vacations", { action: "add", name: $("#v-name").value, start: $("#v-start").value, end: $("#v-end").value });
       toast("Vakantieperiode toegevoegd"); await reload();
@@ -1952,7 +2328,7 @@ document.addEventListener("change", async (e) => {
       await api("/api/home", { action: "set_learn", learn: el.checked });
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
     }
-    else if (el.id === "review-year") { S.reviewYear = el.value; renderTrends(); }
+    else if (el.id === "year-pick") { S.year = el.value; render(); const again = $("#year-pick"); if (again && again.focus) again.focus(); }
     else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }
     else if (el.id === "sel-all") { (S.txList || []).forEach((t) => (el.checked ? S.sel.add(t.uid) : S.sel.delete(t.uid))); renderTx(); }
     else if (el.dataset.sel) { el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); renderTx(); }

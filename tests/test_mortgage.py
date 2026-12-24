@@ -237,6 +237,119 @@ class ExtraAflossing(unittest.TestCase):
         self.assertEqual(row(s, "2025-06")["extra"], -250000)
 
 
+class JaarVelden(unittest.TestCase):
+    """#100: rente en aflossing per maand in GET /api/data, voor het
+    Jaaroverzicht. Ze volgen het schema van alle leningdelen samen."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = app.Store(os.path.join(self.dir.name, "finapp.db"))
+
+    def add_part(self, start, principal="200000", kind="annuitair"):
+        self.store.mortgage_action({"action": "add_part", "name": "Deel", "principal": principal,
+                                    "rate": "4", "years": "30", "start": start, "kind": kind})
+        return self.store.data()["mortgage"]["parts"][-1]["id"]
+
+    def test_zonder_leningdelen_lege_velden(self):
+        m = self.store.data()["mortgage"]
+        self.assertEqual((m["interest_by_month"], m["repaid_by_month"]), ({}, {}))
+
+    def test_jaarsom_gelijk_aan_dit_jaar_van_de_leningdelen(self):
+        self.add_part("2020-03-01")
+        self.add_part("2023-09-15", principal="50000", kind="lineair")
+        m = self.store.data()["mortgage"]
+        yr = time.strftime("%Y")
+        self.assertEqual(sum(v for k, v in m["interest_by_month"].items() if k[:4] == yr),
+                         sum(p["interest_year"] for p in m["parts"]))
+        self.assertEqual(sum(v for k, v in m["repaid_by_month"].items() if k[:4] == yr),
+                         sum(p["repayment_year"] for p in m["parts"]))
+
+    def test_rente_over_de_hele_looptijd(self):
+        # ook maanden na vandaag: de rente over een heel lopend jaar
+        self.add_part("2020-03-01")
+        months = sorted(self.store.data()["mortgage"]["interest_by_month"])
+        self.assertEqual((months[0], months[-1], len(months)), ("2020-04", "2050-03", 360))
+
+    def test_aflossing_met_correcties_in_beide_richtingen(self):
+        pid = self.add_part("2020-03-01")
+        p = part(principal=20000000, rate=4.0, start="2020-03-01")
+        basis = mortgage.schedule(p)
+        lager = row(basis, "2021-06")["balance"] - 1000000     # extra aflossing van 10.000
+        self.store.mortgage_action({"action": "add_corr", "id": pid, "date": "2021-06-30", "balance": str(lager / 100)})
+        s = mortgage.schedule(p, (), [corr("2021-06-30", lager)])
+        hoger = row(s, "2022-02")["balance"] + 300000           # restschuld 3.000 omhoog
+        self.store.mortgage_action({"action": "add_corr", "id": pid, "date": "2022-02-28", "balance": str(hoger / 100)})
+        rep = self.store.data()["mortgage"]["repaid_by_month"]
+        s = mortgage.schedule(p, (), [corr("2021-06-30", lager), corr("2022-02-28", hoger)])
+        self.assertEqual(rep["2021-06"], row(s, "2021-06")["repayment"] + 1000000)
+        self.assertEqual(rep["2022-02"], row(s, "2022-02")["repayment"] - 300000)
+        self.assertLess(rep["2022-02"], 0)                      # netto negatief: de restschuld steeg
+
+    def test_twee_leningdelen_opgeteld(self):
+        self.add_part("2020-03-01")
+        self.add_part("2020-03-01", principal="100000")
+        m = self.store.data()["mortgage"]
+        a = mortgage.schedule(part(principal=20000000, rate=4.0, start="2020-03-01"))
+        b = mortgage.schedule(part(principal=10000000, rate=4.0, start="2020-03-01"))
+        self.assertEqual(m["interest_by_month"]["2024-01"], row(a, "2024-01")["interest"] + row(b, "2024-01")["interest"])
+
+
+class JaarultimoMetSplitsing(unittest.TestCase):
+    """#100: de vaste lasten per jaarultimo in GET /api/data, met de
+    hypotheektermijn gesplitst in rente en aflossing (demogegevens)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import subprocess
+        cls.dir = tempfile.TemporaryDirectory()
+        demo = os.path.join(cls.dir.name, "demo")
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        subprocess.run([sys.executable, os.path.join(root, "tools", "demo_data.py"), "--uit", demo,
+                        "--maanden", "36", "--eind", "2026-11-30", "--seed", "42"], check=True, capture_output=True)
+        cls.store = app.Store(os.path.join(cls.dir.name, "finapp.db"))
+        for f in sorted(os.listdir(demo)):
+            with open(os.path.join(demo, f), "rb") as fh:
+                cls.store.import_file(f, fh.read())
+        cls.store.mortgage_action({"action": "add_part", "name": "Deel 1", "principal": "250000",
+                                   "rate": "3,5", "years": "30", "start": "2023-06-01", "kind": "annuitair"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def data(self, split):
+        self.store.mortgage_action({"action": "settings", "split": split, "match": "WOONSTICHTING"})
+        return self.store.data()
+
+    def housing(self, d, year):
+        return [r for r in d["recurring_year_end"][year] if "WOONSTICHTING" in r["merchant_key"].upper()]
+
+    def test_geen_aflossing_als_vaste_last(self):
+        d = self.data(True)
+        for rows in d["recurring_year_end"].values():
+            self.assertFalse([r for r in rows if r["category"] == "Aflossing hypotheek"])
+
+    def test_met_splitsing_alleen_de_rente(self):
+        aan, uit = self.housing(self.data(True), "2025"), self.housing(self.data(False), "2025")
+        self.assertEqual(len(aan), 1)
+        self.assertEqual(len(uit), 1)
+        self.assertLess(aan[0]["amount"], uit[0]["amount"])
+        self.assertEqual(aan[0]["key"], uit[0]["key"])
+
+    def test_huidige_groepen_veranderen_niet(self):
+        d = self.data(True)
+        saved = app.Store.__dict__["_recurring_year_end"]
+        app.Store._recurring_year_end = staticmethod(lambda *a: {})
+        try:
+            zonder = self.store.data()
+        finally:
+            app.Store._recurring_year_end = saved
+        self.assertEqual({t["uid"]: t["group"] for t in d["transactions"]},
+                         {t["uid"]: t["group"] for t in zonder["transactions"]})
+        self.assertEqual(d["recurring"], zonder["recurring"])
+
+
 # (termijn, aflossing) per leningdeel; C is aflossingsvrij
 A, B, C = (60000, 20000), (40000, 15000), (50000, 0)
 TERMS = {"2026-03": [A, B, C]}
