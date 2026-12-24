@@ -133,6 +133,10 @@ class Categorizer:
         self.own_ibans = {i.replace(" ", "").upper() for i in own_ibans if i.strip()}
         self.own_names = [n.strip().upper() for n in own_names if n.strip()]
         self.rules = [(re.compile(p, re.I), cat, opt) for p, cat, opt in default_rules.RULES]
+        # Uitkomst van de standaardregels per (zoektekst, richting, bron): de
+        # lus hieronder hangt van niets anders af, en veel transacties delen
+        # dezelfde tekst (#45). None betekent: geen regel past.
+        self._rule_memo = {}
         # eigen regels uit de database, al gevalideerd; in de volgorde van de lijst
         self.own_rules = prepare_own_rules(own_rules)
         # uid -> welke regel besliste: ("eigen", id), ("tegenpartij", sleutel) of None
@@ -249,13 +253,14 @@ class Categorizer:
             for rule in self.own_rules:
                 if own_rule_applies(rule, tx, norm):
                     return rule["category"], "eigen regel", ("eigen", rule["id"])
-        for rx, cat, opt in self.rules:
-            if opt.get("source") and opt["source"] != tx["source"]:
-                continue
-            if opt.get("sign") and opt["sign"] != sign:
-                continue
-            if rx.search(hay):
-                return cat, "standaardregel", None
+        key = (hay, sign, tx["source"])
+        if key in self._rule_memo:
+            cat = self._rule_memo[key]
+        else:
+            cat = self._standard_rule(hay, sign, tx["source"])
+            self._rule_memo[key] = cat
+        if cat is not None:
+            return cat, "standaardregel", None
 
         if tx["amount"] > 0:
             if tx["source"] == "amex" or tx["tx_type"] == "terugboeking kaart":
@@ -267,6 +272,18 @@ class Categorizer:
                 return "Overig", "geen regel", None
             return "Betalingen aan personen", "geen regel", None
         return "Overig", "geen regel", None
+
+    def _standard_rule(self, hay, sign, source):
+        """De categorie van de eerste standaardregel die past, of None. Hangt
+        alleen af van de zoektekst, de richting en de bron."""
+        for rx, cat, opt in self.rules:
+            if opt.get("source") and opt["source"] != source:
+                continue
+            if opt.get("sign") and opt["sign"] != sign:
+                continue
+            if rx.search(hay):
+                return cat
+        return None
 
 
 # ---------------------------------------------------------------- vaste lasten
