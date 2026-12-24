@@ -141,16 +141,44 @@ class MatchTest(unittest.TestCase):
 
 
 class VacationTest(unittest.TestCase):
-    def test_vacation_leaves_own_rule(self):
-        vac = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
-        t = tx(counterparty="Restaurant Voorbeeld", tx_type="pin", date="2026-07-10",
-               description="Restaurant Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00")
-        cz = categorizer(vacations=vac)
+    VAC = [{"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"}]
+
+    def pin_abroad(self):
+        return tx(counterparty="Restaurant Voorbeeld", tx_type="pin", date="2026-07-10",
+                  description="Restaurant Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 10.07.26 19.00")
+
+    def run_cz(self, t, **kw):
+        cz = categorizer(vacations=self.VAC, **kw)
         cz.prepare([t])
-        self.assertEqual(cz.categorize(t), (engine.TRAVEL_CAT, "vakantie: Zomer"))
-        cz = categorizer([rule(1, "restaurant voorbeeld", "Uit eten & drinken")], vacations=vac)
-        cz.prepare([t])
-        self.assertEqual(cz.categorize(t), ("Uit eten & drinken", "eigen regel"))
+        return cz.categorize(t), cz.decided[t["uid"]]
+
+    def test_vacation_beats_own_rule(self):
+        t = self.pin_abroad()
+        self.assertEqual(self.run_cz(t)[0], (engine.TRAVEL_CAT, "vakantie: Zomer"))
+        res, ref = self.run_cz(t, own_rules=[rule(1, "restaurant voorbeeld", "Uit eten & drinken")])
+        self.assertEqual(res, (engine.TRAVEL_CAT, "vakantie: Zomer"))
+        self.assertIsNone(ref)   # de regel besliste niet: geen treffer
+
+    def test_vacation_leaves_own_rule_outside_vacation_categories(self):
+        # Alleen dagelijkse uitgaven ter plaatse gaan naar de vakantie
+        res, ref = self.run_cz(self.pin_abroad(), own_rules=[rule(1, "restaurant voorbeeld", "Winkelen")])
+        self.assertEqual(res, ("Winkelen", "eigen regel"))
+        self.assertEqual(ref, ("eigen", 1))
+
+    def test_vacation_leaves_own_rule_outside_vacation_dates(self):
+        t = self.pin_abroad()
+        t["date"] = "2026-08-10"
+        res, ref = self.run_cz(t, own_rules=[rule(1, "restaurant voorbeeld", "Uit eten & drinken")])
+        self.assertEqual(res, ("Uit eten & drinken", "eigen regel"))
+        self.assertEqual(ref, ("eigen", 1))
+
+    def test_merchant_rule_and_manual_beat_vacation(self):
+        t = self.pin_abroad()
+        res, ref = self.run_cz(t, merchant={t["merchant_key"]: "Uit eten & drinken"})
+        self.assertEqual(res, ("Uit eten & drinken", "tegenpartij-regel"))
+        self.assertEqual(ref, ("tegenpartij", t["merchant_key"]))
+        res, _ = self.run_cz(t, overrides={t["uid"]: "Uit eten & drinken"})
+        self.assertEqual(res, ("Uit eten & drinken", "handmatig"))
 
     def test_user_reasons(self):
         self.assertEqual(set(engine.USER_REASONS), {"handmatig", "tegenpartij-regel", "eigen regel"})
@@ -424,6 +452,19 @@ class StoreTest(unittest.TestCase):
         res = self.check_prediction({"rule": rule}, lambda: self.add(**rule))
         self.assertEqual(self.cats()["v2"], ("Winkelen", "eigen regel"))
         self.assertGreater(res["changed"], 0)
+
+    def test_vacation_blocks_own_rule_in_test_and_hits(self):
+        add_tx(self.db, "v1", "2026-07-11", -1500, "Restaurant Voorbeeld",
+               "Restaurant Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 11.07.26 20.00", tx_type="pin")
+        add_tx(self.db, "t1", "2026-08-11", -1200, "Restaurant Voorbeeld",
+               "Restaurant Voorbeeld  VERWEGSTAD  BEA Nr 1AB234 11.08.26 20.00", tx_type="pin")
+        self.store.vacation({"name": "Zomer", "start": "2026-07-04", "end": "2026-07-17"})
+        rule = {"pattern": "restaurant voorbeeld", "category": "Uit eten & drinken"}
+        res = self.check_prediction({"rule": rule}, lambda: self.add(**rule))
+        self.assertEqual((res["hits"], res["blocked"]), (1, 1))
+        self.assertEqual(self.cats()["v1"], (engine.TRAVEL_CAT, "vakantie: Zomer"))
+        self.assertEqual(self.cats()["t1"], ("Uit eten & drinken", "eigen regel"))
+        self.assertEqual(self.store.data()["own_rules"][0]["hits"], 1)
 
     def test_prediction_for_invalid_stored_rule(self):
         add_tx(self.db, "t1", "2026-03-01", -500, "Winkel Voorbeeld", "aankoop")

@@ -49,10 +49,14 @@ diezelfde editor zichtbaar en te verwijderen.
   alles opnieuw gecategoriseerd, zoals nu. Een regelwijziging werkt dus
   meteen door in alle transacties, ook in oudere, en verwijderen zet alles
   terug. Tijdelijk bewaren voor snelheid hoort bij #45, niet hier.
-- **Eigen keuzes gaan voor afgeleide uitkomsten.** Een eigen regel is een
-  bewuste keuze, net als handmatig en een tegenpartij-regel. Een vakantie
-  overschrijft hem dus niet, en de Amex-correctie raakt hem niet (zie
-  *Redenen*).
+- **Een vakantie gaat voor een eigen regel** (besloten op 2026-12-24, na
+  het eerste canvasvoorstel). Een eigen regel is algemeen: hij zegt wat
+  voor uitgave het is. Een vakantie zegt dat je weg was en is daarmee
+  specifieker. Handmatig en een tegenpartij-regel gaan wel voor een
+  vakantie: die kies je bij een transactie zelf, en bij een
+  tegenpartij-regel vervalt de keuze voor die ene transactie, zodat hij
+  anders meteen zou terugspringen. De Amex-correctie raakt een eigen regel
+  niet (zie *Redenen*).
 
 ## Omvang
 
@@ -69,7 +73,12 @@ In `Categorizer._categorize` (`app/engine.py`); de eerste die past, wint:
 5. standaardregels uit `rules.py`, reden `standaardregel`
 6. terugval (`terugbetaling`, `geen regel`), zoals nu
 
-Daarna, zoals nu: de vakantiecontrole in `Categorizer.categorize`, de
+Daarna de vakantiecontrole in `Categorizer.categorize`: die overschrijft
+naast een standaardregel en de terugval nu ook een eigen regel, maar niet
+handmatig of een tegenpartij-regel. De volgorde voor de gebruiker is dus:
+handmatig > tegenpartij-regel > vakantie > eigen regel > standaardregel.
+Zoals nu blijft een vakantie beperkt tot betalingen ter plaatse buiten het
+woongebied, in de categorieën van `VACATION_CATS`. Daarna, zoals nu: de
 opvang van een onbekende categorie, de Amex-correctie, de
 hypotheeksplitsing en de terugkerende lasten in `Store.data`.
 
@@ -97,10 +106,11 @@ hypotheeksplitsing en de terugkerende lasten in `Store.data`.
 
 De reden is ook een stuursignaal. Gecontroleerd in de code:
 
-- `engine.py`, `Categorizer.categorize`: een vakantie overschrijft alleen
-  `standaardregel`, `geen regel` en `terugbetaling`. Die lijst blijft zoals
-  hij is; een eigen regel staat er niet in, dus een vakantie laat hem
-  staan.
+- `engine.py`, `Categorizer.categorize`: een vakantie overschrijft
+  `standaardregel`, `geen regel` en `terugbetaling`, en nu ook `eigen
+  regel` (constante `VACATION_REASONS`). Wint de vakantie, dan besliste de
+  regel niet: hij telt niet als treffer maar, in de testactie, als
+  geblokkeerd.
 - `app.py`, `Store.data`: de Amex-correctie slaat nu `handmatig` en
   `eigen regel` (de huidige tekst voor een tegenpartij-regel) over. Dat
   wordt een constante `USER_REASONS = ("handmatig", "tegenpartij-regel",
@@ -281,8 +291,11 @@ liggen vast:
   melding.
 - **Regel toevoegen of bewerken**: het tekstveld ("tegenpartij of
   omschrijving bevat"), categorie, richting (af, bij of beide) en bron
-  (bank, Amex of beide). De knop **Testen** toont het resultaat van
-  `test`. Opslaan kan ook zonder testen.
+  (bank, Amex of beide). Het formulier staat onder de lijst en is dicht
+  tot je op **Regel toevoegen** of bij een regel op **bewerken** drukt; na
+  opslaan of annuleren gaat het weer dicht (besloten op 2026-12-24). De
+  knop **Testen** toont het resultaat van `test`. Opslaan kan ook zonder
+  testen.
 - **Tegenpartij-regels**: de bestaande `merchant_rules` met tegenpartij,
   categorie en aantal transacties, met de knop verwijderen. Omzetten naar
   een eigen regel komt er niet: bij incasso's bestaat de sleutel uit
@@ -362,7 +375,10 @@ einddatum voor de nepdata en vergelijking per `uid`:
   `.`, `+`, `(` en `\` zoeken letterlijk; een match over de grens van
   tegenpartij en omschrijving; `source` en `sign`; bedrag nul telt als
   `out`.
-- **Vakantie en Amex**: een vakantie laat een eigen regel staan; een
+- **Vakantie en Amex**: een vakantie gaat voor een eigen regel naar een
+  categorie uit `VACATION_CATS` (geen treffer, wel geblokkeerd), laat een
+  eigen regel naar een andere categorie of buiten de vakantie staan, en
+  wijkt voor handmatig en een tegenpartij-regel; een
   buiten de vakantie geleerde thuisplaats geeft in de testactie en in
   `Store.data` dezelfde uitkomst; een eigen regel naar *Creditcard
   aflossing* blijft staan voor, op en na de grensdatum van de
@@ -432,8 +448,9 @@ toetsenbord.
 - Eigen regels kunnen worden toegevoegd, getest, bewerkt, verplaatst en
   verwijderd, en gaan voor de standaardregels.
 - Een handmatige keuze, een tegenpartij-regel en eigen rekening of naam
-  gaan voor een eigen regel; een vakantie en de Amex-correctie laten een
-  eigen regel staan.
+  gaan voor een eigen regel; een vakantie gaat voor een eigen regel,
+  zoals voor een standaardregel; de Amex-correctie laat een eigen regel
+  staan.
 - Testen toont hoeveel transacties van categorie veranderen, met de eerste
   10, plus het aantal treffers en geblokkeerde transacties, zonder iets
   op te slaan. Bij verder ongewijzigde gegevens komen de voorspelde

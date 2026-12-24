@@ -211,13 +211,19 @@ class Categorizer:
             return None
         return name
 
+    # Redenen die een vakantie mag overschrijven. Een eigen regel hoort erbij:
+    # die zegt wat voor uitgave het is, de vakantie dat je weg was. Handmatig
+    # en een tegenpartij-regel niet: die kies je bij een transactie zelf.
+    VACATION_REASONS = ("eigen regel", "standaardregel", "geen regel", "terugbetaling")
+
     def categorize(self, tx):
         cat, why, ref = self._categorize(tx)
-        self.decided[tx["uid"]] = ref
-        if why in ("standaardregel", "geen regel", "terugbetaling") and cat in self.VACATION_CATS:
+        if why in self.VACATION_REASONS and cat in self.VACATION_CATS:
             v = self._vacation(tx)
             if v:
+                self.decided[tx["uid"]] = None
                 return self.travel_cat, "vakantie: " + v
+        self.decided[tx["uid"]] = ref
         return cat, why
 
     def _categorize(self, tx):
