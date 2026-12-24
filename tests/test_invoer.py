@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 
 import app  # noqa: E402
+import mortgage  # noqa: E402
 import parsers  # noqa: E402
 
 SECRET = "HERKENBAAR-7Q4X"     # mag nooit op stderr of in een antwoord staan
@@ -600,6 +601,37 @@ class ReviewTest(HttpBase):
         self.ok("/api/mortgage", {"action": "add_rate", "id": keep, "date": "2025-06-01", "rate": "3"})
         self.ok("/api/mortgage", dict(self.part(name="Gewijzigd"), action="update_part", id=keep))
         self.assertEqual(self.parts()[0][1], "Gewijzigd")
+
+    def test_stored_tiny_rate_counts_as_zero(self):
+        """Hercontrole: een rente als 1e-14 die al in de database staat (buiten de
+        invoercontrole om) geeft 1 + i == 1; het schema moet dan gelijk zijn aan rente 0."""
+        c = sqlite3.connect(self.db)
+        for name, kind, rate in (("Klein", "annuitair", 1e-14), ("Nul", "annuitair", 0.0),
+                                 ("Klein lin", "lineair", 1e-14), ("Nul lin", "lineair", 0.0)):
+            pid = c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
+                            "VALUES (?, 12000000, ?, 360, '2024-01-01', ?)", (name, rate, kind)).lastrowid
+            c.execute("INSERT INTO mortgage_rates (part_id, date, rate) VALUES (?, '2025-01-01', ?)", (pid, rate))
+        c.commit()
+
+        def same_as_zero():
+            d = self.store.data(today="2026-06-30")["mortgage"]["parts"]
+            skip = ("id", "name", "rate", "rates", "rate_now")
+            strip = [{k: v for k, v in p.items() if k not in skip} for p in d]
+            self.assertEqual(strip[0], strip[1])
+            self.assertEqual(strip[2], strip[3])
+            rows = {r["name"]: dict(r) for r in d}
+            for tiny, zero in (("Klein", "Nul"), ("Klein lin", "Nul lin")):
+                sched = mortgage.schedule(rows[tiny], [{"date": "2025-01-01", "rate": 1e-14}])
+                self.assertEqual(sched, mortgage.schedule(rows[zero], [{"date": "2025-01-01", "rate": 0.0}]))
+            return d
+
+        same_as_zero()
+        # een lineair deel dat annuitair wordt
+        c.execute("UPDATE mortgage_parts SET kind='annuitair' WHERE kind='lineair'")
+        c.commit()
+        c.close()
+        d = same_as_zero()
+        self.assertEqual(d[0]["payment_now"], 12000000 // 360)
 
     def test_regex_repeat_too_large_for_int(self):
         """Hercontrole: a{999…} geeft op nieuwere Python een ValueError, op 3.9 een OverflowError."""

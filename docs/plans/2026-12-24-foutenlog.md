@@ -205,7 +205,14 @@ vastgelegd*), zonder vrije tekst.
      JSON-route en `/api/import`: `-1`, `abc`, `1e3`, `+5`, leeg, `"9" *
      5000`, ontbrekend, dubbel → 400; precies de grens → geen 413, één
      byte meer → 413; te weinig bytes → 400; `0` → lege body;
-   - een verwachte `ImportFout` → 400; een fout in de parser → 500.
+   - een verwachte `ImportFout` → 400; een fout in de parser → 500;
+   - na de hercontrole: `update_part`, `delete_part`, `add_rate` en
+     `add_corr` voor een leningdeel dat niet (meer) bestaat → 400 *Dit
+     leningdeel bestaat niet meer; ververs de pagina*, tabellen ongewijzigd;
+     het patroon `a{999…}` (5000 negens) → *Ongeldig patroon*; XML met
+     `encoding="shift_jis"` → 400 bij import en `[]` uit `camt_balances`;
+     een opgeslagen rente `1e-14` (ook bij een lineair deel dat annuïtair
+     wordt) → hetzelfde schema als bij rente 0.
 
 ## Deel 2: foutenlog (PR 2)
 
@@ -426,7 +433,8 @@ opnieuw openen door #17).
 ## Omvang
 
 Wel: `app/app.py`, `app/parsers.py` (alleen nalopen en waar nodig
-`ImportFout`), `app/static/app.js`, `app/static/index.html`,
+`ImportFout`), `app/mortgage.py` (alleen deel 1, zie hieronder),
+`app/static/app.js`, `app/static/index.html`,
 `app/static/style.css`, `tests/jsdriver.py`, de tests hierboven.
 
 Niet: een logbestand of dependency; een toegangslog; een omzetting in
@@ -563,3 +571,9 @@ Deel 2:
 2. **Twee PR's**: deel 1 op `fix/invoerfout`, deel 2 op `feat/foutenlog`.
 3. **400 bij een POST zonder `Content-Length`**, voor alle POST-routes.
 4. **Knop *Opnieuw proberen*** bij een mislukte start.
+5. **`mortgage.py` hoort bij deel 1** (na de hercontrole van PR 1). Een
+   extreem kleine rente die al in de database staat of via een
+   renteherziening binnenkomt, zoals `1e-14`, geeft `1 + i == 1` en dus een
+   deling door 0 in de annuïteitenberekening, waardoor `/api/data` niet
+   meer laadt. `schedule()` rekent zo'n rente nu als nulrente, via de
+   bestaande tak voor rente 0. Er is maar één plek met die deling.

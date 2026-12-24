@@ -70,7 +70,8 @@ def schedule(part, rates=(), corrections=()):
         elif kind == "lineair":
             repay = min(bal, lin_step)
         else:  # annuitair
-            pay = bal / remaining if i == 0 else bal * i / (1 - (1 + i) ** -remaining)
+            # 1 + i == 1 bij een extreem kleine rente: rekenen als nulrente, anders deling door 0 (#65)
+            pay = bal / remaining if 1 + i == 1 else bal * i / (1 - (1 + i) ** -remaining)
             repay = min(bal, pay - interest)
         bal -= repay
         extra = 0.0
