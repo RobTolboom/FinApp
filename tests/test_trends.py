@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from jsdriver import JSTestCase  # noqa: E402
-from test_jaaroverzicht import data, months, tx  # noqa: E402  (alleen de hulpfuncties)
+from test_jaaroverzicht import data, tx  # noqa: E402  (alleen de hulpfuncties)
 
 
 def month_end(k):
@@ -109,6 +109,9 @@ class Spaarpercentage(JSTestCase):
     def test_geen_inkomsten_geeft_geen_percentage(self):
         r = self.rate(lambda i: 0)
         self.assertEqual(r, [None] * 14)
+        ks, d = dataset(14, inc=lambda i: 0, exp=lambda i: 100000)
+        h = self.run_js([{"data": d, "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        self.assertIn("niet te berekenen: de inkomsten in deze maanden zijn netto € 0 of minder", h)
 
     def test_losse_maand_als_stip(self):
         # inkomen in maand 12 en een even grote terugboeking in maand 13: alleen
@@ -205,12 +208,52 @@ class Kaartjes(JSTestCase):
         h = self.run_js([{"data": data(txs + extra(ks), end=month_end(ks[-1])), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
         self.assertIn("geen uitgaven een jaar eerder", h)
 
+    def test_netto_terug_in_beide_perioden(self):
+        # een jaar eerder € 500 uitgegeven en € 600 terug, nu alleen € 200 terug:
+        # wel uitgaven een jaar eerder, dus niet "geen uitgaven"
+        def extra(ks):
+            return ([tx(k + "-04", -20000, "Boodschappen") for k in ks]
+                    + [tx(ks[3] + "-05", -50000, "Winkelen"), tx(ks[4] + "-05", 60000, "Winkelen"), tx(ks[18] + "-05", 20000, "Winkelen")])
+        c = {x["name"]: x for x in self.cards(extra)}
+        self.assertEqual((c["Overige uitgaven"]["prev"], c["Overige uitgaven"]["cur"], c["Overige uitgaven"]["change"]), (-10000, -20000, "nvt"))
+        ks, txs = series(24, exp=lambda i: 0)
+        h = self.run_js([{"data": data(txs + extra(ks), end=month_end(ks[-1])), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        self.assertIn("niet in % te vergelijken met een jaar eerder", h)
+        self.assertNotIn("geen uitgaven een jaar eerder", h)
+
     def test_onder_24_maanden_geen_verandering(self):
         c = self.cards(lambda ks: [tx(k + "-04", -20000, "Boodschappen") for k in ks], n=18)
         self.assertEqual([(x["name"], x["prev"], x["change"]) for x in c], [("Huishouden", None, None)])
 
     def test_onder_12_maanden_geen_kaartjes(self):
         self.assertEqual(self.cards(lambda ks: [tx(k + "-04", -20000, "Boodschappen") for k in ks], n=11), [])
+
+
+class Grafiek(JSTestCase):
+    def test_as_bij_vooral_terugbetalingen(self):
+        # € 1 uitgave en € 1.500 terug, geen inkomsten: de as telt een paar
+        # stappen, niet duizenden
+        ks, txs = series(24, exp=lambda i: 100 if i == 0 else 0, inc=lambda i: 0)
+        txs.append(tx(ks[5] + "-10", 150000, "Winkelen"))
+        h = self.run_js([{"data": data(txs, end=month_end(ks[-1])), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        main = h.split('aria-label="Spaarpercentage')[0]
+        self.assertLessEqual(main.count('class="gridline"'), 8)
+        self.assertGreaterEqual(main.count('class="gridline"'), 2)
+
+    def test_eerste_gemiddelde_als_stip(self):
+        # precies 12 maanden: één gemiddelde per lijn, getekend als stip
+        ks, d = dataset(12)
+        h = self.run_js([{"data": d, "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        main = h.split('aria-label="Spaarpercentage')[0]
+        self.assertNotIn("polyline", main)
+        self.assertIn('style="fill:var(--ink)"/>', main)
+        self.assertIn('style="fill:var(--exp)"/>', main)
+
+    def test_verandering_als_tekst(self):
+        out = self.run_js([{"data": data([tx("2026-01-10", -100, "Boodschappen")]), "expr":
+                            "[null, 'nieuw', 'nvt', 0, 0.01, -0.4, 0.4, 12.6, -100].map((c) => chgText(c).txt + '|' + chgText(c).cls)"}])[0]
+        self.assertEqual(out, ["–|", "nieuw|up", "niet in % te vergelijken|", "gelijk|", "+<0,1%|up",
+                               "−0,4%|down", "+0,4%|up", "+13%|up", "−100%|down"])
 
 
 class Horizon(JSTestCase):
