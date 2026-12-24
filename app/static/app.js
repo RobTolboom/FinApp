@@ -1192,7 +1192,9 @@ function yearWarnings(ym) {
       w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de maanden daarvoor missen die posten.`);
     else if (cmpFirst && monthKey(src.from) > cmpFirst)
       w.push(`${name}-gegevens beginnen pas op ${fmtDate(src.from)}; de vergelijking met ${ym.prevY} is daardoor vertekend.`);
-    if (!closed && src.to < monthEnd(last))
+    // een bron die een paar dagen voor het maandeinde ophoudt, valt al onder
+    // de grens van de laatste volledige maand; dit gaat over een stilgevallen bron
+    if (!closed && monthKey(src.to) < last)
       w.push(`${name}-gegevens lopen tot ${fmtDate(src.to)}; latere maanden missen die posten.`);
   }
   return w;

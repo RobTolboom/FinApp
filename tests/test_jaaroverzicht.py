@@ -1,0 +1,443 @@
+"""Tests voor het tabblad Jaaroverzicht (#100): welke maanden meetellen
+(yearMonths), de bedragen (yearSums), vermogen en hypotheek (networthAt,
+networthYear, mortgageYear), vaste lasten per jaarultimo (fixedYear),
+vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
+Transacties (showTx) en de render met de jaarkeuze in de kop.
+
+De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
+De functies staan in app/static/app.js; de test draait ze met node via de
+gedeelde opzet in jsdriver.py. Alle gegevens zijn verzonnen.
+
+Draaien vanuit de hoofdmap:
+    python3 -m unittest discover -s tests
+"""
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "app"))
+
+import rules  # noqa: E402
+from jsdriver import JSTestCase  # noqa: E402
+
+KIND = {c["name"]: c["kind"] for c in rules.catalog()}
+
+
+def tx(date, amount, category, merchant="Winkel", **kw):
+    t = {"uid": "bank:%s:%s:%d" % (date, category, amount), "date": date, "amount": amount,
+         "kind": KIND[category], "category": category, "counterparty": merchant,
+         "merchant_key": merchant.upper(), "description": "", "source": "bank", "account": "",
+         "labels": [], "synthetic": False, "excluded": False, "reason": "regel", "group": None}
+    t.update(kw)
+    return t
+
+
+def months(first, last):
+    y, m = int(first[:4]), int(first[5:7])
+    out = []
+    while "%04d-%02d" % (y, m) <= last:
+        out.append("%04d-%02d" % (y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def base(first="2024-01", last="2026-11", groceries=-10000, salary=300000):
+    """Elke maand boodschappen en salaris, zodat elke maand gegevens heeft."""
+    out = []
+    for k in months(first, last):
+        out.append(tx(k + "-10", groceries, "Boodschappen", "Supermarkt"))
+        out.append(tx(k + "-25", salary, "Salaris", "Werkgever"))
+    return out
+
+
+def data(txs, end=None, bank_to=None, amex=None, **extra):
+    txs = sorted(txs, key=lambda t: t["date"], reverse=True)
+    end = end or txs[0]["date"]
+    first = txs[-1]["date"]
+    sources = {"bank": {"count": len(txs), "from": first, "to": bank_to or end}}
+    accounts = [{"source": "bank", "account": "", "from": first, "to": bank_to or end, "closed": False}]
+    if amex:
+        sources["amex"] = {"count": 1, "from": amex[0], "to": amex[1]}
+        accounts.append({"source": "amex", "account": "", "from": amex[0], "to": amex[1], "closed": False})
+    d = {"end_date": end, "transactions": txs, "sources": sources, "accounts": accounts,
+         "categories": rules.catalog(), "sections": rules.sections(), "labels": [],
+         "settings": {"own_ibans": []}, "networth": {"accounts": [], "assets": []},
+         "mortgage": {"parts": [], "monthly_balance": {}, "interest_by_month": {}, "repaid_by_month": {}},
+         "recurring": [], "recurring_year_end": {}, "vacations": []}
+    d.update(extra)
+    return d
+
+
+def rec(key, amount, period="Maandelijks", per_year=12, active=True, first="2024-01-05", last="2026-11-05",
+        merchant=None, name=None):
+    return {"key": key, "merchant_key": merchant or key.split("|")[0], "name": name or key.title(),
+            "category": "Energie", "period": period, "amount": amount, "monthly": round(amount * per_year / 12),
+            "per_year": per_year, "active": active, "first": first, "last": last}
+
+
+class Maanden(JSTestCase):
+    EXPR = "(() => { const r = yearMonths(%r); return [r.months, r.prevMonths, r.common, r.partial]; })()"
+
+    def ym(self, d, Y):
+        return self.run_js([{"data": d, "expr": self.EXPR % Y}])[0]
+
+    def test_lopend_jaar(self):
+        d = data(base(last="2026-12"), end="2026-12-17")
+        cur, prev, common, partial = self.ym(d, "2026")
+        self.assertEqual(cur, months("2026-01", "2026-11"))
+        self.assertEqual(prev, months("2025-01", "2025-12"))
+        self.assertEqual(common, ["%02d" % m for m in range(1, 12)])
+        self.assertEqual(partial, ["2026-12"])
+
+    def test_achterlopende_bron(self):
+        # Amex loopt tot 20 november: november en december zijn onvolledig
+        d = data(base(last="2026-12") + [tx("2026-12-02", -500, "Boodschappen")], end="2026-12-02",
+                 amex=("2024-01-03", "2026-11-20"))
+        cur, _, common, partial = self.ym(d, "2026")
+        self.assertEqual(cur[-1], "2026-10")
+        self.assertEqual(partial, ["2026-11", "2026-12"])
+        self.assertEqual(common[-1], "10")
+
+    def test_eerste_jaar_halverwege(self):
+        d = data(base(first="2024-05"), end="2026-11-30")
+        cur, prev, common, _ = self.ym(d, "2024")
+        self.assertEqual(cur, months("2024-05", "2024-12"))
+        self.assertEqual((prev, common), ([], []))
+        # het jaar daarna vergelijkt alleen mei t/m december
+        self.assertEqual(self.ym(d, "2025")[2], ["%02d" % m for m in range(5, 13)])
+
+    def test_jaar_zonder_volledige_maand(self):
+        d = data(base(last="2027-01"), end="2027-01-20")
+        self.assertEqual(self.ym(d, "2027")[0], [])
+        out = self.run_js([{"data": d, "expr": "S.year = '2027'; renderYear(); __el('#tab-year')"}])[0]
+        self.assertIn("Nog geen volledige maand in 2027", out)
+        self.assertNotIn("<table", out)
+
+    def test_standaardjaar(self):
+        d = data(base(), end="2026-11-30")
+        out = self.run_js([{"data": d, "expr": "S.year = undefined; renderYear(); [yearChoices(), S.year]"},
+                           {"data": d, "expr": "S.year = '1999'; renderYear(); S.year"}])
+        self.assertEqual(out[0], [["2026", "2025", "2024"], "2026"])
+        self.assertEqual(out[1], "2026")
+
+
+SUMS = ("(() => { const ym = yearMonths(%r), r = yearSums(ym); return { exp: r.exp, inc: r.inc,"
+        " cat: r.cat, incCat: r.incCat, excl: [r.excl.n, r.excl.total, [...r.excl.cats]], gifts: r.gifts,"
+        " decl: r.decl, charity: r.charity, care: r.care, taxIn: r.taxIn, labels: r.labels,"
+        " oneoff: r.oneoff.map((t) => t.amount), byMonth: r.expByMonth }; })()")
+
+
+class Bedragen(JSTestCase):
+    def sums(self, d, Y="2026", **kw):
+        d.update(kw)
+        return self.run_js([{"data": d, "expr": SUMS % Y}])[0]
+
+    def test_vergelijking_alleen_over_dezelfde_maanden(self):
+        # 2025 begint pas in juli; 2026 heeft januari t/m november. De
+        # vergelijking gaat over juli t/m november, het totaal over heel 2026.
+        d = data(base(first="2025-07"), end="2026-11-30")
+        r = self.sums(d)
+        self.assertEqual(r["exp"], 11 * 10000)
+        self.assertEqual(r["cat"]["Boodschappen"], {"cur": 5 * 10000, "prev": 5 * 10000})
+        self.assertEqual(r["incCat"]["Salaris"], {"cur": 5 * 300000, "prev": 5 * 300000})
+
+    def test_tekens_en_wat_niet_meetelt(self):
+        extra = [
+            tx("2026-03-04", 2500, "Boodschappen"),                # terugboeking: minder uitgaven
+            tx("2026-03-05", -4000, "Salaris"),                    # teruggeboekt salaris: minder inkomsten
+            tx("2026-03-06", -150000, "Aflossing hypotheek", synthetic=True),   # overboeking
+            tx("2026-04-01", -90000, "Boodschappen", excluded=True),
+            tx("2026-04-02", 50000, "Schenkingen & giften", excluded=True),
+            tx("2026-05-01", -12000, "Declaraties werkgever"),
+            tx("2026-05-02", -2500, "Goede doelen"),
+            tx("2026-05-03", -7000, "Zorgkosten"), tx("2026-05-04", -3000, "Tandarts"),
+            tx("2026-05-05", -1000, "Brillen & lenzen"),
+            tx("2026-06-01", 40000, "Belastingdienst & toeslagen"),
+            tx("2026-06-02", -5000, "Belastingdienst & toeslagen"),   # terugbetaling telt niet als ontvangst
+        ]
+        r = self.sums(data(base() + extra, end="2026-11-30"))
+        self.assertEqual(r["exp"], 11 * 10000 - 2500 + 12000 + 2500 + 7000 + 3000 + 1000)
+        self.assertEqual(r["inc"], 11 * 300000 - 4000 + 40000 - 5000)
+        self.assertEqual(r["excl"], [1, 90000, ["Boodschappen"]])
+        self.assertEqual(r["gifts"], 50000)
+        self.assertEqual(r["decl"], {"n": 1, "total": 12000})
+        self.assertEqual((r["charity"], r["care"], r["taxIn"]), (2500, 11000, 40000))
+        self.assertEqual(r["byMonth"]["2026-03"], 10000 - 2500)
+        self.assertNotIn("Aflossing hypotheek", r["cat"])
+
+    def test_eenmalig_zonder_groep(self):
+        extra = [tx("2026-02-01", -80000, "Energie", group="ENERGIE|800.00"), tx("2026-02-02", -60000, "Energie")]
+        r = self.sums(data(base() + extra, end="2026-11-30"))
+        self.assertEqual(r["oneoff"][0], -60000)
+        self.assertNotIn(-80000, r["oneoff"])
+
+    def test_projecten(self):
+        # meerjarig project: alleen 2026 telt; een uitgesloten uitgave telt
+        # wel mee, een terugbetaling gaat eraf
+        extra = [tx("2025-06-01", -30000, "Boodschappen", labels=[7]),
+                 tx("2026-02-01", -20000, "Boodschappen", labels=[7]),
+                 tx("2026-02-03", -50000, "Boodschappen", labels=[7], excluded=True),
+                 tx("2026-02-05", 5000, "Terugbetalingen (Tikkie e.d.)", labels=[7])]
+        r = self.sums(data(base() + extra, end="2026-11-30"))
+        self.assertEqual(r["labels"], {"7": {"cost": 70000, "refunds": 5000}})
+
+
+class VermogenEnHypotheek(JSTestCase):
+    def nw(self):
+        acct = {"account": "NL00DEMO0000000001", "monthly": {k: 100000 + i * 1000 for i, k in
+                                                             enumerate(months("2024-01", "2026-11"))}}
+        assets = [{"id": 1, "name": "Woning", "side": "bezit",
+                   "valuations": [{"date": "2025-01-01", "value": 30000000}, {"date": "2026-06-01", "value": 32000000}]},
+                  {"id": 2, "name": "Lening ouders", "side": "schuld",
+                   "valuations": [{"date": "2026-03-01", "value": 1000000}]}]
+        mort = {"parts": [{"name": "Deel 1"}], "monthly_balance": {"2025-12": 20000000, "2026-11": 19500000},
+                "interest_by_month": {"2025-12": 70000, "2026-01": 60000, "2026-12": 55000},
+                "repaid_by_month": {"2026-01": 40000, "2026-11": 40000, "2026-12": 40000}}
+        return {"accounts": [acct], "assets": assets}, mort
+
+    def test_begin_en_eind(self):
+        nw, mort = self.nw()
+        d = data(base(), end="2026-11-30", networth=nw, mortgage=mort)
+        r = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2026'))"}])[0]
+        rows = {x["name"]: [x["begin"], x["end"]] for x in r["rows"]}
+        self.assertEqual(rows["Rekeningen"], [100000 + 23000, 100000 + 34000])
+        self.assertEqual(rows["Woning"], [30000000, 32000000])
+        self.assertEqual(rows["Lening ouders"], [0, 1000000])     # er nog niet: begint op 0
+        self.assertEqual(rows["Hypotheek (restschuld)"], [20000000, 19500000])
+        self.assertEqual(r["begin"], 123000 + 30000000 - 20000000)
+        self.assertEqual(r["end"], 134000 + 32000000 - 1000000 - 19500000)
+
+    def test_gelijk_aan_vermogen(self):
+        # networthAt geeft voor de laatste maand hetzelfde netto vermogen als
+        # het tabblad Vermogen toont
+        nw, _ = self.nw()
+        d = data(base(), end="2026-11-30", networth=nw)
+        out = self.run_js([{"data": d, "expr":
+                            "renderNetworth(); const n = networthAt('2026-11'); [n.net, __el('#tab-networth').includes(eur(n.net))]"}])[0]
+        self.assertEqual(out, [134000 + 32000000 - 1000000, True])
+
+    def test_ontbrekend_begin(self):
+        nw, _ = self.nw()
+        del nw["accounts"][0]["monthly"]["2025-12"]
+        d = data(base(), end="2026-11-30", networth=nw)
+        r = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2026'))"}])[0]
+        self.assertIsNone(r["begin"])
+        self.assertIsNotNone(r["end"])
+
+    def test_geen_vermogen(self):
+        r = self.run_js([{"data": data(base(), end="2026-11-30"), "expr": "networthYear(yearMonths('2026'))"}])[0]
+        self.assertIsNone(r)
+
+    def test_rente_heel_jaar_aflossing_tot_eindmaand(self):
+        _, mort = self.nw()
+        d = data(base(), end="2026-11-30", mortgage=mort)
+        out = self.run_js([{"data": d, "expr": "mortgageYear(yearMonths('2026'))"},
+                           {"data": data(base(), end="2026-11-30"), "expr": "mortgageYear(yearMonths('2026'))"}])
+        self.assertEqual(out[0], {"interest": 60000 + 55000, "repaid": 80000, "partial": True})
+        self.assertIsNone(out[1])
+
+    def test_negatieve_aflossing(self):
+        _, mort = self.nw()
+        mort["repaid_by_month"] = {"2026-02": -100000, "2026-03": 30000}
+        d = data(base(), end="2026-11-30", mortgage=mort)
+        self.assertEqual(self.run_js([{"data": d, "expr": "mortgageYear(yearMonths('2026')).repaid"}])[0], -70000)
+        html = self.run_js([{"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        self.assertIn("verhoogde de restschuld", html)
+
+
+FIXED = ("(() => { const f = fixedYear(yearMonths(%r)); return { total: f.total, before: f.before, peil: f.peil,"
+         " added: f.added.map((x) => x.key), back: f.back.map((x) => x.key), stopped: f.stopped.map((x) => x.key),"
+         " dearer: f.dearer.map((r) => [r.x.key, r.old, r.perYear]) }; })()")
+
+
+class VasteLasten(JSTestCase):
+    def fixed(self, Y, end_list, prev_list, newest=False, first="2024-01"):
+        key = "recurring" if newest else "recurring_year_end"
+        cur = end_list if newest else None
+        ye = {str(int(Y) - 1): prev_list}
+        if not newest:
+            ye[Y] = end_list
+        extra = {"recurring_year_end": ye}
+        if cur is not None:
+            extra[key] = cur
+        d = data(base(first=first), end="2026-11-30", **extra)
+        return self.run_js([{"data": d, "expr": FIXED % Y}])[0]
+
+    def test_nieuw_gestopt_weer_actief_duurder(self):
+        prev = [rec("ENERGIE", 10000), rec("STREAM", 1299), rec("KRANT", 2500),
+                rec("SPORT", 3000, active=False, last="2024-03-05"),
+                rec("VERZEKERING", 60000, "Jaarlijks", 1)]
+        now = [rec("ENERGIE", 11000), rec("STREAM", 1299), rec("KRANT", 2500, active=False, last="2025-04-05"),
+               rec("SPORT", 3000, last="2025-11-05"), rec("VERZEKERING", 66000, "Jaarlijks", 1),
+               rec("WATER", 2000, first="2025-02-05", last="2025-11-05")]
+        r = self.fixed("2025", now, prev)
+        self.assertEqual(r["added"], ["WATER"])
+        self.assertEqual(r["back"], ["SPORT"])
+        self.assertEqual(r["stopped"], ["KRANT"])
+        self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000], ["VERZEKERING", 60000, 6000]])
+        self.assertEqual(r["peil"], "2025-12-31")
+        self.assertEqual(r["total"], sum(x["monthly"] for x in now if x["active"]))
+
+    def test_nieuwste_jaar_gebruikt_huidige_stand(self):
+        r = self.fixed("2026", [rec("ENERGIE", 11000)], [rec("ENERGIE", 10000)], newest=True)
+        self.assertEqual((r["peil"], r["total"]), ("2026-11-30", 11000))
+        self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000]])
+
+    def test_andere_frequentie_is_niet_duurder(self):
+        r = self.fixed("2025", [rec("CLUB", 9000, "Per kwartaal", 4)], [rec("CLUB", 3000)])
+        self.assertEqual(r["dearer"], [])
+
+    def test_andere_clusterindeling_is_onzeker(self):
+        # dezelfde winkel, ander bedragcluster: niet nieuw en niet gestopt
+        prev = [rec("APPLE|2.99", 299, merchant="APPLE")]
+        now = [rec("APPLE|9.99", 999, merchant="APPLE", first="2025-03-05", last="2025-11-05")]
+        r = self.fixed("2025", now, prev)
+        self.assertEqual((r["added"], r["stopped"], r["dearer"]), ([], [], []))
+
+    def test_nieuw_vraagt_betaling_in_het_jaar(self):
+        # 'actief' aan het eind van het jaar maar laatste betaling ervoor
+        r = self.fixed("2025", [rec("LOTERIJ", 1500, first="2024-12-05", last="2024-12-20")], [])
+        self.assertEqual(r["added"], [])
+
+    def test_geen_vorig_jaar(self):
+        r = self.fixed("2024", [rec("ENERGIE", 10000)], [], first="2024-02")
+        self.assertIsNone(r["before"])
+        self.assertEqual(r["added"], [])
+
+
+VAC = "vacationsYear(yearMonths(%r)).map((x) => [x.v.name, x.before, x.there])"
+
+
+class Vakanties(JSTestCase):
+    def vac(self, Y, extra, vacs, end="2026-11-30"):
+        d = data(base(last=end[:7]) + extra, end=end, vacations=vacs)
+        return self.run_js([{"data": d, "expr": VAC % Y}])[0]
+
+    VACS = [{"id": 1, "name": "Voorjaar", "start": "2026-04-10", "end": "2026-04-17"},
+            {"id": 2, "name": "Zomer", "start": "2026-07-04", "end": "2026-07-18"}]
+
+    def test_twee_opeenvolgende(self):
+        extra = [tx("2026-01-15", -30000, "Reizen"),            # bij Voorjaar
+                 tx("2026-04-12", -5000, "Uitgaven op vakantie"),
+                 tx("2026-05-01", -40000, "Overnachtingen"),    # na Voorjaar: bij Zomer
+                 tx("2026-07-04", -20000, "Reizen"),            # op de startdag: niet vooraf
+                 tx("2026-07-10", -8000, "Uitgaven op vakantie", reason="handmatig"),
+                 tx("2026-08-01", -9000, "Uitgaven op vakantie")]   # na de vakantie: niet ter plaatse
+        self.assertEqual(self.vac("2026", extra, self.VACS),
+                         [["Voorjaar", 30000, 5000], ["Zomer", 40000, 8000]])
+
+    def test_vooruitbetaling_in_december(self):
+        vacs = [{"id": 3, "name": "Ski", "start": "2026-02-07", "end": "2026-02-14"}]
+        extra = [tx("2025-12-05", -60000, "Overnachtingen"), tx("2024-12-01", -10000, "Reizen")]  # >365 dagen
+        self.assertEqual(self.vac("2026", extra, vacs), [["Ski", 60000, 0]])
+        self.assertEqual(self.vac("2025", extra, vacs), [])
+
+    def test_over_de_jaargrens(self):
+        # telt bij het startjaar; januari telt mee zodra die maand volledig is
+        vacs = [{"id": 4, "name": "Oud en nieuw", "start": "2025-12-28", "end": "2026-01-04"}]
+        extra = [tx("2025-12-29", -3000, "Uitgaven op vakantie"), tx("2026-01-02", -4000, "Uitgaven op vakantie")]
+        self.assertEqual(self.vac("2025", extra, vacs), [["Oud en nieuw", 0, 7000]])
+        self.assertEqual(self.vac("2025", extra, vacs, end="2026-01-20"), [["Oud en nieuw", 0, 3000]])
+        self.assertEqual(self.vac("2026", extra, vacs), [])
+
+    def test_overlappend_telt_een_keer(self):
+        vacs = [{"id": 5, "name": "A", "start": "2026-07-01", "end": "2026-07-20"},
+                {"id": 6, "name": "B", "start": "2026-07-10", "end": "2026-07-15"}]
+        extra = [tx("2026-07-12", -1000, "Uitgaven op vakantie")]
+        self.assertEqual(self.vac("2026", extra, vacs), [["A", 0, 1000]])
+
+
+class Meldingen(JSTestCase):
+    def test_bron_begint_in_het_jaar(self):
+        d = data(base(), end="2026-11-30", amex=("2026-03-02", "2026-11-28"))
+        w = self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0]
+        self.assertEqual(len(w), 1)
+        self.assertIn("Amex-gegevens beginnen pas op", w[0])
+
+    def test_bron_begint_in_vergelijkingsjaar(self):
+        d = data(base(), end="2026-11-30", amex=("2025-05-02", "2026-11-28"))
+        w = self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0]
+        self.assertIn("vergelijking met 2025 is daardoor vertekend", w[0])
+
+    def test_stilgevallen_bron(self):
+        # Amex staat sinds augustus stil (meer dan 45 dagen): november telt
+        # wel, maar mist de Amex-posten
+        d = data(base(), end="2026-11-30", amex=("2024-01-02", "2026-08-14"))
+        w = self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0]
+        self.assertEqual(w, ["Amex-gegevens lopen tot 14 aug 2026; latere maanden missen die posten."])
+
+    def test_geen_melding_bij_volledige_bronnen(self):
+        d = data(base(), end="2026-11-30", amex=("2024-01-02", "2026-11-28"))
+        self.assertEqual(self.run_js([{"data": d, "expr": "yearWarnings(yearMonths('2026'))"}])[0], [])
+
+
+BLOCKS = ["Jaaroverzicht 2026", "Maandritme", "Per hoofdgroep", "Inkomsten per bron", "Vermogen en hypotheek",
+          "Vaste lasten", "Duurder geworden", "Vakanties", "Declaraties werkgever", "Niet meegeteld",
+          "Voor de aangifte", "Meeste uitgegeven bij", "Grootste eenmalige uitgaven", "Projecten"]
+
+
+class Render(JSTestCase):
+    def test_blokken_in_volgorde_en_lege_blokken(self):
+        html = self.run_js([{"data": data(base(), end="2026-11-30"),
+                             "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        pos = [html.find(b) for b in BLOCKS]
+        self.assertNotIn(-1, pos, [b for b, p in zip(BLOCKS, pos) if p < 0])
+        self.assertEqual(pos, sorted(pos))
+        for msg in ("Geen vakanties met uitgaven in 2026", "Geen declaraties in deze maanden",
+                    "Niets buiten de cijfers gehouden", "Nog geen rekeningsaldo", "Geen projecten in deze maanden"):
+            self.assertIn(msg, html)
+        self.assertNotIn("NaN", html)
+        self.assertNotIn("undefined", html)
+
+    def test_escaping(self):
+        vacs = [{"id": 1, "name": "<b>Zon</b>", "start": "2026-07-01", "end": "2026-07-10"}]
+        extra = [tx("2026-07-02", -1000, "Uitgaven op vakantie", "<i>Strand</i>", group=None)]
+        html = self.run_js([{"data": data(base() + extra, end="2026-11-30", vacations=vacs),
+                             "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        self.assertIn("&lt;b&gt;Zon&lt;/b&gt;", html)
+        self.assertIn("&lt;i&gt;Strand&lt;/i&gt;", html)
+        self.assertNotIn("<b>Zon", html)
+
+    def test_jaarkeuze_in_de_kop(self):
+        d = data(base(), end="2026-11-30")
+        expr = ("S.tab = %r; render(); [$('#period-box').hidden, $('#tabctl').hidden, __el('#tabctl').includes('year-pick')]")
+        out = self.run_js([{"data": d, "expr": expr % "year"}, {"data": d, "expr": expr % "overview"},
+                           {"data": d, "expr": expr % "trends"}])
+        self.assertEqual(out, [[True, False, True], [False, True, False], [False, True, False]])
+
+    def test_lege_dataset(self):
+        d = data([tx("2026-01-01", -1, "Boodschappen")])
+        d["transactions"] = []
+        out = self.run_js([{"data": d, "expr": "S.tab = 'year'; render(); [$('#period-box').hidden, $('#tabctl').hidden]"}])[0]
+        self.assertEqual(out, [False, True])
+
+    def test_jaar_kiezen_en_groep_openklappen(self):
+        d = data(base(), end="2026-11-30")
+        out = self.run_js([{"data": d, "expr":
+                            "S.tab = 'year'; S.openYearGroups = new Set(); render();"
+                            "__fire('change', { id: 'year-pick', value: '2025' });"
+                            "__fire('click', { dataset: { yeargroup: 'Huishouden' } });"
+                            "const h = __el('#tab-year');"
+                            "[S.year, [...S.openYearGroups], h.includes('Jaaroverzicht 2025'),"
+                            " h.includes('data-cat=\"g:Huishouden\" data-period=\"y2025\"')]"}])[0]
+        self.assertEqual(out, ["2025", ["Huishouden"], True, True])
+
+    def test_show_tx_zet_periode_en_wist_label(self):
+        d = data(base(), end="2026-11-30")
+        out = self.run_js([{"data": d, "expr":
+                            "Object.assign(S.txFilter, { label: '3', q: 'x', source: 'amex', fixedOnly: true });"
+                            "showTx({ cat: 'c:Zorgkosten', period: 'y2025' });"
+                            "[S.tab, S.period, S.txFilter.cat, S.txFilter.label, S.txFilter.q, S.txFilter.source, S.txFilter.fixedOnly]"}])[0]
+        self.assertEqual(out, ["tx", "y2025", "c:Zorgkosten", "", "", "", False])
+
+    def test_trends_zonder_jaarvergelijking(self):
+        html = self.run_js([{"data": data(base(), end="2026-11-30"), "expr": "renderTrends(); __el('#tab-trends')"}])[0]
+        self.assertIn("Categorie door de tijd", html)
+        self.assertNotIn("Vergeleken met een jaar eerder", html)
+        self.assertNotIn("review-year", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
