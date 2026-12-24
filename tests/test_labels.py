@@ -151,5 +151,41 @@ class TxLabelTest(unittest.TestCase):
         self.assertEqual(self.labelled(), [])
 
 
+class SplitMortgageLabelTest(unittest.TestCase):
+    """#81: wat de projecttotalen in app.js (labelAmount) van een gelabelde,
+    gesplitste hypotheektermijn verwachten. Het origineel houdt zijn labels
+    en krijgt orig_amount (de hele termijn) en split_repayment (de
+    aflossing); de berekende aflossingsregel heeft geen labels en geen
+    split_repayment, zodat de termijn in een project nooit dubbel telt."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = app.Store(os.path.join(self.dir.name, "finapp.db"))
+        self.lid = self.store.label({"action": "add", "name": "Verbouwing"})["id"]
+        with self.store.conn() as c:
+            c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
+                      "VALUES ('Deel 1', 20000000, 3.0, 360, '2026-01-01', 'annuitair')")
+            c.execute("INSERT INTO transactions (uid, source, account, date, amount, counterparty, description, "
+                      "tx_type, merchant_key) VALUES (?,?,?,?,?,?,?,?,?)",
+                      ("h1", "bank", "NL00DEMO0000000001", "2026-02-01", -84321, "Hypotheekbank Voorbeeld",
+                       "HYPOTHEEK TERMIJN", "overboeking", "HYPOTHEEKBANK VOORBEELD"))
+        self.store.tx_labels({"label_id": self.lid, "uids": ["h1"], "action": "add"})
+
+    def test_labelled_split_term(self):
+        txs = {t["uid"]: t for t in self.store.data()["transactions"]}
+        t, rep = txs["h1"], txs["h1#aflossing"]
+        self.assertEqual(t["labels"], [self.lid])
+        self.assertEqual(t["kind"], "expense")
+        self.assertGreater(t["split_repayment"], 0)
+        self.assertEqual(t["orig_amount"], -84321)
+        self.assertEqual(t["orig_amount"], t["amount"] - t["split_repayment"])
+        self.assertEqual(t["orig_amount"], t["amount"] + rep["amount"])
+        self.assertTrue(rep["synthetic"])
+        self.assertEqual(rep["kind"], "transfer")
+        self.assertEqual(rep["labels"], [])
+        self.assertIsNone(rep["split_repayment"])
+
+
 if __name__ == "__main__":
     unittest.main()
