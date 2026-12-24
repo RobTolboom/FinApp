@@ -15,6 +15,7 @@ import gzip
 import hmac
 import ipaddress
 import json
+import math
 import re
 import os
 import shlex
@@ -24,6 +25,7 @@ import stat
 import sys
 import tempfile
 import threading
+import traceback
 import unicodedata
 import webbrowser
 from datetime import date, datetime, timedelta
@@ -127,6 +129,118 @@ class DatabaseFout(Exception):
     """De database kan niet worden geopend of omgezet; de tekst is bedoeld voor de gebruiker."""
 
 
+class InvoerFout(ValueError):
+    """Invoer die de gebruiker of de browser moet aanpassen; de tekst is bedoeld
+    voor de gebruiker en gaat als 400 terug (#65). Een andere ValueError of
+    KeyError is een fout in de code en geeft een 500."""
+
+
+SQLITE_INT_MIN, SQLITE_INT_MAX = -2 ** 63, 2 ** 63 - 1
+
+
+def _field(body, name, kind, required=True):
+    """Een veld uit een verzoek: alleen of het er is en het eenvoudige type
+    heeft (#65); de controles van de inhoud blijven bij de aanroeper. kind is
+    str, bool, int, list (een lijst van tekst) of een tuple van typen. int
+    neemt ook tekst met alleen cijfers aan, zoals int() dat deed, binnen het
+    bereik van SQLite. Ontbreekt het veld of is het null, dan None of, als het
+    verplicht is, een InvoerFout."""
+    v = body.get(name)
+    if v is None:
+        if required:
+            raise InvoerFout("Ongeldig verzoek: veld %s ontbreekt of is ongeldig" % name)
+        return None
+    bad = InvoerFout("Ongeldig verzoek: veld %s ontbreekt of is ongeldig" % name)
+    if kind is int:
+        if isinstance(v, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,19}\s*", v):
+            v = int(v)
+        if isinstance(v, bool) or not isinstance(v, int) or not SQLITE_INT_MIN <= v <= SQLITE_INT_MAX:
+            raise bad
+        return v
+    if kind is list:
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            raise bad
+        return v
+    kinds = kind if isinstance(kind, tuple) else (kind,)
+    if (isinstance(v, bool) and bool not in kinds) or not isinstance(v, kinds):
+        raise bad
+    return v
+
+
+def _number(v, what):
+    """Een getal uit een invoerveld (rente, looptijd): tekst met komma of punt,
+    of een getal. Nooit inf of nan; wat niet te lezen is, is een InvoerFout."""
+    try:
+        x = float(str(v).replace(",", ".").replace("%", "").strip())
+    except (ValueError, OverflowError):
+        raise InvoerFout("%s is geen getal" % what)
+    if not math.isfinite(x):
+        raise InvoerFout("%s is geen getal" % what)
+    return x
+
+
+DATE_MIN, DATE_MAX = date(1900, 1, 1), date(2200, 12, 31)
+
+
+def _date(v, what="De datum"):
+    """Een datum (JJJJ-MM-DD) uit een invoerveld, tussen DATE_MIN en DATE_MAX;
+    geeft de datum als tekst terug."""
+    if not isinstance(v, str):
+        raise InvoerFout("%s is geen geldige datum" % what)
+    try:
+        d = date.fromisoformat(v.strip())
+    except ValueError:
+        raise InvoerFout("%s is geen geldige datum" % what)
+    if not DATE_MIN <= d <= DATE_MAX:
+        raise InvoerFout("%s ligt tussen %s en %s" % (what, DATE_MIN.isoformat(), DATE_MAX.isoformat()))
+    return d.isoformat()
+
+
+# Routes van POST, met hun naam in een foutmelding op stderr (#65): nooit het
+# pad zoals het binnenkwam.
+POST_ROUTES = ("/api/import", "/api/categorize", "/api/recurring", "/api/settings", "/api/account",
+               "/api/exclude", "/api/vacations", "/api/home", "/api/labels", "/api/tx_labels",
+               "/api/assets", "/api/mortgage", "/api/rules", "/api/delete_import")
+POST_MAX_BODY = 50 * 1024 * 1024
+
+UNEXPECTED_ERROR = ("Er ging iets mis op de server. Probeer het opnieuw; blijft het misgaan, kijk dan "
+                    "in de uitvoer van FinApp (in Docker: docker logs).")
+TRACE_MAX_FRAMES = 100
+TRACE_MAX_CHAIN = 5
+
+
+def _safe_trace(exc):
+    """De plekken van een uitzondering, zonder vrije tekst (#65): per plek
+    alleen bestandsnaam, regel en functie; geen pad, geen broncode, geen
+    lokale variabelen en geen melding. Een onderliggende uitzondering
+    (__cause__ of __context__) staat erboven als type en plekken, hooguit
+    TRACE_MAX_CHAIN niveaus en zonder cycli."""
+    chain, seen = [], set()
+    e = exc
+    while e is not None and id(e) not in seen and len(chain) < TRACE_MAX_CHAIN:
+        seen.add(id(e))
+        chain.append(e)
+        e = e.__cause__ if e.__cause__ is not None else (None if e.__suppress_context__ else e.__context__)
+    blocks = []
+    for e in reversed(chain):
+        frames = traceback.extract_tb(e.__traceback__)[-TRACE_MAX_FRAMES:]
+        lines = [type(e).__name__]
+        lines += ['  File "%s", line %d, in %s' % (os.path.basename(f.filename or "?"), f.lineno or 0, f.name)
+                  for f in frames]
+        blocks.append("\n".join(lines))
+    return "\n\nDaarvoor:\n".join(blocks) if len(blocks) > 1 else (blocks[0] if blocks else "")
+
+
+def _report_unexpected(method, route, exc):
+    """Een onverwachte fout naar stderr: methode, route, type en plekken,
+    zonder tekst van de uitzondering. Gooit zelf nooit."""
+    try:
+        label = route if route in POST_ROUTES else "(onbekend pad)"
+        print("FinApp: onverwachte fout bij %s %s\n%s" % (method, label, _safe_trace(exc)), file=sys.stderr)
+    except Exception:  # pragma: no cover - stderr is weg; dan niets
+        pass
+
+
 # Eigen herkenningsregels (#50): alleen letterlijk zoeken ('contains').
 OWN_RULE_MIN = 2            # tekens na normaliseren
 OWN_RULE_MAX = 100          # tekens, zonder witruimte aan de randen
@@ -145,10 +259,10 @@ def rule_categories(catalog):
 def validate_own_rule(rule, allowed):
     """Controleert een eigen regel en geeft de opgeschoonde velden terug.
     'allowed' zijn de toegestane categorieën (rule_categories). Gebruikt bij
-    toevoegen, bewerken, testen en laden. Geeft een ValueError met een
+    toevoegen, bewerken, testen en laden. Geeft een InvoerFout met een
     melding voor de gebruiker."""
     if not isinstance(rule, dict):
-        raise ValueError("Ongeldige regel")
+        raise InvoerFout("Ongeldige regel")
 
     def text(key, default=""):
         # de standaardwaarde alleen als het veld ontbreekt; null is ongeldig
@@ -156,29 +270,29 @@ def validate_own_rule(rule, allowed):
             return default
         v = rule[key]
         if not isinstance(v, str):
-            raise ValueError("Ongeldige waarde voor %s" % key)
+            raise InvoerFout("Ongeldige waarde voor %s" % key)
         return v
 
     if text("mode", "contains") != "contains":
-        raise ValueError("Een eigen regel zoekt op tekst die in de tegenpartij of omschrijving voorkomt")
+        raise InvoerFout("Een eigen regel zoekt op tekst die in de tegenpartij of omschrijving voorkomt")
     # opgeslagen zonder witruimte aan de randen; de grenzen gelden voor de
     # genormaliseerde tekst, waarop ook gezocht wordt
     pattern = text("pattern").strip()
     norm = engine.normalize_text(pattern)
     if len(norm) < OWN_RULE_MIN:
-        raise ValueError("De tekst van een regel heeft minstens %d tekens" % OWN_RULE_MIN)
+        raise InvoerFout("De tekst van een regel heeft minstens %d tekens" % OWN_RULE_MIN)
     if len(norm) > OWN_RULE_MAX or len(pattern) > 4 * OWN_RULE_MAX:
-        raise ValueError("De tekst van een regel is hooguit %d tekens" % OWN_RULE_MAX)
+        raise InvoerFout("De tekst van een regel is hooguit %d tekens" % OWN_RULE_MAX)
     category = text("category")
     if category in default_rules.TX_ONLY:
-        raise ValueError("%s kies je per transactie, niet met een regel" % category)
+        raise InvoerFout("%s kies je per transactie, niet met een regel" % category)
     if category not in allowed:
-        raise ValueError("Onbekende categorie")
+        raise InvoerFout("Onbekende categorie")
     source, sign = text("source"), text("sign")
     if source not in OWN_RULE_SOURCES:
-        raise ValueError("Kies als bron bank, Amex of beide")
+        raise InvoerFout("Kies als bron bank, Amex of beide")
     if sign not in OWN_RULE_SIGNS:
-        raise ValueError("Kies als richting af, bij of beide")
+        raise InvoerFout("Kies als richting af, bij of beide")
     return {"mode": "contains", "pattern": pattern, "category": category, "source": source, "sign": sign}
 
 
@@ -322,7 +436,7 @@ def _cents(v):
     2.500 is tweeduizend vijfhonderd. Een kommagetal (float) als invoer
     wordt geweigerd; de app stuurt bedragen als tekst."""
     if isinstance(v, (bool, float)):
-        raise ValueError("Bedrag %r moet als tekst worden doorgegeven" % (v,))
+        raise InvoerFout("Bedrag %r moet als tekst worden doorgegeven" % (v,))
     raw = str(v).strip()
     s = raw.replace("\u20ac", "").strip()
     sign = s[:1] if s[:1] in ("+", "-") else ""
@@ -330,26 +444,28 @@ def _cents(v):
     if re.search(r"\s", s):
         head, comma, tail = s.partition(",")
         if not _SPACED_RE.fullmatch(head) or re.search(r"\s", tail):
-            raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+            raise InvoerFout("Bedrag '%s' is niet eenduidig te lezen" % raw)
         s = re.sub(r"\s", "", head) + comma + tail
     if "," in s:
         whole, _, dec = s.partition(",")
         if "." in whole:
             if not _THOUSANDS_RE.fullmatch(whole):
-                raise ValueError("Bedrag '%s' is niet eenduidig te lezen" % raw)
+                raise InvoerFout("Bedrag '%s' is niet eenduidig te lezen" % raw)
             whole = whole.replace(".", "")
         s = whole + "." + dec
     elif _THOUSANDS_RE.fullmatch(s):
         s = s.replace(".", "")          # 450.000 = vierhonderdvijftigduizend
     m = re.fullmatch(r"(\d*)(?:\.(\d*))?", s)
     if not m or not (m.group(1) or m.group(2)):
-        raise ValueError("Bedrag '%s' is geen getal" % raw)
+        raise InvoerFout("Bedrag '%s' is geen getal" % raw)
     whole, dec = m.group(1) or "0", m.group(2) or ""
     if len(dec) > 2:
-        raise ValueError("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
+        raise InvoerFout("Bedrag '%s' heeft meer dan twee cijfers achter de komma" % raw)
+    if len(whole.lstrip("0")) > 15:     # vóór int(): heel lange reeksen weigert int() zelf
+        raise InvoerFout("Bedrag '%s' is te groot" % raw)
     cents = int(whole) * 100 + int((dec + "00")[:2])
     if cents >= parsers.CENTS_MAX:
-        raise ValueError("Bedrag '%s' is te groot" % raw)
+        raise InvoerFout("Bedrag '%s' is te groot" % raw)
     return -cents if sign == "-" else cents
 
 
@@ -704,7 +820,7 @@ class Store:
             try:
                 validate_own_rule(row, allowed)
                 row["valid"], row["error"] = True, None
-            except ValueError as e:
+            except InvoerFout as e:
                 row["valid"], row["error"] = False, str(e)
                 # beschadigde waarden (bijv. bytes) veilig voor de weergave,
                 # zodat /api/data blijft werken en de regel te verwijderen is
@@ -719,9 +835,9 @@ class Store:
         rid = body.get("id")
         # SQLite kent gehele getallen tot 2**63 - 1; daarbuiten geen query
         if isinstance(rid, bool) or not isinstance(rid, int) or not 1 <= rid <= 2 ** 63 - 1:
-            raise ValueError("Ongeldige regel")
+            raise InvoerFout("Ongeldige regel")
         if not c.execute("SELECT 1 FROM own_rules WHERE id=?", (rid,)).fetchone():
-            raise ValueError("Onbekende regel")
+            raise InvoerFout("Onbekende regel")
         return rid
 
     @staticmethod
@@ -732,7 +848,7 @@ class Store:
     def rules_action(self, body):
         """Eigen regels en tegenpartij-regels beheren (POST /api/rules)."""
         if not isinstance(body, dict):
-            raise ValueError("Ongeldig verzoek")
+            raise InvoerFout("Ongeldig verzoek")
         act = body.get("action")
         if act == "test":
             return self._test_own_rule(body)
@@ -758,7 +874,7 @@ class Store:
                 rid = self._rule_id(c, body)
                 to = body.get("to")
                 if to not in ("up", "down", "first", "last"):
-                    raise ValueError("Onbekende richting")
+                    raise InvoerFout("Onbekende richting")
                 ids = [x[0] for x in c.execute("SELECT id FROM own_rules ORDER BY sort, id")]
                 i = ids.index(rid)
                 ids.pop(i)
@@ -770,11 +886,11 @@ class Store:
                 # blijven staan (anders dan bij Store.categorize).
                 key = body.get("key")
                 if not isinstance(key, str) or not key:
-                    raise ValueError("Ongeldige tegenpartij-regel")
+                    raise InvoerFout("Ongeldige tegenpartij-regel")
                 if c.execute("DELETE FROM merchant_rules WHERE key=?", (key,)).rowcount == 0:
-                    raise ValueError("Onbekende tegenpartij-regel")
+                    raise InvoerFout("Onbekende tegenpartij-regel")
             else:
-                raise ValueError("Onbekende actie")
+                raise InvoerFout("Onbekende actie")
         return {"ok": True}
 
     def _test_own_rule(self, body):
@@ -925,57 +1041,87 @@ class Store:
             out.append(s)
         return out
 
+    # Grenzen voor de hypotheek (#65): zonder grens kan een extreme looptijd
+    # overlopen of mortgage.schedule() bij het laden laten vastlopen.
+    TERM_MONTHS_MIN, TERM_MONTHS_MAX = 12, 600      # 1 tot en met 50 jaar
+    RATE_MAX = 20                                   # procent, tot en met
+
+    @classmethod
+    def _rate(cls, v):
+        rate = _number(v, "De rente")
+        if not 0 <= rate <= cls.RATE_MAX:
+            raise InvoerFout("De rente ligt tussen 0 en %d%%" % cls.RATE_MAX)
+        return rate
+
+    @classmethod
+    def _term_months(cls, v):
+        """Looptijd in jaren naar maanden: 1 tot en met 50 jaar, in hele
+        maanden (29,5 jaar mag: het formulier toont term_months / 12)."""
+        months = _number(v, "De looptijd") * 12
+        whole = round(months)
+        if abs(months - whole) > 0.01 or not cls.TERM_MONTHS_MIN <= whole <= cls.TERM_MONTHS_MAX:
+            raise InvoerFout("De looptijd is 1 tot en met 50 jaar, in hele maanden")
+        return int(whole)
+
     def mortgage_action(self, body):
         act = body.get("action")
+        amount = (str, int)
         with self.lock, self.conn() as c:
             if act in ("add_part", "update_part"):
-                name = (body.get("name") or "").strip() or "Leningdeel"
-                principal = _cents(body["principal"])
-                rate = float(str(body["rate"]).replace(",", ".").replace("%", "").strip())
-                years = float(str(body.get("years") or "30").replace(",", "."))
-                term = int(round(years * 12))
-                start = body.get("start") or ""
-                date.fromisoformat(start)
+                name = (_field(body, "name", str, required=False) or "").strip() or "Leningdeel"
+                principal = _cents(_field(body, "principal", amount))
+                if principal <= 0:
+                    raise InvoerFout("Het bedrag moet groter dan 0 zijn")
+                rate = self._rate(_field(body, "rate", (str, int, float)))
+                term = self._term_months(_field(body, "years", (str, int, float), required=False) or "30")
+                start = _date(_field(body, "start", str, required=False) or "", "De ingangsdatum")
                 kind = body.get("kind")
                 if kind not in ("annuitair", "lineair", "aflossingsvrij"):
-                    raise ValueError("Kies een aflosvorm")
-                if principal <= 0 or term <= 0 or not (0 <= rate < 20):
-                    raise ValueError("Controleer bedrag, rente en looptijd")
+                    raise InvoerFout("Kies een aflosvorm")
                 if act == "add_part":
                     c.execute("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) VALUES (?,?,?,?,?,?)",
                               (name, principal, rate, term, start, kind))
                 else:
                     c.execute("UPDATE mortgage_parts SET name=?, principal=?, rate=?, term_months=?, start=?, kind=? WHERE id=?",
-                              (name, principal, rate, term, start, kind, int(body["id"])))
+                              (name, principal, rate, term, start, kind, _field(body, "id", int)))
             elif act == "delete_part":
-                pid = int(body["id"])
+                pid = _field(body, "id", int)
                 for tbl in ("mortgage_rates", "mortgage_corrections"):
                     c.execute("DELETE FROM %s WHERE part_id=?" % tbl, (pid,))
                 c.execute("DELETE FROM mortgage_parts WHERE id=?", (pid,))
             elif act == "add_rate":
-                date.fromisoformat(body["date"])
+                pid = _field(body, "id", int)
+                d = _date(_field(body, "date", str))
                 c.execute("INSERT OR REPLACE INTO mortgage_rates VALUES (?,?,?)",
-                          (int(body["id"]), body["date"], float(str(body["rate"]).replace(",", ".").replace("%", ""))))
+                          (pid, d, self._rate(_field(body, "rate", (str, int, float)))))
             elif act == "del_rate":
-                c.execute("DELETE FROM mortgage_rates WHERE part_id=? AND date=?", (int(body["id"]), body["date"]))
+                c.execute("DELETE FROM mortgage_rates WHERE part_id=? AND date=?",
+                          (_field(body, "id", int), _field(body, "date", str)))
             elif act == "add_corr":
-                date.fromisoformat(body["date"])
-                row = c.execute("SELECT start FROM mortgage_parts WHERE id=?", (int(body["id"]),)).fetchone()
+                pid = _field(body, "id", int)
+                d = _date(_field(body, "date", str))
+                balance = _cents(_field(body, "balance", amount))
+                if balance < 0:
+                    raise InvoerFout("Een restschuld kan niet negatief zijn")
+                row = c.execute("SELECT start FROM mortgage_parts WHERE id=?", (pid,)).fetchone()
                 if not row:
-                    raise ValueError("Onbekend leningdeel")
-                if body["date"][:7] < row["start"][:7]:
-                    raise ValueError("Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
-                c.execute("INSERT OR REPLACE INTO mortgage_corrections VALUES (?,?,?)",
-                          (int(body["id"]), body["date"], _cents(body["balance"])))
+                    raise InvoerFout("Onbekend leningdeel")
+                if d[:7] < row["start"][:7]:
+                    raise InvoerFout("Een correctie kan niet vóór de ingangsdatum van het leningdeel liggen")
+                c.execute("INSERT OR REPLACE INTO mortgage_corrections VALUES (?,?,?)", (pid, d, balance))
             elif act == "del_corr":
-                c.execute("DELETE FROM mortgage_corrections WHERE part_id=? AND date=?", (int(body["id"]), body["date"]))
+                c.execute("DELETE FROM mortgage_corrections WHERE part_id=? AND date=?",
+                          (_field(body, "id", int), _field(body, "date", str)))
             elif act == "settings":
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_split", json.dumps(bool(body.get("split")))))
-                pat = (body.get("match") or "HYPOTHE").strip()
-                re.compile(pat)
+                pat = (_field(body, "match", str, required=False) or "HYPOTHE").strip()
+                try:
+                    re.compile(pat)
+                except re.error:
+                    raise InvoerFout("Ongeldig patroon")
                 c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("mortgage_match", json.dumps(pat)))
             else:
-                raise ValueError("Onbekende actie")
+                raise InvoerFout("Onbekende actie")
         return {"ok": True}
 
     def _networth(self, txs, balances, assets, vals, today):
@@ -1023,29 +1169,31 @@ class Store:
         act = body.get("action")
         with self.lock, self.conn() as c:
             if act == "add":
-                name = (body.get("name") or "").strip()
+                name = (_field(body, "name", str, required=False) or "").strip()
                 if not name:
-                    raise ValueError("Geef het label een naam")
+                    raise InvoerFout("Geef het label een naam")
                 n = c.execute("SELECT COUNT(*) FROM labels").fetchone()[0]
                 try:
                     cur = c.execute("INSERT INTO labels (name, color) VALUES (?,?)",
                                     (name, LABEL_COLORS[n % len(LABEL_COLORS)]))
                 except sqlite3.IntegrityError:
-                    raise ValueError("Er bestaat al een label met deze naam")
+                    raise InvoerFout("Er bestaat al een label met deze naam")
                 return {"ok": True, "id": cur.lastrowid}
             if act == "rename":
-                name = (body.get("name") or "").strip()
+                name = (_field(body, "name", str, required=False) or "").strip()
                 if not name:
-                    raise ValueError("Geef het label een naam")
+                    raise InvoerFout("Geef het label een naam")
+                lid = _field(body, "id", int)
                 try:
-                    c.execute("UPDATE labels SET name=? WHERE id=?", (name, int(body["id"])))
+                    c.execute("UPDATE labels SET name=? WHERE id=?", (name, lid))
                 except sqlite3.IntegrityError:
-                    raise ValueError("Er bestaat al een label met deze naam")
+                    raise InvoerFout("Er bestaat al een label met deze naam")
             elif act == "delete":
-                c.execute("DELETE FROM tx_labels WHERE label_id=?", (int(body["id"]),))
-                c.execute("DELETE FROM labels WHERE id=?", (int(body["id"]),))
+                lid = _field(body, "id", int)
+                c.execute("DELETE FROM tx_labels WHERE label_id=?", (lid,))
+                c.execute("DELETE FROM labels WHERE id=?", (lid,))
             else:
-                raise ValueError("Onbekende actie")
+                raise InvoerFout("Onbekende actie")
         return {"ok": True}
 
     def tx_labels(self, body):
@@ -1055,22 +1203,23 @@ class Store:
         (#37). count is het aantal rijen dat echt is toegevoegd of verwijderd,
         dus zonder transacties die het label al hadden of niet hadden."""
         try:
-            lid = int(body.get("label_id"))
-        except (TypeError, ValueError):
-            raise ValueError("Ongeldig label")
-        raw = body.get("uids") or []
-        if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
-            raise ValueError("Ongeldige lijst met transacties")
+            lid = _field(body, "label_id", int)
+        except InvoerFout:
+            raise InvoerFout("Ongeldig label")
+        try:
+            raw = _field(body, "uids", list, required=False) or []
+        except InvoerFout:
+            raise InvoerFout("Ongeldige lijst met transacties")
         uids = list(dict.fromkeys(raw))
         if body.get("action") not in ("add", "remove"):
-            raise ValueError("Onbekende actie")
+            raise InvoerFout("Onbekende actie")
         remove = body["action"] == "remove"
         count = 0
         with self.lock, self.conn() as c:
             # Een label dat intussen (bijv. in een ander venster) is verwijderd,
             # krijgt geen nieuwe rijen. Weghalen mag altijd.
             if not remove and not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
-                raise ValueError("Dit label bestaat niet meer; laad de pagina opnieuw")
+                raise InvoerFout("Dit label bestaat niet meer; laad de pagina opnieuw")
             # per 500, onder de limiet van SQLite voor het aantal parameters
             for i in range(0, len(uids), 500):
                 part = uids[i:i + 500]
@@ -1090,27 +1239,35 @@ class Store:
         act = body.get("action")
         with self.lock, self.conn() as c:
             if act == "add":
-                name = (body.get("name") or "").strip()
+                name = (_field(body, "name", str, required=False) or "").strip()
                 side = body.get("side")
                 if not name or side not in ("bezit", "schuld"):
-                    raise ValueError("Geef een naam en kies bezit of schuld")
+                    raise InvoerFout("Geef een naam en kies bezit of schuld")
+                value = _field(body, "value", (str, int), required=False)
+                d = _field(body, "date", str, required=False) or date.today().isoformat()
                 cur = c.execute("INSERT INTO assets (name, side) VALUES (?,?)", (name, side))
                 aid = cur.lastrowid
-                if body.get("value") not in (None, ""):
-                    c.execute("INSERT OR REPLACE INTO valuations VALUES (?,?,?)",
-                              (aid, body.get("date") or date.today().isoformat(), _cents(body["value"])))
+                if value not in (None, ""):
+                    c.execute("INSERT OR REPLACE INTO valuations VALUES (?,?,?)", (aid, d, _cents(value)))
                 return {"ok": True, "id": aid}
             if act == "delete":
-                c.execute("DELETE FROM valuations WHERE asset_id=?", (int(body["id"]),))
-                c.execute("DELETE FROM assets WHERE id=?", (int(body["id"]),))
+                aid = _field(body, "id", int)
+                c.execute("DELETE FROM valuations WHERE asset_id=?", (aid,))
+                c.execute("DELETE FROM assets WHERE id=?", (aid,))
             elif act == "value":
-                d = body.get("date") or date.today().isoformat()
-                date.fromisoformat(d)
-                c.execute("INSERT OR REPLACE INTO valuations VALUES (?,?,?)", (int(body["id"]), d, _cents(body["value"])))
+                aid = _field(body, "id", int)
+                d = _field(body, "date", str, required=False) or date.today().isoformat()
+                try:
+                    date.fromisoformat(d)
+                except ValueError:
+                    raise InvoerFout("Geef een geldige datum op")
+                c.execute("INSERT OR REPLACE INTO valuations VALUES (?,?,?)",
+                          (aid, d, _cents(_field(body, "value", (str, int)))))
             elif act == "delvalue":
-                c.execute("DELETE FROM valuations WHERE asset_id=? AND date=?", (int(body["id"]), body["date"]))
+                c.execute("DELETE FROM valuations WHERE asset_id=? AND date=?",
+                          (_field(body, "id", int), _field(body, "date", str)))
             else:
-                raise ValueError("Onbekende actie")
+                raise InvoerFout("Onbekende actie")
         return {"ok": True}
 
     # ------------------------------------------------------------ schrijven
@@ -1172,13 +1329,13 @@ class Store:
         with self.lock, self.conn() as c:
             if category is not None and (not isinstance(category, str)
                                          or category not in {x["name"] for x in self.catalog(c)}):
-                raise ValueError("Onbekende categorie")
+                raise InvoerFout("Onbekende categorie")
             if category in default_rules.TX_ONLY:
                 scope = "tx"
             if scope == "merchant":
                 row = c.execute("SELECT merchant_key FROM transactions WHERE uid=?", (uid,)).fetchone()
                 if not row:
-                    raise ValueError("Transactie niet gevonden")
+                    raise InvoerFout("Transactie niet gevonden")
                 key = row["merchant_key"]
                 if category is not None:
                     c.execute("INSERT OR REPLACE INTO merchant_rules VALUES (?,?)", (key, category))
@@ -1204,15 +1361,16 @@ class Store:
     def vacation(self, body):
         with self.lock, self.conn() as c:
             if body.get("action") == "delete":
-                c.execute("DELETE FROM vacations WHERE id=?", (int(body["id"]),))
+                c.execute("DELETE FROM vacations WHERE id=?", (_field(body, "id", int),))
             else:
-                name = (body.get("name") or "").strip() or "Vakantie"
-                start, end = body.get("start") or "", body.get("end") or ""
+                name = (_field(body, "name", str, required=False) or "").strip() or "Vakantie"
+                start = _field(body, "start", str, required=False) or ""
+                end = _field(body, "end", str, required=False) or ""
                 try:
                     if datetime.fromisoformat(end) < datetime.fromisoformat(start):
-                        raise ValueError
+                        raise InvoerFout
                 except ValueError:
-                    raise ValueError("Geef een geldige begin- en einddatum op")
+                    raise InvoerFout("Geef een geldige begin- en einddatum op")
                 c.execute("INSERT INTO vacations (name, start, end) VALUES (?,?,?)", (name, start, end))
         return {"ok": True}
 
@@ -1221,13 +1379,13 @@ class Store:
         act = body.get("action")
         with self.lock:
             if act == "set_learn":
-                changed = {"home_learn": bool(body.get("learn"))}
+                changed = {"home_learn": bool(_field(body, "learn", bool, required=False))}
             else:
-                name = engine.normalize_place(body.get("name"))
+                name = engine.normalize_place(_field(body, "name", str, required=False))
                 if not name:
-                    raise ValueError("Geef een plaatsnaam op")
+                    raise InvoerFout("Geef een plaatsnaam op")
                 if len(name) > HOME_NAME_MAX:
-                    raise ValueError("Een plaatsnaam is hooguit %d tekens" % HOME_NAME_MAX)
+                    raise InvoerFout("Een plaatsnaam is hooguit %d tekens" % HOME_NAME_MAX)
                 st = self.settings()
                 places = [engine.normalize_place(x) for x in st["home_places"]]
                 never = [engine.normalize_place(x) for x in st["never_learn"]]
@@ -1241,12 +1399,12 @@ class Store:
                 elif act == "allow":
                     target, other = None, never
                 else:
-                    raise ValueError("Onbekende actie")
+                    raise InvoerFout("Onbekende actie")
                 if name in other:
                     other.remove(name)
                 if target is not None and name not in target:
                     if len(target) >= HOME_LIST_MAX:
-                        raise ValueError("Een lijst bevat hooguit %d plaatsen" % HOME_LIST_MAX)
+                        raise InvoerFout("Een lijst bevat hooguit %d plaatsen" % HOME_LIST_MAX)
                     target.append(name)
                 changed = {"home_places": sorted(set(places)), "never_learn": sorted(set(never))}
             with self.conn() as c:
@@ -1263,9 +1421,11 @@ class Store:
         return {"ok": True}
 
     def save_settings(self, s):
+        ibans = _field(s, "own_ibans", list, required=False) or []
+        names = _field(s, "own_names", list, required=False) or []
         clean = {
-            "own_ibans": [x.strip().replace(" ", "").upper() for x in s.get("own_ibans", []) if x.strip()],
-            "own_names": [x.strip() for x in s.get("own_names", []) if x.strip()],
+            "own_ibans": [x.strip().replace(" ", "").upper() for x in ibans if x.strip()],
+            "own_names": [x.strip() for x in names if x.strip()],
         }
         with self.lock, self.conn() as c:
             for k, v in clean.items():
@@ -1279,7 +1439,7 @@ class Store:
         with self.lock, self.conn() as c:
             if not c.execute("SELECT 1 FROM transactions WHERE source=? AND IFNULL(account,'')=? LIMIT 1",
                              key).fetchone():
-                raise ValueError("Onbekende rekening")
+                raise InvoerFout("Onbekende rekening")
             row = c.execute("SELECT v FROM settings WHERE k='closed_accounts'").fetchone()
             cur = [a for a in (json.loads(row["v"]) if row else []) if list(a) != key]
             if closed:
@@ -1606,21 +1766,35 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 cache.invalidate()
             self._send(code, body)
 
-        def _post(self):
-            """Voert het POST uit en geeft (status, antwoord) terug."""
-            path = urlparse(self.path).path
-            if path == "/api/rules":
-                # een kleine grens, en precies één geldig, niet-negatief getal
-                # van hooguit 8 cijfers (int() weigert heel lange getallen)
-                lens = self.headers.get_all("Content-Length") or []
-                if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,8}", lens[0].strip()):
-                    return (400, {"error": "Ongeldige lengte van het verzoek"})
-                if int(lens[0]) > RULES_MAX_BODY:
-                    return (413, {"error": "Verzoek te groot"})
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > 50 * 1024 * 1024:
-                return (413, {"error": "Bestand te groot"})
+        def _read_body(self, path):
+            """Leest de body van een POST, met één controle voor alle routes
+            (#65): precies één kop Content-Length met alleen cijfers (ontbreekt
+            hij, dan 400), een grens per route (413), en precies zoveel bytes
+            als die kop belooft. Content-Length: 0 is een lege body. Geeft
+            (None, body) of ((status, antwoord), None)."""
+            lens = self.headers.get_all("Content-Length") or []
+            if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,12}", lens[0].strip()):
+                return (400, {"error": "Ongeldige lengte van het verzoek"}), None
+            length = int(lens[0])
+            limit = RULES_MAX_BODY if path == "/api/rules" else POST_MAX_BODY
+            if length > limit:
+                return (413, {"error": "Bestand te groot" if path == "/api/import" else "Verzoek te groot"}), None
             raw = self.rfile.read(length)
+            if len(raw) != length:
+                return (400, {"error": "Het verzoek is niet volledig ontvangen"}), None
+            return None, raw
+
+        def _post(self):
+            """Voert het POST uit en geeft (status, antwoord) terug. Een
+            InvoerFout of ImportFout is een 400 met de melding; elke andere
+            uitzondering een 500 met een algemene melding, en de plekken in de
+            code (zonder tekst van de uitzondering) op stderr (#65)."""
+            path = urlparse(self.path).path
+            if path not in POST_ROUTES:
+                return (404, {"error": "Niet gevonden"})
+            refused, raw = self._read_body(path)
+            if refused:
+                return refused
             try:
                 if path == "/api/import":
                     fname = unquote(self.headers.get("X-Filename") or "upload")
@@ -1630,18 +1804,23 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 except (ValueError, RecursionError):
                     # ook UnicodeDecodeError (een ValueError) en te diep geneste JSON
                     return (400, {"error": "Ongeldig verzoek: geen geldige JSON"})
+                if not isinstance(body, dict):
+                    return (400, {"error": "Ongeldig verzoek: verwacht een JSON-object"})
                 if path == "/api/categorize":
-                    return (200, store.categorize(body["uid"], body.get("category"),
-                                                            body.get("scope", "tx")))
+                    return (200, store.categorize(_field(body, "uid", str), body.get("category"),
+                                                  _field(body, "scope", str, required=False) or "tx"))
                 if path == "/api/recurring":
-                    return (200, store.set_recurring(body["key"], body.get("state")))
+                    return (200, store.set_recurring(_field(body, "key", str),
+                                                     _field(body, "state", str, required=False)))
                 if path == "/api/settings":
                     return (200, store.save_settings(body))
                 if path == "/api/account":
-                    return (200, store.set_account_closed(body["source"], body.get("account"),
-                                                                    bool(body.get("closed"))))
+                    return (200, store.set_account_closed(_field(body, "source", str),
+                                                          _field(body, "account", str, required=False),
+                                                          bool(_field(body, "closed", bool, required=False))))
                 if path == "/api/exclude":
-                    return (200, store.set_exclude(body["uid"], bool(body.get("exclude"))))
+                    return (200, store.set_exclude(_field(body, "uid", str),
+                                                   bool(_field(body, "exclude", bool, required=False))))
                 if path == "/api/vacations":
                     return (200, store.vacation(body))
                 if path == "/api/home":
@@ -1656,15 +1835,12 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     return (200, store.mortgage_action(body))
                 if path == "/api/rules":
                     return (200, store.rules_action(body))
-                if path == "/api/delete_import":
-                    return (200, store.delete_import(int(body["id"])))
-                return (404, {"error": "Niet gevonden"})
-            except parsers.ImportFout as e:
+                return (200, store.delete_import(_field(body, "id", int)))   # /api/delete_import
+            except (InvoerFout, parsers.ImportFout) as e:
                 return (400, {"error": str(e)})
-            except (ValueError, KeyError) as e:
-                return (400, {"error": str(e)})
-            except Exception as e:  # pragma: no cover
-                return (500, {"error": "Interne fout: %s" % e})
+            except Exception as e:
+                _report_unexpected("POST", path, e)
+                return (500, {"error": UNEXPECTED_ERROR})
 
     return H
 

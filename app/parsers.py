@@ -65,6 +65,8 @@ def _xml_amount(text):
     sign, whole, dec = m.group(1), m.group(2) or "0", m.group(3) or ""
     if dec[2:].strip("0"):
         raise ValueError("bedrag '%s' heeft meer dan twee decimalen" % s)
+    if len(whole.lstrip("0")) > 15:     # vóór int(): heel lange reeksen weigert int() zelf (#65)
+        raise ValueError("bedrag '%s' is te groot" % s)
     cents = int(whole) * 100 + int((dec + "00")[:2])
     if cents >= CENTS_MAX:
         raise ValueError("bedrag '%s' is te groot" % s)
@@ -320,6 +322,9 @@ def _amount(s):
     digits = whole.replace(".", "").replace(",", "")
     if not digits.isdigit():
         raise ImportFout("Bedrag '%s' is niet eenduidig te lezen; het bestand is niet geïmporteerd." % raw)
+    # dezelfde grens als bij CAMT; zonder grens loopt een INTEGER van SQLite over (#65)
+    if len(digits.lstrip("0")) > 15 or int(digits) * 100 + int((dec + "00")[:2]) >= CENTS_MAX:
+        raise ImportFout("Bedrag '%s' is te groot; het bestand is niet geïmporteerd." % raw)
     cents = int(digits) * 100 + int((dec + "00")[:2])
     return -cents if neg else cents
 
@@ -351,6 +356,15 @@ def _split_amex_desc(desc):
 
 
 def parse_amex_csv(data):
+    """Een kapot CSV-bestand (bijvoorbeeld een veld dat te lang is) is een
+    ImportFout, geen fout in de app (#65)."""
+    try:
+        return _parse_amex_csv(data)
+    except csv.Error:
+        raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
+
+
+def _parse_amex_csv(data):
     text = data.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
     fields = [f.strip() for f in (reader.fieldnames or [])]
