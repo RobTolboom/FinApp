@@ -62,6 +62,9 @@ jobs:
         run: eval "$CHECKOUT"
       - name: Syntaxis van app.js controleren
         run: node --check app/static/app.js
+      - name: Rekenfuncties van app.js testen
+        # de Python-containers hierboven hebben geen node; hier staan node en python3 allebei
+        run: python3 -m unittest tests.test_lopende_maand -v
 
   privacy:
     name: Geen persoonlijke gegevens

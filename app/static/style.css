@@ -35,6 +35,7 @@
     --shadow: none;
     --inc: #5b8fd6;
     --exp: #d27a35;
+    --part-opacity: .55;
   }
 }
 * { box-sizing: border-box; }
@@ -277,6 +278,13 @@ tr.invalid td { color: var(--muted); }
 .incline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .incdot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
 .incsym { vertical-align: -1px; margin-right: 5px; }
+/* Onvolledige maand (#105): lichte balk met gestippelde omtrek, gestippelde lijn, open stip */
+g.partial rect:not([fill="transparent"]):not(.partframe) { opacity: var(--part-opacity, .42); }
+.partframe { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: .7; }
+.incline.partial { stroke-dasharray: 3 4; }
+.incdot.open { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
+.partsym { vertical-align: -1px; margin-right: 5px; }
+.partsym rect { fill: var(--muted); fill-opacity: var(--part-opacity, .42); stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 2; }
 .incsym line { stroke: var(--ink); stroke-width: 2; }
 .incsym circle { fill: var(--ink); stroke: var(--panel); stroke-width: 1.5; }
 .sectionrow.cathdr .catval { font-size: 11.5px; }
