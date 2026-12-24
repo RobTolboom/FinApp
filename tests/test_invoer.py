@@ -589,5 +589,52 @@ class SafeTraceReviewTest(unittest.TestCase):
         self.assertNotIn("notitie", out)
 
 
+
+class TextTest(HttpBase):
+    """Losse surrogaten in tekst of sleutels: 400, en er wordt niets opgeslagen (#65)."""
+
+    def get_data(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        c.request("GET", "/api/data", headers={"Host": "127.0.0.1:%d" % self.port})
+        r = c.getresponse()
+        return r.status, json.loads(r.read().decode("utf-8"))
+
+    def test_surrogates_are_refused(self):
+        self.ok("/api/settings", {"own_names": ["Voorbeeld"]})
+        before = self.store.settings()
+        msg = "Ongeldig verzoek: de tekst bevat ongeldige tekens"
+        for path, body in (("/api/settings", {"own_names": ["\ud800"]}),
+                           ("/api/settings", {"own_ibans": [], "\udfff": 1}),
+                           ("/api/labels", {"action": "add", "name": "a\udc00b"}),
+                           ("/api/rules", {"action": "add", "rule": {"pattern": "x\ud800y", "category": "Winkelen"}})):
+            with self.subTest(path=path):
+                self.assertEqual(self.bad(path, body), msg)
+        self.assertEqual(self.store.settings(), before)
+        self.assertEqual(self.table("labels", "own_rules"), {"labels": [], "own_rules": []})
+        st, data = self.get_data()
+        self.assertEqual(st, 200)
+        self.assertEqual(data["settings"]["own_names"], ["Voorbeeld"])
+
+    def test_surrogate_pair_is_fine(self):
+        self.ok("/api/labels", {"action": "add", "name": "Feest \U0001F389"})
+        self.assertEqual(self.table("labels")["labels"][0][1], "Feest \U0001F389")
+        self.assertEqual(self.get_data()[0], 200)
+
+
+class RouteTest(HttpBase):
+    def test_route_without_handler_is_404(self):
+        """Een route in POST_ROUTES zonder afhandeling valt niet terug op delete_import."""
+        old = app.POST_ROUTES
+        self.addCleanup(setattr, app, "POST_ROUTES", old)
+        app.POST_ROUTES = old + ("/api/nieuw",)
+        st, res = self.send("/api/nieuw", {"id": 1})
+        self.assertEqual((st, res), (404, {"error": "Niet gevonden"}))
+
+    def test_length_allows_only_space_and_tab(self):
+        st, res = self.send("/api/exclude", raw=b"", lengths=["\x0b2"])
+        self.assertEqual((st, res["error"]), (400, "Ongeldige lengte van het verzoek"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -555,6 +555,27 @@ def _months(a, b):
     return out
 
 
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+def _valid_text(obj):
+    """Geen losse surrogaten (zoals \\ud800 in JSON) in tekst of sleutels: die
+    zijn niet als UTF-8 te versturen, dus eenmaal opgeslagen zou /api/data
+    blijvend mislukken."""
+    stack = [obj]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, str):
+            if _SURROGATE_RE.search(x):
+                return False
+        elif isinstance(x, list):
+            stack.extend(x)
+        elif isinstance(x, dict):
+            stack.extend(x)
+            stack.extend(x.values())
+    return True
+
+
 _THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
 _SPACED_RE = re.compile(r"[1-9]\d{0,2}(?:\s\d{3})+")
 
@@ -2011,7 +2032,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 self.close_connection = True
                 return (400, {"error": "Ongeldig verzoek: Transfer-Encoding wordt niet ondersteund"}), None
             lens = self.headers.get_all("Content-Length") or []
-            if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,12}", lens[0].strip()):
+            if len(lens) != 1 or not re.fullmatch(r"[0-9]{1,12}", lens[0].strip(" \t")):
                 self.close_connection = True
                 return (400, {"error": "Ongeldige lengte van het verzoek"}), None
             length = int(lens[0])
@@ -2055,6 +2076,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     return (400, {"error": "Ongeldig verzoek: geen geldige JSON"})
                 if not isinstance(body, dict):
                     return (400, {"error": "Ongeldig verzoek: verwacht een JSON-object"})
+                if not _valid_text(body):
+                    return (400, {"error": "Ongeldig verzoek: de tekst bevat ongeldige tekens"})
                 if path == "/api/categorize":
                     return (200, store.categorize(_field(body, "uid", str), body.get("category"),
                                                   _field(body, "scope", str, required=False) or "tx"))
@@ -2084,7 +2107,10 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     return (200, store.mortgage_action(body))
                 if path == "/api/rules":
                     return (200, store.rules_action(body))
-                return (200, store.delete_import(_field(body, "id", int)))   # /api/delete_import
+                if path == "/api/delete_import":
+                    return (200, store.delete_import(_field(body, "id", int)))
+                # een route in POST_ROUTES zonder afhandeling hierboven
+                return (404, {"error": "Niet gevonden"})
             except (InvoerFout, parsers.ImportFout) as e:
                 return (400, {"error": str(e)})
             except Exception as e:
