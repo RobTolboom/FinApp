@@ -115,12 +115,66 @@ CREATE TABLE IF NOT EXISTS mortgage_parts (id INTEGER PRIMARY KEY AUTOINCREMENT,
     rate REAL, term_months INTEGER, start TEXT, kind TEXT);
 CREATE TABLE IF NOT EXISTS mortgage_rates (part_id INTEGER, date TEXT, rate REAL, PRIMARY KEY (part_id, date));
 CREATE TABLE IF NOT EXISTS mortgage_corrections (part_id INTEGER, date TEXT, balance INTEGER, PRIMARY KEY (part_id, date));
+CREATE TABLE IF NOT EXISTS own_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL DEFAULT 'contains',
+    pattern TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', sign TEXT NOT NULL DEFAULT '',
+    sort INTEGER NOT NULL);
 """
 
 
 
 class DatabaseFout(Exception):
     """De database kan niet worden geopend of omgezet; de tekst is bedoeld voor de gebruiker."""
+
+
+# Eigen herkenningsregels (#50): alleen letterlijk zoeken ('contains').
+OWN_RULE_MIN = 2            # tekens na normaliseren
+OWN_RULE_MAX = 100          # tekens, zonder witruimte aan de randen
+OWN_RULE_SOURCES = ("", "bank", "amex")
+OWN_RULE_SIGNS = ("", "in", "out")
+RULES_MAX_BODY = 64 * 1024  # grootte van een verzoek aan /api/rules
+CHANGED_EXAMPLES = 10       # zo veel gewijzigde transacties toont Testen
+
+
+def rule_categories(catalog):
+    """De categorieën die een eigen regel mag kiezen: de hele catalogus,
+    behalve categorieën die alleen per transactie gelden (TX_ONLY)."""
+    return [c["name"] for c in catalog if c["name"] not in default_rules.TX_ONLY]
+
+
+def validate_own_rule(rule, allowed):
+    """Controleert een eigen regel en geeft de opgeschoonde velden terug.
+    'allowed' zijn de toegestane categorieën (rule_categories). Gebruikt bij
+    toevoegen, bewerken, testen en laden. Geeft een ValueError met een
+    melding voor de gebruiker."""
+    if not isinstance(rule, dict):
+        raise ValueError("Ongeldige regel")
+
+    def text(key, default=""):
+        v = rule.get(key)
+        if v is None:
+            return default
+        if not isinstance(v, str):
+            raise ValueError("Ongeldige waarde voor %s" % key)
+        return v
+
+    if text("mode", "contains") != "contains":
+        raise ValueError("Een eigen regel zoekt op tekst die in de tegenpartij of omschrijving voorkomt")
+    pattern = text("pattern").strip()
+    if len(engine.normalize_text(pattern)) < OWN_RULE_MIN:
+        raise ValueError("De tekst van een regel heeft minstens %d tekens" % OWN_RULE_MIN)
+    if len(pattern) > OWN_RULE_MAX:
+        raise ValueError("De tekst van een regel is hooguit %d tekens" % OWN_RULE_MAX)
+    category = text("category")
+    if category in default_rules.TX_ONLY:
+        raise ValueError("%s kies je per transactie, niet met een regel" % category)
+    if category not in allowed:
+        raise ValueError("Onbekende categorie")
+    source, sign = text("source"), text("sign")
+    if source not in OWN_RULE_SOURCES:
+        raise ValueError("Kies als bron bank, Amex of beide")
+    if sign not in OWN_RULE_SIGNS:
+        raise ValueError("Kies als richting af, bij of beide")
+    return {"mode": "contains", "pattern": pattern, "category": category, "source": source, "sign": sign}
 
 
 def _migrate_1(c):
@@ -507,19 +561,19 @@ class Store:
             m_parts = [dict(r) for r in c.execute("SELECT * FROM mortgage_parts ORDER BY start, id")]
             m_rates = [dict(r) for r in c.execute("SELECT * FROM mortgage_rates ORDER BY date")]
             m_corr = [dict(r) for r in c.execute("SELECT * FROM mortgage_corrections ORDER BY date")]
+            allowed = rule_categories(cats)
+            own_rows = self._own_rules(c, allowed)
         st = self.settings()
-        cz = engine.Categorizer(cats, tx_ov, m_rules, st["own_ibans"], st["own_names"], vacations,
-                                st["home_places"], st["never_learn"], st["home_learn"])
-        cz.prepare(txs)
-        home = {"learn": st["home_learn"], "places": sorted(cz.own_places), "never_learn": sorted(cz.never_learn),
-                "seen": [{"name": c, "months": n, "learned": c in cz.learned_places}
-                         for c, n in sorted(cz.place_months.items(), key=lambda x: (-x[1], x[0]))]}
+        res = self._categorize_all(txs, cats, st, tx_ov, m_rules, [r for r in own_rows if r["valid"]], vacations)
+        home = res["home"]
         kind_of = {c["name"]: c["kind"] for c in cats}
         cat_of = {}
+        own_hits, merchant_hits = {}, {}
         for t in txs:
-            cat, why = cz.categorize(t)
-            if cat not in kind_of:
-                cat, why = ("Overige inkomsten" if t["amount"] > 0 else "Overig"), "onbekende categorie"
+            cat, why, ref = res["by_uid"][t["uid"]]
+            if ref:
+                hits = own_hits if ref[0] == "eigen" else merchant_hits
+                hits[ref[1]] = hits.get(ref[1], 0) + 1
             t["category"], t["reason"] = cat, why
             t["kind"] = kind_of[cat]
             t["has_merchant_rule"] = t["merchant_key"] in m_rules
@@ -527,24 +581,12 @@ class Store:
             t["excluded"] = t["uid"] in flags or t["excluded_by_category"]
             t["labels"] = tx_labels.get(t["uid"], [])
             cat_of[t["uid"]] = cat
-        # Amex-aflossingen uit een periode waarvan geen Amex-transacties zijn
-        # geïmporteerd, tellen als ongespecificeerde uitgave (anders ontbreken
-        # die creditcarduitgaven helemaal). Een aflossing betaalt het overzicht
-        # van de maand ervoor, vandaar 31 dagen speling.
-        unspec = "Creditcard (ongespecificeerd)"
-        if unspec in kind_of:
-            amex_dates = [t["date"] for t in txs if t["source"] == "amex"]
-            cutoff = None
-            if amex_dates:
-                d0 = datetime.fromisoformat(min(amex_dates))
-                cutoff = (d0 + timedelta(days=31)).date().isoformat()
-            for t in txs:
-                if (t["source"] == "bank" and t["category"] == "Creditcard aflossing"
-                        and t["reason"] not in engine.USER_REASONS
-                        and (cutoff is None or t["date"] < cutoff)):
-                    t["category"], t["reason"] = unspec, "geen Amex-gegevens voor deze periode"
-                    t["kind"] = kind_of[unspec]
-                    cat_of[t["uid"]] = unspec
+        # tegenpartij-regels met de naam uit de nieuwste transactie (txs staat op datum, nieuwste eerst)
+        name_of = {}
+        for t in txs:
+            name_of.setdefault(t["merchant_key"], t["counterparty"] or "")
+        merchant_list = [{"key": k, "category": v, "hits": merchant_hits.get(k, 0), "name": name_of.get(k, "")}
+                         for k, v in sorted(m_rules.items(), key=lambda kv: (name_of.get(kv[0], "").casefold(), kv[0]))]
         mort = self._mortgage(m_parts, m_rates, m_corr)
         if st.get("mortgage_split") and mort["repay_by_month"] and "Aflossing hypotheek" in kind_of:
             txs = self._split_mortgage(txs, mort, st.get("mortgage_match") or "HYPOTHE", cat_of)
@@ -581,7 +623,170 @@ class Store:
             "version": app_version.VERSION, "code_hash": _code_hash(), "build": build_info(),
             "labels": labels, "networth": self._networth(txs, balances, assets, vals),
             "mortgage": {"parts": mort["parts"], "monthly_balance": mort["monthly_balance"]},
+            "own_rules": [dict(r, hits=own_hits.get(r["id"], 0)) for r in own_rows],
+            "merchant_rules": merchant_list, "rule_categories": allowed,
         }
+
+    # ------------------------------------------------------------ categoriseren
+    @staticmethod
+    def _categorize_all(txs, cats, st, tx_ov, m_rules, own_rules, vacations):
+        """Categoriseert alle transacties, tot en met de Amex-correctie. Wijzigt
+        de transacties niet. Geeft {"by_uid": uid -> (categorie, reden, regel),
+        "home": woongebied} terug; regel is ("eigen", id), ("tegenpartij",
+        sleutel) of None. Store.data en de testactie voor eigen regels
+        gebruiken allebei deze functie, zodat Testen hetzelfde voorspelt als
+        wat na opslaan te zien is."""
+        cz = engine.Categorizer(cats, tx_ov, m_rules, st["own_ibans"], st["own_names"], vacations,
+                                st["home_places"], st["never_learn"], st["home_learn"], own_rules=own_rules)
+        cz.prepare(txs)
+        home = {"learn": st["home_learn"], "places": sorted(cz.own_places), "never_learn": sorted(cz.never_learn),
+                "seen": [{"name": c, "months": n, "learned": c in cz.learned_places}
+                         for c, n in sorted(cz.place_months.items(), key=lambda x: (-x[1], x[0]))]}
+        kind_of = {c["name"]: c["kind"] for c in cats}
+        by_uid = {}
+        for t in txs:
+            cat, why = cz.categorize(t)
+            ref = cz.decided.get(t["uid"])
+            if cat not in kind_of:
+                cat, why, ref = ("Overige inkomsten" if t["amount"] > 0 else "Overig"), "onbekende categorie", None
+            by_uid[t["uid"]] = (cat, why, ref)
+        # Amex-aflossingen uit een periode waarvan geen Amex-transacties zijn
+        # geïmporteerd, tellen als ongespecificeerde uitgave (anders ontbreken
+        # die creditcarduitgaven helemaal). Een aflossing betaalt het overzicht
+        # van de maand ervoor, vandaar 31 dagen speling.
+        unspec = "Creditcard (ongespecificeerd)"
+        if unspec in kind_of:
+            amex_dates = [t["date"] for t in txs if t["source"] == "amex"]
+            cutoff = None
+            if amex_dates:
+                d0 = datetime.fromisoformat(min(amex_dates))
+                cutoff = (d0 + timedelta(days=31)).date().isoformat()
+            for t in txs:
+                cat, why, ref = by_uid[t["uid"]]
+                if (t["source"] == "bank" and cat == "Creditcard aflossing"
+                        and why not in engine.USER_REASONS
+                        and (cutoff is None or t["date"] < cutoff)):
+                    by_uid[t["uid"]] = (unspec, "geen Amex-gegevens voor deze periode", None)
+        return {"by_uid": by_uid, "home": home}
+
+    # ------------------------------------------------------------ eigen regels
+    @staticmethod
+    def _own_rules(c, allowed):
+        """Alle eigen regels in hun volgorde, met per regel of hij geldig is.
+        Een ongeldige regel (bijvoorbeeld met een categorie die er niet meer
+        is) wordt bij het categoriseren overgeslagen, maar niet gewijzigd."""
+        out = []
+        for r in c.execute("SELECT * FROM own_rules ORDER BY sort, id"):
+            row = dict(r)
+            try:
+                validate_own_rule(row, allowed)
+                row["valid"], row["error"] = True, None
+            except ValueError as e:
+                row["valid"], row["error"] = False, str(e)
+            out.append(row)
+        return out
+
+    @staticmethod
+    def _rule_id(c, body):
+        rid = body.get("id")
+        if isinstance(rid, bool) or not isinstance(rid, int):
+            raise ValueError("Ongeldige regel")
+        if not c.execute("SELECT 1 FROM own_rules WHERE id=?", (rid,)).fetchone():
+            raise ValueError("Onbekende regel")
+        return rid
+
+    @staticmethod
+    def _renumber(c, ids):
+        for n, rid in enumerate(ids):
+            c.execute("UPDATE own_rules SET sort=? WHERE id=?", (n, rid))
+
+    def rules_action(self, body):
+        """Eigen regels en tegenpartij-regels beheren (POST /api/rules)."""
+        if not isinstance(body, dict):
+            raise ValueError("Ongeldig verzoek")
+        act = body.get("action")
+        if act == "test":
+            return self._test_own_rule(body)
+        with self.lock, self.conn() as c:
+            allowed = rule_categories(self.catalog(c))
+            if act == "add":
+                r = validate_own_rule(body.get("rule"), allowed)
+                nxt = c.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM own_rules").fetchone()[0]
+                cur = c.execute("INSERT INTO own_rules (mode, pattern, category, source, sign, sort) "
+                                "VALUES (?,?,?,?,?,?)",
+                                (r["mode"], r["pattern"], r["category"], r["source"], r["sign"], nxt))
+                return {"ok": True, "id": cur.lastrowid}
+            if act == "update":
+                rid = self._rule_id(c, body)
+                r = validate_own_rule(body.get("rule"), allowed)
+                c.execute("UPDATE own_rules SET mode=?, pattern=?, category=?, source=?, sign=? WHERE id=?",
+                          (r["mode"], r["pattern"], r["category"], r["source"], r["sign"], rid))
+            elif act == "delete":
+                rid = self._rule_id(c, body)
+                c.execute("DELETE FROM own_rules WHERE id=?", (rid,))
+                self._renumber(c, [x[0] for x in c.execute("SELECT id FROM own_rules ORDER BY sort, id")])
+            elif act == "move":
+                rid = self._rule_id(c, body)
+                to = body.get("to")
+                if to not in ("up", "down", "first", "last"):
+                    raise ValueError("Onbekende richting")
+                ids = [x[0] for x in c.execute("SELECT id FROM own_rules ORDER BY sort, id")]
+                i = ids.index(rid)
+                ids.pop(i)
+                j = {"up": max(i - 1, 0), "down": min(i + 1, len(ids)), "first": 0, "last": len(ids)}[to]
+                ids.insert(j, rid)
+                self._renumber(c, ids)
+            elif act == "delete_merchant":
+                # Alleen de tegenpartij-regel; handmatige keuzes per transactie
+                # blijven staan (anders dan bij Store.categorize).
+                key = body.get("key")
+                if not isinstance(key, str) or not key:
+                    raise ValueError("Ongeldige tegenpartij-regel")
+                if c.execute("DELETE FROM merchant_rules WHERE key=?", (key,)).rowcount == 0:
+                    raise ValueError("Onbekende tegenpartij-regel")
+            else:
+                raise ValueError("Onbekende actie")
+        return {"ok": True}
+
+    def _test_own_rule(self, body):
+        """Wat verandert er als deze regel wordt toegevoegd (zonder id) of een
+        bestaande regel vervangt (met id)? Slaat niets op."""
+        with self.conn() as c:
+            cats = self.catalog(c)
+            allowed = rule_categories(cats)
+            new = validate_own_rule(body.get("rule"), allowed)
+            rid = self._rule_id(c, body) if body.get("id") is not None else None
+            rows = self._own_rules(c, allowed)
+            txs = [dict(r) for r in c.execute("SELECT * FROM transactions ORDER BY date DESC, uid")]
+            tx_ov = {r["uid"]: r["category"] for r in c.execute("SELECT * FROM tx_overrides")}
+            m_rules = {r["key"]: r["category"] for r in c.execute("SELECT * FROM merchant_rules")}
+            vacations = [dict(r) for r in c.execute("SELECT * FROM vacations ORDER BY start DESC")]
+        st = self.settings()
+        # een nieuwe regel krijgt id 0; echte id's beginnen bij 1
+        new_rule = dict(new, id=rid if rid is not None else 0)
+        current = [r for r in rows if r["valid"]]
+        if rid is None:
+            proposed = current + [new_rule]
+        else:
+            proposed = [new_rule if r["id"] == rid else r for r in rows]
+            proposed = [r for r in proposed if r is new_rule or r["valid"]]
+        before = self._categorize_all(txs, cats, st, tx_ov, m_rules, current, vacations)["by_uid"]
+        after = self._categorize_all(txs, cats, st, tx_ov, m_rules, proposed, vacations)["by_uid"]
+        ref = ("eigen", new_rule["id"])
+        rule = engine.prepare_own_rules([new_rule])[0]
+        hits = blocked = 0
+        changed = []
+        for t in txs:  # nieuwste eerst, dan op uid
+            b, a = before[t["uid"]], after[t["uid"]]
+            if a[2] == ref:
+                hits += 1
+            elif engine.own_rule_applies(rule, t):
+                blocked += 1
+            if a[0] != b[0]:
+                changed.append({"date": t["date"], "counterparty": t["counterparty"] or "", "amount": t["amount"],
+                                "before": b[0], "before_reason": b[1], "after": a[0], "after_reason": a[1]})
+        return {"ok": True, "hits": hits, "blocked": blocked, "changed": len(changed),
+                "examples": changed[:CHANGED_EXAMPLES]}
 
     # ------------------------------------------------------------ hypotheek
     def _mortgage(self, parts, rates, corrs):
@@ -1150,6 +1355,13 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
             if self.headers.get("X-FinApp") != "1":
                 return self._send(403, {"error": "Ontbrekende header"})
             path = urlparse(self.path).path
+            if path == "/api/rules":
+                # een kleine grens, en alleen een geldig, niet-negatief getal
+                raw_len = self.headers.get("Content-Length") or "0"
+                if not re.fullmatch(r"[0-9]+", raw_len):
+                    return self._send(400, {"error": "Ongeldige lengte van het verzoek"})
+                if int(raw_len) > RULES_MAX_BODY:
+                    return self._send(413, {"error": "Verzoek te groot"})
             length = int(self.headers.get("Content-Length") or 0)
             if length > 50 * 1024 * 1024:
                 return self._send(413, {"error": "Bestand te groot"})
@@ -1183,6 +1395,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None):
                     return self._send(200, store.asset(body))
                 if path == "/api/mortgage":
                     return self._send(200, store.mortgage_action(body))
+                if path == "/api/rules":
+                    return self._send(200, store.rules_action(body))
                 if path == "/api/delete_import":
                     return self._send(200, store.delete_import(int(body["id"])))
                 return self._send(404, {"error": "Niet gevonden"})

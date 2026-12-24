@@ -137,6 +137,25 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual((self.backups(), rows(self.db), version(self.db)), before)
         self.assertIsNone(store.migrated_from)
 
+    def test_current_database_without_own_rules_gets_the_table(self):
+        # een database van de huidige versie van voor #50: zonder de tabel own_rules
+        app.Store(self.db)
+        c = sqlite3.connect(self.db)
+        c.execute("DROP TABLE own_rules")
+        c.execute("INSERT INTO tx_overrides VALUES ('u1', 'Winkelen')")
+        c.commit()
+        c.close()
+        before = version(self.db)
+        store = app.Store(self.db)
+        self.assertIn("own_rules", structure(self.db)[1])
+        self.assertEqual(version(self.db), before)
+        self.assertEqual(self.backups(), [])
+        self.assertIsNone(store.migrated_from)
+        self.assertEqual(rows(self.db, "SELECT * FROM tx_overrides"), [("u1", "Winkelen")])
+        store.rules_action({"action": "add", "rule": {"pattern": "voorbeeld", "category": "Winkelen"}})
+        app.Store(self.db)
+        self.assertEqual(rows(self.db, "SELECT pattern FROM own_rules"), [("voorbeeld",)])
+
     def test_new_and_migrated_database_have_the_same_structure(self):
         self.old_db()
         app.Store(self.db)
