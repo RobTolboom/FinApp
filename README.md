@@ -75,6 +75,8 @@ rekeningen en het woongebied. Je wachtwoord, de gebruikersnaam en de
 manier waarop de app bereikbaar is (de omgevingsvariabelen) veranderen
 niet. Een back-up van een oudere versie wordt daarbij omgezet; een back-up
 van een nieuwere versie zet je pas terug na het bijwerken van FinApp.
+Draait FinApp op het thuisnetwerk met `FINAPP_NO_PASSWORD=1`, dan kan elk
+apparaat dat de app mag bereiken ook een back-up terugzetten.
 
 Vlak voor het terugzetten bewaart de app een kopie van de huidige gegevens
 naast de database, bijvoorbeeld
@@ -87,12 +89,27 @@ daarom het token uit `/api/data` meesturen in de kop `X-FinApp-Generation`;
 een verzoek zonder die kop voert de app niet uit, ook niet van een ander
 programma.
 
-Met de hand terugzetten (bij een bestand groter dan 200 MiB, of als de app
-niet start): stop FinApp; zet `finapp.db` samen met een eventuele
-`finapp.db-wal`, `finapp.db-shm` en `finapp.db-journal` opzij; geef de
-back-up de naam `finapp.db`; start FinApp. Bewerk je de database met een
-ander programma, stop FinApp dan ook eerst. De app bewaart het laatst
-berekende overzicht en merkt een wijziging buiten de app om niet altijd op.
+#### Met de hand terugzetten
+
+Bij een bestand groter dan 200 MiB, of als de app niet start:
+
+1. Stop FinApp.
+2. Zet `finapp.db` samen met een eventuele `finapp.db-wal`, `finapp.db-shm`
+   en `finapp.db-journal` opzij, bijvoorbeeld in een eigen map. Die horen
+   bij elkaar: los van elkaar kloppen ze niet.
+3. Controleer dat de gekozen back-up niet leeg is (niet 0 bytes).
+4. Zet een **kopie** van de back-up neer als `finapp.db` en bewaar het
+   origineel.
+5. In Docker: controleer dat de gebruiker van de container `finapp.db` en
+   de map `data/` kan lezen en schrijven.
+6. Start FinApp en controleer onder *Instellingen → Opslag* en in het
+   overzicht de aantallen en de periode. Ruim pas daarna iets op.
+
+Gebruik als back-up de download uit de app. Een `finapp.db` die je zelf
+kopieert terwijl FinApp draait, kan recente wijzigingen missen: die staan
+dan nog in `finapp.db-wal`. Bewerk je de database met een ander programma,
+stop FinApp dan ook eerst. De app bewaart het laatst berekende overzicht en
+merkt een wijziging buiten de app om niet altijd op.
 
 De app gooit deze kopieën niet weg, ook die van vóór het terugzetten niet;
 verwijder ze zelf uit de map van de database (bij Docker `data/`) als
@@ -204,8 +221,9 @@ meldt in de app dat versie 2 er is en wat je moet doen om over te stappen.
    `FINAPP_IMAGE=ghcr.io/robtolboom/finapp:1.0.0`.
 2. Heeft de nieuwe versie de database omgezet (de releasetekst zegt het
    onder **Let op**), stop FinApp dan eerst en zet de back-up van vóór het
-   omzetten terug: hernoem `data/finapp.db` en geef de back-up
-   (`data/finapp.backup-v<n>-<datum>-<tijd>.db`) de naam `finapp.db`.
+   omzetten terug (`data/finapp.backup-v<n>-<datum>-<tijd>.db`), zoals
+   onder [Met de hand terugzetten](#met-de-hand-terugzetten): met
+   `finapp.db-wal`, `-shm` en `-journal` opzij en een kopie van de back-up.
    Wat je na het bijwerken hebt ingevoerd, zit niet in die back-up.
 3. Start FinApp: `docker compose up -d`.
 
