@@ -80,9 +80,10 @@ Vlak voor het terugzetten bewaart de app een kopie van de huidige gegevens
 naast de database, bijvoorbeeld
 `finapp.backup-v2-20261224-140512-voor-terugzetten.db`, en toont waar die
 staat. Heb je FinApp nog in een ander venster of op een ander apparaat
-open, ververs dat dan; een wijziging vanuit een pagina van vóór het
-terugzetten voert de app niet uit. Dat geldt ook na een herstart van de
-app, bijvoorbeeld na het bijwerken.
+open, ververs dat dan: een wijziging vanuit een pagina van FinApp die nog
+van vóór het terugzetten is, voert de app niet uit. Dat geldt ook na een
+herstart van de app, bijvoorbeeld na het bijwerken. Verzoeken van andere
+programma's, zonder de kop `X-FinApp-Generation`, blijven toegestaan.
 
 Met de hand terugzetten (bij een bestand groter dan 200 MiB, of als de app
 niet start): stop FinApp; zet `finapp.db` samen met een eventuele
