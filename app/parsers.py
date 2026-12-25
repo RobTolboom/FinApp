@@ -61,6 +61,7 @@ def _tx(**kw):
         "foreign": "",
         "merchant_key": "",     # genormaliseerde sleutel voor groeperen
         "country": "",          # land (alleen bekend bij Amex)
+        "reversal": 0,          # 1 bij een terugboeking (RvslInd in CAMT.053, #153)
     }
     base.update(kw)
     return base
@@ -326,6 +327,7 @@ def parse_camt053(data):
                     uid=uid, source="bank", account=iban, date=date, amount=cents,
                     counterparty=display, counterparty_iban=cp_iban, description=description,
                     tx_type=tx_type, creditor_id=cid, mandate_id=mndt, merchant_key=key,
+                    reversal=1 if reversal else 0,
                 ))
     if not txs:
         raise ImportFout("Geen geboekte transacties gevonden in dit afschrift.")
