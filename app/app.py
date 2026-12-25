@@ -2126,20 +2126,20 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             self._started = False
             path = ""
             refused = self._guard(post=method == "POST")
-            if refused:
-                if method == "POST":
-                    self.close_connection = True    # de body blijft ongelezen
-                out = self._prepare(refused[0], refused[1], headers=refused[2])
-            else:
-                try:
+            if refused and method == "POST":
+                self.close_connection = True        # de body blijft ongelezen
+            try:
+                if refused:
+                    out = self._prepare(refused[0], refused[1], headers=refused[2])
+                else:
                     path = urlparse(self.path).path
                     out = run(path)
-                except Exception as e:
-                    if self._started:               # half verstuurd: alleen vastleggen
-                        self.close_connection = True
-                        store.errors.record(method, _route_label(path), e)
-                        return
-                    out = self._fail(method, path, e)
+            except Exception as e:
+                if self._started:                   # half verstuurd: alleen vastleggen
+                    self.close_connection = True
+                    store.errors.record(method, _route_label(path), e)
+                    return
+                out = self._fail(method, path, e)
             if out is None:
                 return
             try:

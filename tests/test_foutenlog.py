@@ -175,6 +175,18 @@ class EmergencyTest(Base):
                 self.assertIn("frame-ancestors 'none'", hdrs["Content-Security-Policy"])
         self.assertEqual(len(self.rows()), 2)          # zonder het geval waarin record gooit
 
+    def test_preparing_a_refusal_fails(self):
+        srv, port = self.serve(auth=("gebruiker", "geheim"))
+        for name, handler, p, finapp in (("403", self.srv.RequestHandlerClass, self.port, False),
+                                         ("401", srv.RequestHandlerClass, port, True)):
+            with self.subTest(name), mock.patch.object(handler, "_prepare", boom(RuntimeError(SECRET))):
+                (st, res), err = self.stderr_of(lambda: self.json_req("POST", "/api/exclude?q=" + SECRET,
+                                                                     body=b'{"uid": "t1"}', port=p, finapp=finapp))
+                code = self.assert_500(st, res)
+                self.assert_safe(err)
+                self.assertIn("FinApp: onverwachte fout %s bij POST (onbekend pad) (" % code, err)
+        self.assertEqual([r["route"] for r in self.rows()], ["(onbekend pad)"] * 2)
+
     def test_no_second_response(self):
         """Een fout tijdens het versturen wordt vastgelegd, zonder (tweede) antwoord;
         een verbroken verbinding bij lezen of versturen, ook bij 401 en 403, niet."""
