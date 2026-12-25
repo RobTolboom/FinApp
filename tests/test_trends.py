@@ -378,6 +378,20 @@ class ReloadVolgorde(JSTestCase):
         # het oude antwoord tekent niets; het nieuwe precies één keer
         self.assertEqual(out, [False, True, True, True, 0, 0, True, True, None, True, 1, 1])
 
+    def test_ander_token_wist_bewerkingen(self):
+        # #17: na een terugzetting wijzen open bewerkingen naar rijen van de vorige database
+        ks, d = dataset(12)
+        out = self.run_js([{"data": d, "expr":
+            "render = () => {}; buildPeriodSelect = () => {};"
+            "const set = () => { S.ruleForm = { id: 3 }; S.ruleFormShown = S.ruleForm; S.sel = new Set(['t1']);"
+            " S.bulkLabel = 2; S.editAsset = 4; S.editPart = 5; S.partDetail = 6; };"
+            "const kept = () => [S.ruleForm, S.ruleFormShown, S.sel.size, S.bulkLabel, S.editAsset, S.editPart, S.partDetail];"
+            "S.data.generation = 'oud'; set(); S.reloadSeq = 1;"
+            "applyData(1, Object.assign({}, S.data)); const same = kept();"
+            "applyData(1, Object.assign({}, S.data, { generation: 'nieuw' }));"
+            "[same, kept()]"}])[0]
+        self.assertEqual(out, [[{"id": 3}, {"id": 3}, 1, 2, 4, 5, 6], [None, None, 0, None, None, None, None]])
+
     def test_volgnummer_voor_het_wachten(self):
         # fetch antwoordt in de driver nooit; het volgnummer staat er toch al
         out = self.run_js([{"data": {}, "expr":

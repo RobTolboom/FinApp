@@ -76,6 +76,12 @@ async function reload() {
    test het zonder echte fetch kan nagaan. */
 function applyData(seq, data) {
   if (seq !== S.reloadSeq) return false;
+  // een ander generatietoken (#17): de database is vervangen; open
+  // bewerkingen wijzen naar rijen van de vorige en vervallen
+  if (S.data && S.data.generation !== data.generation) {
+    S.ruleForm = S.ruleFormShown = S.bulkLabel = S.editAsset = S.editPart = S.partDetail = null;
+    S.sel = new Set();
+  }
   S.data = data;
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
   S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
