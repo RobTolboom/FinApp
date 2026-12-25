@@ -78,6 +78,8 @@ NOT_FOUND = [
     ("AMAZON ESSENTIALS", "bestelling", "online kaart", -1999, "Winkelen"),
     ("Hubert Voorbeeld", "", "overboeking", -2500, "Betalingen aan personen"),
     ("AUBERGE VOORBEELD", "VOORBEELDSTAD", "pin", -6400, "Overig"),
+    # alleen de begingrens van \bUBER ?EATS houdt deze tegen
+    ("HUBEREATS VOORBEELD", "VOORBEELDSTAD", "ideal", -2450, "Overig"),
     ("SPORTCOMPLEX VOORBEELD", "VOORBEELDSTAD", "pin", -800, "Overig"),
     ("Voorbeeld Persoon", "traktatie klas", "overboeking", -1200, "Betalingen aan personen"),
     ("TROUWRINGEN VOORBEELD", "VOORBEELDSTAD", "pin", -89000, "Overig"),
@@ -85,6 +87,8 @@ NOT_FOUND = [
     ("HOOGHEEMRAADSCHAP VOORBEELD", "ZUIVERINGSHEFFING 2026", "incasso", -14000, "Overig"),
     ("BLUSH VOORBEELD", "VOORBEELDSTAD", "pin", -1500, "Overig"),
     ("Amelia Voorbeeld", "", "overboeking", -2500, "Betalingen aan personen"),
+    # alleen de begingrens van \bMELIÁ (met accent) houdt deze tegen
+    ("Ameliá Voorbeeld", "", "overboeking", -2500, "Betalingen aan personen"),
     ("Rinaldi Voorbeeld", "", "overboeking", -2500, "Betalingen aan personen"),
     ("Voorbeeld BV", "VAKANTIEGELD 2026", "overboeking", -150000, "Overig"),
 ]
