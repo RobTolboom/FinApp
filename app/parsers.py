@@ -12,11 +12,36 @@ import hashlib
 import io
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime
 
 
 class ImportFout(Exception):
     pass
+
+
+# Datums (#124): precies JJJJ-MM-DD met de cijfers 0-9, een datum die bestaat
+# en tussen DATE_MIN en DATE_MAX ligt. Dezelfde regel als bij het terugzetten
+# van een back-up; ook de hypotheek gebruikt deze grenzen.
+DATE_MIN, DATE_MAX = date(1900, 1, 1), date(2200, 12, 31)
+_STRICT_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def strict_date(s):
+    """s als date bij precies JJJJ-MM-DD die echt bestaat, anders None. Op elke
+    Python-versie gelijk: vanaf 3.11 neemt fromisoformat ook 20261224 en
+    weekdatums aan. De grenzen controleert de aanroeper (zie valid_date)."""
+    if not isinstance(s, str) or not _STRICT_DATE_RE.fullmatch(s):
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def valid_date(s):
+    """Of s een datum is volgens strict_date, tussen DATE_MIN en DATE_MAX."""
+    d = strict_date(s)
+    return d is not None and DATE_MIN <= d <= DATE_MAX
 
 
 def _tx(**kw):
@@ -408,6 +433,7 @@ def _parse_amex_csv(data):
     rows, old_rows = list(reader), list(legacy)
     if len(rows) != len(old_rows):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
+    # met het regelnummer voor meldingen: de kopregel is regel 1
     pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
     slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
     refs = {}
