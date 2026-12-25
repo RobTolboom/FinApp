@@ -187,7 +187,9 @@ EXTRA_BEFORE = {
 }
 # Nieuwe alternatieven in het blok van oude regel i, met hun categorie:
 ADDED = {
+    6: {"VAKANTIEGELD": "Salaris"},                         # #135
     23: {"ZORGVERZEKER": "Zorgverzekering"},
+    27: {"MOTORVOERTUIGENBELASTING": "Auto & onderhoud"},   # #135
     29: {r"(GEMEENTE|GEM\. )[\s\S]*\b(AANSLAG|OZB|AFVALSTOFFEN|AFVALHEFFING|RIOOLHEFFING|RIOOLRECHT)": "Gemeentelijke belastingen"},
     35: {"SUPERCHARG": "Laden & tanken"},
 }
@@ -201,12 +203,14 @@ REMOVED = {
 REPLACED = {
     (21, "ESSENT"): r"\bESSENT\b",                          # niet ESSENTIALS
     (23, "UNIVE"): r"\bUNIV[EÉ]\b",                         # niet UNIVERSITEIT; wel Univé
+    (23, "MOTORVOERTUIGEN"): r"MOTORVOERTUIGEN(?!BELASTING)",
     (31, "PLEX"): r"\bPLEX\b",                              # niet SPORTCOMPLEX
     (31, "TRAKT"): r"\bTRAKT\b",                            # niet TRAKTATIE
     (31, "TROUW"): r"\bTROUW\b",                            # niet TROUWRINGEN
     (32, "MELIA"): r"\bMELIA",                              # niet AMELIA
     (32, "MELIÁ"): r"\bMELIÁ",
     (32, "DIVERS"): r"\bDIVERS\b",                          # niet DIVERSE(N)
+    (32, "VAKANTIE"): r"VAKANTIE(?!GELD)",
     (33, "UBER ?EATS"): r"\bUBER ?EATS",
     (34, "ALDI"): r"\bALDI",                                # niet RINALDI; wel ALDI123
     (34, "MARKET"): r"MARKET(?!ING|PLACE)",

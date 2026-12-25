@@ -159,7 +159,7 @@ RULES = [
     (r"INTERNATIONAL CARD SERVICES|INT CARD SERVICES|ICS CARDS|\bICS\b", "Creditcard (ongespecificeerd)", {"source": "bank", "sign": "out"}),
 
     # --- inkomsten
-    (r"SALARIS|\bLOON\b", "Salaris", {"sign": "in"}),
+    (r"SALARIS|\bLOON\b|VAKANTIEGELD", "Salaris", {"sign": "in"}),
     (r"TIKKIE|BETAALVERZOEK|WIEBETAALTWAT|RESERVERING", "Terugbetalingen (Tikkie e.d.)", {"sign": "in"}),
 
     # --- specifieke uitzonderingen die anders door een bredere regel worden gepakt
@@ -189,13 +189,13 @@ RULES = [
     (r"WATERBEDRIJF|VITENS|WATERLEIDING|\bWMD\b|EVIDES|\bPWN\b|OASEN", "Water", {}),
     (r"VODAFONE|ZIGGO|\bKPN\b|T-MOBILE|ODIDO|TELE2|SIMYO|BEN NEDERLAND|YOUFONE|DELTA FIBER|CAIWAY|FREEDOM INTERNET", "Telecom & internet", {}),
     (r"\bONVZ\b|ZILVEREN KRUIS|MENZIS|CZ GROEP|CZ ZORG|\bVGZ\b|\bDSW\b|ZORGVERZEKER", "Zorgverzekering", {}),
-    (r"VERZEKER|BALOISE|CENTRAAL BEHEER|NATIONALE.NEDERLANDEN|\bASR\b|ACHMEA|INTERPOLIS|OHRA|\bUNIV[EÉ]\b|FBTO|ALLIANZ|AEGON|MOTORVOERTUIGEN", "Verzekeringen", {}),
+    (r"VERZEKER|BALOISE|CENTRAAL BEHEER|NATIONALE.NEDERLANDEN|\bASR\b|ACHMEA|INTERPOLIS|OHRA|\bUNIV[EÉ]\b|FBTO|ALLIANZ|AEGON|MOTORVOERTUIGEN(?!BELASTING)", "Verzekeringen", {}),
     (r"TANDARTS", "Tandarts", {}),
     (r"OPTICIEN|HANS ANDERS|PEARLE|SPECSAVERS|LENSPLAZA|VISION DIRECT|LENSON", "Brillen & lenzen", {}),
     (r"APOTHEEK|HUISARTS|FYSIO|ZIEKENHUIS|PHARMA", "Zorgkosten", {}),
     (r"\bDUO\b|STUDIESCHULD|\bLENING\b|KREDIET|FINANCIERING|SANTANDER CONSUMER", "Leningen & studieschuld", {}),
     (r"SCHENKING|GEFELICITEERD MET JE VERJAARDAG|PRETTIGE FEESTDAGEN", "Schenkingen & giften", {"sign": "in"}),
-    (r"BELASTINGDIENST.*\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{1,3}-[A-Z0-9]{2,3}-[A-Z0-9]{1,3}\b|MOTORRIJTUIGENBELASTING", "Auto & onderhoud", {"sign": "out"}),
+    (r"BELASTINGDIENST.*\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{1,3}-[A-Z0-9]{2,3}-[A-Z0-9]{1,3}\b|MOTORRIJTUIGENBELASTING|MOTORVOERTUIGENBELASTING", "Auto & onderhoud", {"sign": "out"}),
     (r"BELASTINGDIENST", "Belastingdienst & toeslagen", {"sign": "in"}),
     (r"TERUGGAAF", "Overige inkomsten", {"sign": "in"}),
     (r"BELASTINGSAMENWERKING|LOKALE BELASTINGEN|WATERSCHAP|NOORDERZIJLVEST|HUNZE EN AAS|\bBSGR\b|NOORDENBELASTING|(GEMEENTE|GEM\. )[\s\S]*\b(AANSLAG|OZB|AFVALSTOFFEN|AFVALHEFFING|RIOOLHEFFING|RIOOLRECHT)", "Gemeentelijke belastingen", {}),
@@ -210,7 +210,7 @@ RULES = [
     # --- reizen (voor horeca/overheid, zodat hotels niet elders belanden)
     (r"\bMELIA|\bMELIÁ|BANYAN|BOOKING\.COM|AIRBNB|HOTEL|RADISSON|HILTON|MARRIOTT|\bIBIS\b|LANDAL|CENTER PARCS|LODGE|CAMPING", "Overnachtingen", {}),
     (r"\bKLM\b|TRANSAVIA|RYANAIR|EASYJET|LUFTHANSA|AIRLINE|AIRPORT|AIRSIDE|\bAIR\b|AIRWAYS|AIRLINES|DERTOUR|EUROSTAR|12GO|\bUKVI\b|AIRALO|HERTZ|\bAVIS\b|EUROPCAR|\bSIXT\b|CAR RENTAL|RIKSJA|SCHIPHOL|SUNWEB|TUI |CORENDON|WAGENBORG|DOEKSEN|TESO", "Reizen", {}),
-    (r"SAFARI|\bDIVERS\b|VAKANTIE", "Uitgaven op vakantie", {}),
+    (r"SAFARI|\bDIVERS\b|VAKANTIE(?!GELD)", "Uitgaven op vakantie", {}),
 
     # --- horeca (voor boodschappen: 'pizzabakker' is geen bakker)
     (r"THUISBEZORGD|TAKEAWAY|\bUBER ?EATS|DELIVEROO|DOMINO|SITEDISH", "Bezorging & afhaal", {}),
