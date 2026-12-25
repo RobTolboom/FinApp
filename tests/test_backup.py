@@ -1,6 +1,8 @@
-"""Tests voor de back-up (#17), deel 1: downloaden. copy_db met deadline en
+"""Tests voor de back-up (#17). Deel 1, downloaden: copy_db met deadline en
 uitkomst, de tijdelijke bestanden en het opruimen bij het starten, en
-GET /api/backup met de controles van toegang en X-FinApp.
+GET /api/backup met de controles van toegang en X-FinApp. Deel 2,
+terugzetten: de controle van het bestand, het ontvangen, en bevestigen met
+de automatische kopie en de vier uitkomsten.
 
 Het ontwerp staat in docs/plans/2026-12-24-backup-downloaden-en-terugzetten.md.
 Elk wachten heeft een bovengrens, zodat een vastloper de tests niet laat
@@ -10,6 +12,7 @@ Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
 import base64
+import contextlib
 import errno
 import http.client
 import json
@@ -279,13 +282,14 @@ class TijdelijkeBestanden(Base):
     def test_opruimen_bij_het_starten(self):
         d = self.dir.name
         weg = ["finapp.db.tmp-download-abcd_123", "finapp.db.tmp-download-abcd_123-wal",
-               "finapp.db.tmp-download-zz99zz99-journal"]
+               "finapp.db.tmp-download-zz99zz99-journal", "finapp.db.tmp-upload-abcd1234",
+               "finapp.db.tmp-work-abcd1234-shm", "finapp.db.tmp-new-abcd1234", "finapp.db.tmp-backup-abcd1234"]
         blijft = ["finapp.backup-v1-20261224-140512.db",           # migratieback-up
                   "finapp.backup-v2-20261224-140512-voor-terugzetten.db",
                   "finapp.db.tmp-download-abc1234",                # 7 tekens
                   "finapp.db.tmp-download-ABCD1234",               # hoofdletters
                   "finapp.db.tmp-download-abcd12345",              # 9 tekens
-                  "finapp.db.tmp-upload-abcd1234",                 # (nog) geen download
+                  "finapp.db.tmp-restore-abcd1234",                # onbekend doel
                   "finapp.tmp-download-abcd1234",                  # alleen de stam
                   "finapp.sqlite.tmp-download-abcd1234",           # andere database, zelfde stam
                   "finapp.sqlite",
@@ -558,6 +562,647 @@ class Download(Base):
         _, port = self.server(lan=True)
         self.assertEqual(self.get(port, host="192.168.1.20:%d" % port)[0], 200)
         self.assertEqual(self.get(port, host="voorbeeld.nl")[0], 403)
+
+
+# ------------------------------------------------------------------ terugzetten (deel 2)
+
+BACKUP_NAME = "finapp-backup-2026-11-30-2114.db"
+V0_TRANSACTIONS = """CREATE TABLE transactions (
+    uid TEXT PRIMARY KEY, source TEXT, account TEXT, date TEXT, amount INTEGER,
+    counterparty TEXT, counterparty_iban TEXT, description TEXT, tx_type TEXT,
+    creditor_id TEXT, mandate_id TEXT, cardholder TEXT, foreign_amt TEXT,
+    merchant_key TEXT, import_id INTEGER)"""
+
+
+def make_db(path, version=2, sql=(), page_size=None, wal=False):
+    """Een database zoals FinApp haar van deze versie maakte, met verzonnen
+    gegevens, daarna de statements in sql (elk via executescript)."""
+    c = sqlite3.connect(path)
+    if page_size:
+        c.execute("PRAGMA page_size=%d" % page_size)
+    if version == 0:
+        c.execute(V0_TRANSACTIONS)
+    else:
+        c.executescript(app.SCHEMA)
+    if version == 1:
+        c.executescript("DROP TABLE own_rules; DROP TABLE error_log;")
+    c.execute("PRAGMA user_version=%d" % version)
+    for i, (d, amount) in enumerate((("2017-01-03", -4500), ("2026-11-28", -1999), ("2026-11-02", 250000))):
+        c.execute("INSERT INTO transactions (uid, source, account, date, amount, counterparty, counterparty_iban, "
+                  "description, tx_type, creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id) "
+                  "VALUES (?, 'bank', ?, ?, ?, 'Bakkerij Voorbeeld', '', 'brood', '', '', '', '', '', "
+                  "'BAKKERIJ VOORBEELD', 1)", ("b%d" % (i + 1), ACCOUNT, d, amount))
+    if version >= 1:
+        c.execute("INSERT INTO imports (filename, source, imported_at, added, duplicates, date_from, date_to) "
+                  "VALUES ('demo.xml', 'bank', '2026-11-29T10:00:00', 3, 0, '2017-01-03', '2026-11-28')")
+        c.execute("INSERT INTO tx_overrides VALUES ('b1', ?)", ("Wonen" if version == 1 else "Boodschappen",))
+        c.execute("INSERT INTO settings VALUES ('own_ibans', ?)", (json.dumps([ACCOUNT]),))
+        c.execute("INSERT INTO labels (name, color) VALUES ('Verbouwing', '#3a6fb3')")
+        c.execute("INSERT INTO tx_labels VALUES ('b2', 1)")
+    if version == 2:
+        c.execute("INSERT INTO own_rules (pattern, category, sort) VALUES ('bakkerij', 'Boodschappen', 1)")
+    c.commit()
+    for q in sql:
+        c.executescript(q)
+    if wal:
+        c.execute("PRAGMA journal_mode=WAL")
+    c.commit()
+    c.close()
+    return path
+
+
+def rows(db, sql):
+    c = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+    try:
+        return c.execute(sql).fetchall()
+    finally:
+        c.close()
+
+
+class RestoreBase(Base):
+    def setUp(self):
+        super().setUp()
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.other = other.name
+        self.auth = None
+        self.srv, self.port = self.server()
+        self.before = dump(self.db)
+        quiet = mock.patch("builtins.print")      # de regel "Back-up teruggezet uit ..."
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
+    def backup(self, *sql, **kw):
+        path = os.path.join(self.other, BACKUP_NAME)
+        for p in (path, path + "-wal", path + "-shm"):
+            if os.path.exists(p):
+                os.unlink(p)
+        return make_db(path, sql=sql, **kw)
+
+    def post(self, path, body, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
+        try:
+            h = {"X-FinApp": "1"}
+            h.update(headers or {})
+            if self.auth:
+                h["Authorization"] = self.auth
+            conn.request("POST", path, body=body, headers=h)
+            r = conn.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            conn.close()
+
+    def check(self, path):
+        with open(path, "rb") as f:
+            return self.post("/api/restore/check", f.read(), {"X-Filename": BACKUP_NAME})
+
+    def confirm(self, token, action="confirm"):
+        return self.post("/api/restore", json.dumps({"action": action, "token": token}).encode())
+
+    def restore(self, path):
+        status, res = self.check(path)
+        self.assertEqual(status, 200, res)
+        return self.confirm(res["token"])
+
+    def copies(self):
+        return sorted(n for n in os.listdir(self.dir.name) if n.startswith("finapp.backup-"))
+
+    def assertUnchanged(self):
+        self.assertEqual(dump(self.db), self.before)
+        self.assertEqual(self.copies(), [])
+        self.wait_no_leftovers()
+
+    def raw(self, request):
+        """Een eigen verzoek over een ruwe socket; leest tot de server de verbinding sluit."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
+        try:
+            s.sendall(request)
+            data = b""
+            chunk = s.recv(65536)
+            while chunk:
+                data += chunk
+                chunk = s.recv(65536)
+        finally:
+            s.close()
+        head, _, body = data.partition(b"\r\n\r\n")
+        return int(head.split()[1]), json.loads(body)
+
+    def head(self, path, *lines):
+        return ("POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n%s\r\n"
+                % (path, self.port, "".join(x + "\r\n" for x in lines))).encode()
+
+
+class Controle(RestoreBase):
+    def test_geldig_zelfde_versie(self):
+        status, res = self.check(self.backup())
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["filename"], BACKUP_NAME)
+        self.assertEqual(res["file"], {"transactions": 3, "from": "2017-01-03", "to": "2026-11-28", "imports": 1,
+                                       "last_import": "2026-11-29T10:00:00", "own_rules": 1, "version": 2})
+        self.assertEqual(res["live"]["transactions"], 2)
+        self.assertEqual(res["latest"], 2)
+        # alleen de verse database staat klaar; niets veranderd, geen migratieback-up
+        self.assertEqual([n.split("-")[1] for n in self.leftovers()], ["new"])
+        self.assertEqual(dump(self.db), self.before)
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["finapp.db"] + self.leftovers())
+        self.assertEqual(self.confirm(res["token"], "cancel"), (200, {"ok": True}))
+        self.assertUnchanged()
+
+    def test_geweigerd(self):
+        def raw_file(data):
+            path = os.path.join(self.other, "ander.db")
+            with open(path, "wb") as f:
+                f.write(data)
+            return path
+
+        def damaged(cut):
+            path = self.backup()
+            with open(path, "r+b") as f:
+                if cut:
+                    f.truncate(os.path.getsize(path) // 2)
+                else:
+                    f.seek(4096)
+                    f.write(b"\xff" * 64)         # vaste plek: de kop van de tweede pagina
+            return path
+
+        def plain():
+            path = os.path.join(self.other, "zonder-finapp.db")
+            c = sqlite3.connect(path)
+            c.execute("CREATE TABLE iets (x)")
+            c.close()
+            return path
+
+        b = self.backup
+        not_finapp = "Dit is geen back-up van FinApp: %s. Er is niets veranderd."
+        unreadable = "De gegevens in dit bestand kan FinApp niet lezen (%s). Er is niets veranderd."
+        cases = [
+            ("geen database", lambda: raw_file(b"geen database " * 100), app.R_NOT_DB),
+            ("beschadigd", lambda: damaged(False), app.R_CORRUPT),
+            ("afgekapt", lambda: damaged(True), app.R_CORRUPT),
+            ("geen FinApp-tabellen", plain, not_finapp % "de tabel transactions ontbreekt"),
+            ("tabel ontbreekt", lambda: b("DROP TABLE imports"), not_finapp % "de tabel imports ontbreekt"),
+            ("trigger", lambda: b("CREATE TRIGGER t AFTER UPDATE ON transactions BEGIN DELETE FROM settings; END"),
+             app.R_FOREIGN),
+            ("view", lambda: b("CREATE VIEW v AS SELECT uid FROM transactions"), app.R_FOREIGN),
+            ("virtuele tabel", lambda: b("CREATE VIRTUAL TABLE v USING fts4(x)"), app.R_FOREIGN),
+            ("versie te hoog", lambda: b("PRAGMA user_version=3"), app.R_NEWER % (3, 2)),
+            ("versie negatief", lambda: b("PRAGMA user_version=-1"), not_finapp % "onbekende databaseversie -1"),
+            ("kolom ontbreekt", lambda: b("DROP TABLE labels; CREATE TABLE labels (id INTEGER PRIMARY KEY, name TEXT)"),
+             not_finapp % "de kolom labels.color ontbreekt"),
+            ("ander type", lambda: b("ALTER TABLE assets RENAME TO a; CREATE TABLE assets (id INTEGER PRIMARY KEY, "
+                                     "name TEXT, side TEXT, sort TEXT)"),
+             not_finapp % "de kolom assets.sort heeft een ander type"),
+            ("andere primaire sleutel", lambda: b("DROP TABLE tx_flags; CREATE TABLE tx_flags (uid TEXT, exclude INTEGER)"),
+             not_finapp % "de primaire sleutel van tx_flags wijkt af"),
+            ("ontbrekend id", lambda: b("INSERT INTO valuations VALUES (NULL, '2026-01-01', 100)"),
+             unreadable % "ongeldige waarde in valuations.asset_id"),
+            ("verplicht veld NULL", lambda: b("UPDATE transactions SET date=NULL WHERE uid='b1'"),
+             unreadable % "ongeldige waarde in transactions.date"),
+            ("bedrag als tekst", lambda: b("UPDATE transactions SET amount='twaalf' WHERE uid='b1'"),
+             unreadable % "ongeldige waarde in transactions.amount"),
+            ("datum buiten het formaat", lambda: b("UPDATE transactions SET date='28-11-2026' WHERE uid='b2'"),
+             unreadable % "ongeldige datum in transactions.date"),
+            ("datum buiten het bereik", lambda: b("INSERT INTO vacations (name, start, end) VALUES "
+                                                  "('x', '1066-10-14', '2026-01-01')"),
+             unreadable % "ongeldige datum in vacations.start"),
+            ("BLOB in tekstkolom", lambda: b("UPDATE transactions SET counterparty=X'00ff' WHERE uid='b1'"),
+             unreadable % "ongeldige waarde in transactions.counterparty"),
+            ("instelling van verkeerd type", lambda: b("UPDATE settings SET v='\"NL00\"' WHERE k='own_ibans'"),
+             unreadable % "instelling own_ibans heeft een ongeldig type"),
+            ("instelling geen JSON", lambda: b("INSERT INTO settings VALUES ('home_learn', 'ja')"),
+             unreadable % "instelling home_learn is geen geldige JSON"),
+            ("instelling NaN", lambda: b("INSERT INTO settings VALUES ('iets', 'NaN')"),
+             unreadable % "instelling iets is geen geldige JSON"),
+        ]
+        for label, make, message in cases:
+            with self.subTest(label):
+                status, res = self.check(make())
+                self.assertEqual((status, res["error"]), (400, message))
+                self.assertUnchanged()
+
+    def test_trigger_wordt_niet_uitgevoerd(self):
+        # versie 1: _migrate_1 werkt transacties bij, wat de trigger zou
+        # afvuren; het bestand wordt al bij het lezen geweigerd, vóór er een
+        # werkkopie is
+        with mock.patch.object(app, "build_fresh", side_effect=AssertionError("werkkopie omgezet")) as built:
+            status, res = self.check(self.backup("CREATE TRIGGER t AFTER UPDATE ON transactions BEGIN "
+                                                 "INSERT INTO settings VALUES ('gezet', '1'); END", version=1))
+        self.assertEqual((status, res["error"]), (400, app.R_FOREIGN))
+        self.assertFalse(built.called)
+        self.assertUnchanged()
+
+    def test_trusted_schema_niet_uit_te_zetten(self):
+        class Stubborn(sqlite3.Connection):
+            def execute(self, sql, *a):
+                return super().execute("SELECT 1" if sql == "PRAGMA trusted_schema" else sql, *a)
+
+        real = sqlite3.connect
+        with mock.patch.object(app.sqlite3, "connect", lambda *a, **k: real(*a, factory=Stubborn, **k)):
+            status, res = self.check(self.backup())
+        self.assertEqual((status, res["error"]), (500, app.R_OLD_SQLITE % sqlite3.sqlite_version))
+        self.assertUnchanged()
+
+    def test_omzetting_faalt(self):
+        def broken(c):
+            raise sqlite3.IntegrityError("verzonnen fout")
+
+        with mock.patch.object(app, "MIGRATIONS", [app._migrate_1, broken]):
+            status, res = self.check(self.backup(version=1))
+        self.assertEqual((status, res["error"]), (400, app.R_MIGRATE % (2, "IntegrityError: verzonnen fout")))
+        self.assertUnchanged()
+
+    def test_upload_krijgt_geen_wal_of_shm(self):
+        up = self.backup(wal=True)
+        self.assertEqual(open(up, "rb").read(20)[18:20], b"\x02\x02")     # WAL in de kop
+        self.assertEqual(app.inspect_upload(up), 2)
+        work = os.path.join(self.other, "werk.db")
+        open(work, "w").close()
+        app.copy_db(up, work, time.monotonic() + WAIT, immutable=True)
+        self.assertFalse([n for n in os.listdir(self.other) if n.startswith(BACKUP_NAME + "-")])
+
+    def test_authorizer(self):
+        work = self.backup()
+        refused = [(app.AUTH_READ, "INSERT INTO settings VALUES ('x', '1')"),
+                   (app.AUTH_READ, "CREATE TABLE x (y)"),
+                   (app.AUTH_WORK, "ATTACH DATABASE ':memory:' AS x"),
+                   (app.AUTH_WORK, "CREATE VIEW v AS SELECT 1"),
+                   (app.AUTH_WORK, "CREATE TRIGGER t AFTER INSERT ON settings BEGIN SELECT 1; END"),
+                   (app.AUTH_WORK, "CREATE VIRTUAL TABLE v USING fts4(x)"),
+                   (app.AUTH_WORK, "DROP TABLE settings"),
+                   (app.AUTH_WORK, "PRAGMA writable_schema=ON"),
+                   (app.AUTH_WORK, "PRAGMA journal_mode=WAL"),
+                   (app.AUTH_WORK, "SELECT random()")]
+        for phase, sql in refused:
+            with self.subTest(sql):
+                c = app.open_untrusted(app._db_uri(work, "rw"), phase)
+                try:
+                    with self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized|prohibited"):
+                        c.execute(sql)
+                finally:
+                    c.close()
+
+
+class Herstellen(RestoreBase):
+    def test_versie_0_en_1_en_de_automatische_kopie(self):
+        # precies de migratieback-up die Store bij het starten maakt; de
+        # omzettingen draaien daarbij onder de echte authorizer (AUTH_WORK)
+        for version in (0, 1):
+            with self.subTest(version=version):
+                old = make_db(os.path.join(self.other, "oud-v%d.db" % version), version=version)
+                kept = app.Store(old).backup_path
+                self.assertEqual(rows(str(kept), "PRAGMA user_version"), [(version,)])
+                status, res = self.check(str(kept))
+                self.assertEqual(status, 200, res)
+                self.assertEqual(res["file"]["version"], version)
+                before = dump(self.db)
+                status, done = self.confirm(res["token"])
+                self.assertEqual(status, 200, done)
+                self.assertEqual(done["migrated_from"], version)
+                self.assertEqual(rows(self.db, "PRAGMA user_version"), [(2,)])
+                self.assertEqual(rows(self.db, "SELECT uid FROM transactions ORDER BY uid"), [("b1",), ("b2",), ("b3",)])
+                if version == 1:
+                    self.assertEqual(rows(self.db, "SELECT category FROM tx_overrides"), [("Huur & hypotheek",)])
+                # de automatische kopie terugzetten geeft de gegevens van daarvoor terug
+                self.assertEqual(self.restore(done["backup_path"])[0], 200)
+                self.assertEqual(dump(self.db)["tables"]["transactions"], before["tables"]["transactions"])
+        self.wait_no_leftovers()
+
+    def test_alleen_eigen_tabellen_kolommen_en_tellers(self):
+        path = self.backup("ALTER TABLE transactions ADD COLUMN geheim TEXT",
+                           "UPDATE transactions SET geheim='weg', amount='1250' WHERE uid='b1'",
+                           "CREATE TABLE vreemd (x)",
+                           "INSERT INTO settings VALUES ('later', '{\"a\": [1, {\"b\": null}]}')",
+                           "INSERT INTO error_log (at, code, method, route, error_type, traceback) "
+                           "VALUES ('2026-11-29T10:00:00Z', 'ABC234', 'POST', '/api/import', 'ValueError', '')",
+                           "DELETE FROM tx_labels; DELETE FROM labels; UPDATE sqlite_sequence SET seq=50 WHERE name='labels'")
+        status, res = self.restore(path)
+        self.assertEqual(status, 200, res)
+        live = dump(self.db)["tables"]
+        self.assertNotIn("vreemd", live)
+        self.assertEqual(rows(self.db, "SELECT count(*) FROM pragma_table_info('transactions') WHERE name='geheim'"),
+                         [(0,)])
+        self.assertEqual(rows(self.db, "SELECT amount, typeof(amount) FROM transactions WHERE uid='b1'"),
+                         [(1250, "integer")])
+        self.assertEqual(rows(self.db, "SELECT v FROM settings WHERE k='later'"), [('{"a": [1, {"b": null}]}',)])
+        self.assertEqual(rows(self.db, "SELECT code FROM error_log"), [("ABC234",)])
+        self.assertEqual(rows(self.db, "SELECT seq FROM sqlite_sequence WHERE name='labels'"), [(50,)])
+        self.assertEqual(rows(self.db, "PRAGMA integrity_check"), [("ok",)])
+
+
+class Ontvangen(RestoreBase):
+    def test_ongeldige_lengte(self):
+        for path in app.RESTORE_ROUTES:
+            for lines in ([], ["Content-Length: 10", "Content-Length: 10"], ["Content-Length: -1"],
+                          ["Content-Length: 1e3"], ["Content-Length: 1234567890"],
+                          ["Transfer-Encoding: chunked", "Content-Length: 10"]):
+                with self.subTest(path=path, lines=lines):
+                    self.assertEqual(self.raw(self.head(path, *lines) + b"0123456789"),
+                                     (400, {"error": app.R_BAD_LENGTH}))
+        self.assertUnchanged()
+
+    def test_te_groot_zonder_lezen(self):
+        for path, limit, message in (("/api/restore/check", app.RESTORE_MAX_UPLOAD, app.R_TOO_BIG),
+                                     ("/api/restore", app.RESTORE_MAX_REQUEST, "Verzoek te groot")):
+            with self.subTest(path=path):
+                self.assertEqual(self.raw(self.head(path, "Content-Length: %d" % (limit + 1))),
+                                 (413, {"error": message}))
+        self.assertUnchanged()
+
+    def test_afgebroken_stilgevallen_of_te_traag(self):
+        data = open(self.backup(), "rb").read()
+        req = self.head("/api/restore/check", "Content-Length: %d" % len(data))
+
+        def stalled():
+            with mock.patch.object(app, "RESTORE_READ_TIMEOUT", 0.2):
+                return self.raw(req + data[:1000])
+
+        def slow():
+            with mock.patch.object(app, "RESTORE_UPLOAD_DEADLINE", 0.3):
+                s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
+                try:
+                    s.sendall(req)
+                    for i in range(0, len(data), 1000):
+                        try:
+                            s.sendall(data[i:i + 1000])
+                        except OSError:
+                            break
+                        time.sleep(0.05)
+                    return 400, {"error": json.loads(s.recv(65536).partition(b"\r\n\r\n")[2])["error"]}
+                finally:
+                    s.close()
+
+        def cut():
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
+            try:
+                s.sendall(req + data[:1000])
+                s.shutdown(socket.SHUT_WR)
+                head, _, body = s.recv(65536).partition(b"\r\n\r\n")
+                return int(head.split()[1]), json.loads(body)
+            finally:
+                s.close()
+
+        for label, run in (("stilgevallen", stalled), ("te traag", slow), ("afgebroken", cut)):
+            with self.subTest(label):
+                self.assertEqual(run(), (400, {"error": app.R_INCOMPLETE}))
+                self.assertUnchanged()
+
+    def test_een_tegelijk(self):
+        self.assertTrue(self.store.restore.lock.acquire(timeout=WAIT))
+        try:
+            for path in app.RESTORE_ROUTES:
+                with self.subTest(path=path):
+                    self.assertEqual(self.post(path, b"{}"), (409, {"error": app.R_BUSY, "reason": "restore_busy"}))
+        finally:
+            self.store.restore.lock.release()
+        self.assertUnchanged()
+
+    def test_te_weinig_ruimte_voor_de_upload(self):
+        path = self.backup()
+        free = app.need_space(3 * os.path.getsize(path)) - 1
+        with mock.patch.object(app.shutil, "disk_usage", return_value=mock.Mock(free=free)):
+            status, res = self.check(path)
+        self.assertEqual(status, 507)
+        self.assertTrue(res["error"].startswith("Er is te weinig vrije ruimte"), res)
+        self.assertUnchanged()
+
+
+class Bevestigen(RestoreBase):
+    def checked(self, *sql, **kw):
+        status, res = self.check(self.backup(*sql, **kw))
+        self.assertEqual(status, 200, res)
+        return res["token"]
+
+    def assertFailedBefore(self, res, cause):
+        self.assertEqual(res, {"error": app.R_FAILED % cause})
+        self.assertUnchanged()
+
+    def test_teruggezet(self):
+        srv, self.port = self.server(auth=("finapp", "geheim-wachtwoord"))
+        self.auth = "Basic " + base64.b64encode(b"finapp:geheim-wachtwoord").decode()
+        os.chmod(self.db, 0o640)
+        status, res = self.restore(self.backup())
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["migrated_from"], None)
+        self.assertEqual(res["filename"], BACKUP_NAME)
+        # de automatische kopie: de gegevens van daarvoor, met de rechten van de database
+        self.assertEqual(os.path.basename(res["backup_path"]), "finapp.backup-v2-20261224-140533-voor-terugzetten.db")
+        self.assertEqual(dump(res["backup_path"]), self.before)
+        self.assertEqual(res["backup_size"], os.path.getsize(res["backup_path"]))
+        self.assertEqual(os.stat(res["backup_path"]).st_mode & 0o777, 0o640)
+        # de live database: de back-up, nieuwste versie, heel
+        self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
+        self.assertEqual(rows(self.db, "PRAGMA integrity_check"), [("ok",)])
+        # deze pagina toont de back-up; met hetzelfde wachtwoord
+        status, _, body = self.get(self.port, "/api/data", headers=[("Authorization", self.auth)])
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(t["uid"] for t in json.loads(body)["transactions"]), ["b1", "b2", "b3"])
+        self.assertFalse(self.store.restoring.is_set())
+        self.wait_no_leftovers()
+
+    def test_kopie_nooit_overschreven(self):
+        names = ["finapp.backup-v2-20261224-140533-voor-terugzetten%s.db" % x for x in ("", "-2", "-3")]
+        self.assertEqual(self.restore(self.backup())[0], 200)
+        first = dump(os.path.join(self.dir.name, names[0]))
+        self.assertEqual(self.restore(self.backup("DELETE FROM own_rules"))[0], 200)
+        # zonder harde links: de naam reserveren en het bestand erover zetten
+        with mock.patch.object(app.os, "link", side_effect=OSError(errno.EPERM, "Operation not permitted")):
+            self.assertEqual(self.restore(self.backup())[0], 200)
+        self.assertEqual(self.copies(), sorted(names))
+        self.assertEqual(dump(os.path.join(self.dir.name, names[0])), first)
+        self.assertEqual(rows(os.path.join(self.dir.name, names[2]), "SELECT count(*) FROM own_rules"), [(0,)])
+        self.wait_no_leftovers()
+
+    def test_automatische_kopie_mislukt(self):
+        real = app.copy_db
+
+        def full(src, dst, *a, **k):
+            if ".tmp-backup-" in str(dst):
+                raise app.CopyFout(app.COPY_NOT, OSError(errno.ENOSPC, "No space left on device"))
+            return real(src, dst, *a, **k)
+
+        no_link = OSError(errno.EPERM, "Operation not permitted")
+        cases = [("schijf vol", [mock.patch.object(app, "copy_db", full)], "OSError: [Errno 28] No space left on device"),
+                 ("geen link en geen reservering", [mock.patch.object(app.os, "link", side_effect=no_link),
+                                                    mock.patch.object(app.os, "open", side_effect=PermissionError(
+                                                        errno.EACCES, "Permission denied"))],
+                  "PermissionError: [Errno 13] Permission denied")]
+        for label, patches, cause in cases:
+            with self.subTest(label):
+                token = self.checked()
+                with contextlib.ExitStack() as stack:
+                    for p in patches:
+                        stack.enter_context(p)
+                    status, res = self.confirm(token)
+                self.assertEqual((status, res), (500, {"error": app.R_COPY_FAILED % (cause, self.dir.name)}))
+                self.assertUnchanged()
+
+    def test_foutenlog_niet_op_tijd_vrij(self):
+        token = self.checked()
+        self.assertTrue(self.store.errors._db_lock.acquire(timeout=WAIT))
+        try:
+            with mock.patch.object(app, "RESTORE_WAIT_IDLE", 0.1):
+                status, res = self.confirm(token)
+        finally:
+            self.store.errors._db_lock.release()
+        self.assertEqual(status, 500)
+        self.assertFailedBefore(res, "het foutenlog bleef bezet")
+        self.assertFalse(self.store.restoring.is_set())
+
+    def test_foutenlog_tijdens_het_terugzetten(self):
+        token = self.checked()
+        real, seen, lines = app.copy_db, [], []
+
+        def during(src, dst, *a, **k):
+            if str(dst) == self.db:
+                seen.append(self.store.restoring.is_set())
+                seen.append(self.get(self.port, "/api/errors")[0])
+                self.store.errors.record("POST", "/api/import", ValueError("verzonnen"))
+            return real(src, dst, *a, **k)
+
+        with mock.patch.object(app, "copy_db", during), \
+                mock.patch.object(app.ErrorLog, "_stderr", staticmethod(lines.append)):
+            self.assertEqual(self.confirm(token)[0], 200)
+        self.assertEqual(seen, [True, 503])
+        self.assertIn("er wordt een back-up teruggezet", lines[-1])
+        self.assertEqual(rows(self.db, "SELECT count(*) FROM error_log"), [(0,)])
+
+    def test_uitkomsten_van_de_vervanging(self):
+        real = app.copy_db
+        late = lambda: 10 ** 9     # noqa: E731
+
+        def on_live(action):
+            def wrapped(src, dst, *a, **k):
+                return action(src, dst, *a, **k) if str(dst) == self.db else real(src, dst, *a, **k)
+            return wrapped
+
+        def blocked(src, dst, deadline, clock, **k):
+            hold = sqlite3.connect(self.db, isolation_level=None)
+            hold.execute("BEGIN IMMEDIATE")
+            try:
+                return real(src, dst, time.monotonic() + 0.3, busy_timeout=0.05)
+            finally:
+                hold.execute("ROLLBACK")
+                hold.close()
+
+        def uncertain(*a, **k):
+            raise app.CopyFout(app.COPY_UNCERTAIN, sqlite3.OperationalError("verzonnen"))
+
+        cases = [
+            ("geblokkeerd", on_live(blocked), None, 500, None),
+            ("deadline bij SQLITE_DONE", on_live(lambda s, d, *a, **k: real(s, d, 0, clock=late, step=-1)),
+             None, 200, None),
+            ("onzeker", on_live(uncertain), None, 500, "restore_uncertain"),
+            ("nacontrole mislukt", real, sqlite3.OperationalError("verzonnen"), 500, "restore_replaced_check_failed"),
+        ]
+        for label, copy, after, status, reason in cases:
+            with self.subTest(label):
+                for n in self.copies():
+                    os.unlink(os.path.join(self.dir.name, n))
+                self.before = dump(self.db)
+                token = self.checked()
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(mock.patch.object(app, "copy_db", copy))
+                    if after:
+                        stack.enter_context(mock.patch.object(app.Restorer, "_after_check", side_effect=after))
+                    got, res = self.confirm(token)
+                self.assertEqual(got, status, res)
+                if label == "geblokkeerd":
+                    self.assertEqual(res, {"error": app.R_FAILED % "de database bleef te lang bezet"})
+                    self.assertEqual(dump(self.db), self.before)
+                elif reason:
+                    text = app.R_UNCERTAIN if reason == "restore_uncertain" else app.R_REPLACED
+                    self.assertEqual(res, {"reason": reason, "backup_path": res["backup_path"],
+                                           "backup_size": os.path.getsize(res["backup_path"]),
+                                           "error": text % ("OperationalError: verzonnen", res["backup_path"],
+                                                            app._mb(res["backup_size"])) + app.R_AGAIN})
+                self.assertEqual(dump(os.path.join(self.dir.name, self.copies()[0])), self.before)
+                self.assertFalse(self.store.restoring.is_set())
+                self.wait_no_leftovers()
+
+    def test_wal_modus(self):
+        page = rows(self.db, "PRAGMA page_size")[0][0]
+        other = 4096 if page == 8192 else 8192
+        # (live in WAL-modus, upload in WAL-modus, paginagrootte van de upload, een lezer op de live database)
+        for live_wal, up_wal, size, reader in ((False, True, None, False), (True, False, other, False),
+                                               (True, False, None, True)):
+            with self.subTest(live_wal=live_wal, up_wal=up_wal, size=size, reader=reader):
+                c = sqlite3.connect(self.db)
+                c.execute("PRAGMA journal_mode=%s" % ("WAL" if live_wal else "DELETE"))
+                c.close()
+                token = self.checked(wal=up_wal, page_size=size)
+                hold = sqlite3.connect(self.db, isolation_level=None)
+                try:
+                    if reader:              # houdt het checkpoint tegen, niet het terugzetten
+                        hold.execute("BEGIN")
+                        hold.execute("SELECT count(*) FROM transactions").fetchone()
+                    status, res = self.confirm(token)
+                    self.assertEqual(status, 200, res)
+                finally:
+                    if hold.in_transaction:
+                        hold.execute("ROLLBACK")
+                    hold.close()
+                self.assertEqual(rows(self.db, "PRAGMA journal_mode"), [("wal" if live_wal else "delete",)])
+                self.assertEqual(rows(self.db, "SELECT count(*) FROM transactions"), [(3,)])
+                if live_wal and not reader:
+                    self.assertEqual(os.path.getsize(self.db + "-wal"), 0)     # wal_checkpoint(TRUNCATE)
+
+    def test_verouderd(self):
+        def categorize():
+            body = json.dumps({"uid": "t1", "category": "Boodschappen"}).encode()
+            self.assertEqual(self.post("/api/categorize", body)[0], 200)
+
+        def setting():
+            self.assertEqual(self.post("/api/settings", json.dumps({"own_names": ["Demo"]}).encode())[0], 200)
+
+        for label, before, after in (("categorie", None, categorize), ("instelling", None, setting),
+                                     ("begon vóór de samenvatting", self.store.begin_write, self.store.end_write)):
+            with self.subTest(label):
+                if before:
+                    before()
+                status, res = self.check(self.backup())
+                self.assertEqual(status, 200, res)
+                after()
+                status, stale = self.confirm(res["token"])
+                self.assertEqual(status, 409, stale)
+                self.assertEqual((stale["reason"], stale["error"], stale["token"]),
+                                 ("restore_changed", app.R_CHANGED, res["token"]))
+                self.assertEqual(stale["live"]["transactions"], res["live"]["transactions"])  # gelijke aantallen
+                self.assertEqual(self.copies(), [])
+                self.assertEqual(self.confirm(res["token"])[0], 200)
+                os.unlink(os.path.join(self.dir.name, self.copies()[0]))
+
+    def test_tokens(self):
+        a = self.checked()
+        for token in ("onbekend", "é" * 22, None, 12):
+            self.assertEqual(self.confirm(token), (400, {"error": app.R_EXPIRED}))
+        self.assertEqual(self.confirm("onbekend", "cancel"), (200, {"ok": True}))
+        self.assertEqual(len(self.leftovers()), 1, "een onbekend token verwijdert niets")
+        b = self.checked()                                    # vervangt a en haar bestand
+        self.assertEqual(len(self.leftovers()), 1)
+        self.store.restore._drop(a)                           # de timer van a
+        self.assertEqual(self.confirm(a, "cancel"), (200, {"ok": True}))
+        self.assertEqual(self.confirm(a), (400, {"error": app.R_EXPIRED}))
+        self.assertEqual(len(self.leftovers()), 1)
+        start = time.monotonic()
+        self.store.clock = lambda: start + app.RESTORE_TOKEN_TTL + 1
+        self.assertEqual(self.confirm(b), (400, {"error": app.R_EXPIRED}))
+        self.assertUnchanged()
+
+    def test_ruimte_bij_bevestigen(self):
+        mb = 1000 * 1000
+        # een back-up tien keer zo groot: kopie (live), groei (vers - live) en journaal (vers)
+        self.assertEqual(app.confirm_space(1 * mb, 10 * mb), app.need_space(20 * mb))
+        self.assertEqual(app.confirm_space(10 * mb, 1 * mb), app.need_space(11 * mb))
+        fill = "INSERT INTO settings VALUES %s" % ",".join("('vulling%d', '\"%s\"')" % (i, "x" * 4000)
+                                                           for i in range(300))
+        token = self.checked(fill)
+        new = os.path.join(self.dir.name, self.leftovers()[0])
+        self.assertGreater(os.path.getsize(new), 5 * app._size(self.db))
+        need = app.confirm_space(app._size(self.db), os.path.getsize(new))
+        with mock.patch.object(app.shutil, "disk_usage", return_value=mock.Mock(free=need - 1)):
+            status, res = self.confirm(token)
+        self.assertEqual((status, res["error"]), (507, app.R_SPACE % (app._mb(need), app._mb(need - 1))))
+        self.assertUnchanged()
 
 
 if __name__ == "__main__":

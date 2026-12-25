@@ -13,7 +13,9 @@ import base64
 import errno
 import gzip
 import hmac
+import io
 import ipaddress
+import itertools
 import json
 import math
 import re
@@ -173,11 +175,13 @@ class CopyFout(Exception):
         self.cause = cause
 
 
-def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeout=COPY_BUSY_TIMEOUT):
+def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeout=COPY_BUSY_TIMEOUT,
+            immutable=False):
     """Kopieert de database src naar dst (paden) met Connection.backup(), in
     stappen, op eigen verbindingen die altijd weer sluiten. Beide moeten al
     bestaan: src gaat open met mode=ro en dst met mode=rw, zodat er nooit
-    een lege database wordt aangemaakt als een bestand ontbreekt. deadline
+    een lege database wordt aangemaakt als een bestand ontbreekt. immutable:
+    src is een geüpload bestand; SQLite maakt er dan geen -wal of -shm bij. deadline
     is een tijdstip van clock (monotoon); een stap die al loopt, kan de
     deadline iets overschrijden. Geeft COPY_DONE terug of gooit CopyFout.
 
@@ -202,7 +206,7 @@ def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeo
 
     s = d = None
     try:
-        s = sqlite3.connect(_db_uri(src, "ro"), uri=True, timeout=busy_timeout)
+        s = sqlite3.connect(_db_uri(src, "ro", immutable), uri=True, timeout=busy_timeout)
         d = sqlite3.connect(_db_uri(dst, "rw"), uri=True, timeout=busy_timeout)
         s.backup(d, pages=step, progress=progress)
         return COPY_DONE
@@ -218,9 +222,9 @@ def copy_db(src, dst, deadline, clock=time.monotonic, step=COPY_STEP, busy_timeo
                 c.close()
 
 
-def _db_uri(path, mode):
+def _db_uri(path, mode, immutable=False):
     """SQLite-URI voor een bestaand bestand; mode 'ro' of 'rw' maakt nooit een bestand aan."""
-    return "%s?mode=%s" % (Path(path).resolve().as_uri(), mode)
+    return "%s?mode=%s%s" % (Path(path).resolve().as_uri(), mode, "&immutable=1" if immutable else "")
 
 
 # Tijdelijke bestanden staan naast de database, met de volledige naam van de
@@ -229,7 +233,7 @@ def _db_uri(path, mode):
 # tegelijk op dezelfde database worden niet ondersteund; daar beschermt dit
 # niet tegen. In Docker is /tmp een tmpfs in het geheugen; de map van de
 # database niet.
-TMP_KINDS = ("download",)
+TMP_KINDS = ("download", "upload", "work", "new", "backup")
 _SIDECARS = ("-wal", "-shm", "-journal")
 
 
@@ -460,6 +464,9 @@ def _migrate_2(c):
 
 
 MIGRATIONS = [_migrate_1, _migrate_2]
+# Een nieuwe omzetting vraagt ook (#17): een regel in REQUIRED_TABLES, en
+# breidt AUTH_WORK uit als ze een handeling of functie gebruikt die daar
+# nog niet in staat (de hersteltest in tests/test_backup.py merkt dat op).
 
 
 class MigratieFout(Exception):
@@ -626,12 +633,32 @@ class Store:
         # alleen naar stderr (zie ErrorLog)
         self.restoring = threading.Event()
         self.errors = ErrorLog(self)
+        # revisie van de gegevens (#17, §5 van het plan): telt elk POST dat
+        # iets kan wijzigen; zo merkt het terugzetten een wijziging na de controle
+        self._rev_lock = threading.Lock()
+        self.revision = 0
+        self.writes_in_flight = 0
+        self.restore = Restorer(self)
         self._migrate()
 
     def conn(self):
         c = sqlite3.connect(str(self.path))
         c.row_factory = sqlite3.Row
         return c
+
+    def begin_write(self):
+        with self._rev_lock:
+            self.writes_in_flight += 1
+
+    def end_write(self):
+        with self._rev_lock:
+            self.revision += 1
+            self.writes_in_flight -= 1
+
+    def snapshot(self):
+        """(revisie, schoon): schoon als er op dit moment geen wijziging loopt."""
+        with self._rev_lock:
+            return self.revision, self.writes_in_flight == 0
 
     # ------------------------------------------------------------ schema
     def _migrate(self):
@@ -1689,6 +1716,611 @@ class Store:
         return {"ok": True}
 
 
+# ---------------------------------------------------------------- terugzetten (#17)
+# Plan: §3 tot en met §5 van docs/plans/2026-12-24-backup-downloaden-en-terugzetten.md.
+# Een geüpload bestand komt nooit zelf in de live database: het wordt alleen
+# gelezen (immutable, trusted_schema uit, authorizer), omgezet in een
+# werkkopie, en alleen bekende tabellen en kolommen met gecontroleerde
+# waarden gaan naar een verse database uit de eigen SCHEMA. Die vervangt de
+# live database pas na bevestigen, met copy_db als laatste handeling.
+
+RESTORE_ROUTES = ("/api/restore/check", "/api/restore")
+RESTORE_MAX_UPLOAD = 200 * 1024 * 1024
+RESTORE_MAX_REQUEST = 4 * 1024
+RESTORE_UPLOAD_DEADLINE = 600.0     # seconden voor de hele upload
+RESTORE_READ_TIMEOUT = 30.0         # seconden dat de upload mag stilvallen
+RESTORE_TOKEN_TTL = 15 * 60.0       # seconden dat een controle geldig blijft
+RESTORE_WAIT_IDLE = 5.0             # seconden wachten op een lopende schrijfactie van het foutenlog
+RESTORE_BLOCK = 1000                # rijen per executemany
+SPACE_MARGIN = 50 * 1024 * 1024     # bovenop 10% van wat er nodig is
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+# Verplichte tabellen per user_version (index). Versie 0 is alles van vóór
+# de schemaversie; vanaf versie 1 de tabellen die SCHEMA sinds de eerste
+# versie in git heeft. Later toegevoegde tabellen maakt SCHEMA zo nodig aan.
+_FIRST_TABLES = ("transactions", "imports", "tx_overrides", "merchant_rules", "recurring_overrides",
+                 "categories", "settings", "tx_flags", "vacations", "balances", "assets", "valuations",
+                 "labels", "tx_labels", "mortgage_parts", "mortgage_rates", "mortgage_corrections")
+REQUIRED_TABLES = [("transactions",), _FIRST_TABLES, _FIRST_TABLES]
+# (tabel, kolom) die na de omzettingen een ander type of een andere
+# primaire sleutel mag hebben dan in de eigen SCHEMA. Leeg: bij het bouwen
+# getoetst aan elke versie van SCHEMA in git (aa832aa, dbd9cc5, 5006894,
+# d6b8013), en daar wijkt na _migrate_1 geen kolom af.
+HISTORICAL_COLUMN_EXCEPTIONS = frozenset()
+
+# Waarden die de app nodig heeft, bovenop de controle op type per kolom.
+NOT_NULL_COLUMNS = {"transactions": ("date", "amount"), "balances": ("amount",), "valuations": ("value",),
+                    "mortgage_parts": ("principal", "start"), "mortgage_corrections": ("balance",),
+                    "vacations": ("start", "end")}
+DATE_COLUMNS = {"transactions": ("date",), "imports": ("date_from", "date_to"), "vacations": ("start", "end"),
+                "balances": ("date",), "valuations": ("date",), "mortgage_parts": ("start",),
+                "mortgage_rates": ("date",), "mortgage_corrections": ("date",)}
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TEXTS, _PAIRS = "texts", "pairs"
+SETTING_TYPES = {"own_ibans": _TEXTS, "own_names": _TEXTS, "home_places": _TEXTS, "never_learn": _TEXTS,
+                 "closed_accounts": _PAIRS, "renamed_categories": _PAIRS,
+                 "mortgage_split": bool, "home_learn": bool, "mortgage_match": str}
+
+# Authorizer per fase: (handelingen, PRAGMA's, functies); al het andere,
+# zoals ATTACH, triggers, views en virtuele tabellen, wordt geweigerd.
+_READ_PRAGMAS = frozenset(("table_list", "table_info", "index_list", "integrity_check", "user_version",
+                           "trusted_schema"))
+_READ_FUNCTIONS = frozenset(("count", "min", "max", "typeof", "length"))
+AUTH_READ = (frozenset((sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ)), _READ_PRAGMAS, _READ_FUNCTIONS)
+# wat SCHEMA en MIGRATIONS doen; printf en substr roept SQLite zelf aan bij ALTER TABLE ADD COLUMN
+AUTH_WORK = (AUTH_READ[0] | {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE,
+                             sqlite3.SQLITE_CREATE_TABLE, sqlite3.SQLITE_CREATE_INDEX, sqlite3.SQLITE_ALTER_TABLE,
+                             sqlite3.SQLITE_REINDEX, sqlite3.SQLITE_TRANSACTION},
+             _READ_PRAGMAS, _READ_FUNCTIONS | {"like", "printf", "substr"})
+_NO_HARDLINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
+
+NOTHING_CHANGED = " Er is niets veranderd."
+R_NOT_DB = "Dit is geen back-up van FinApp: het bestand is geen database." + NOTHING_CHANGED
+R_CORRUPT = "Dit bestand is beschadigd: de controle van de database is mislukt." + NOTHING_CHANGED
+R_NOT_FINAPP = "Dit is geen back-up van FinApp: %s." + NOTHING_CHANGED
+R_FOREIGN = ("Dit bestand bevat onderdelen die FinApp zelf nooit maakt en wordt daarom niet teruggezet."
+             + NOTHING_CHANGED)
+R_UNREADABLE = "De gegevens in dit bestand kan FinApp niet lezen (%s)." + NOTHING_CHANGED
+R_NEWER = ("Deze back-up heeft databaseversie %d; deze FinApp kent versie %d. Werk FinApp eerst bij en zet de "
+           "back-up daarna terug." + NOTHING_CHANGED)
+R_MIGRATE = "De back-up kon niet worden omgezet naar databaseversie %d (%s)." + NOTHING_CHANGED
+R_OLD_SQLITE = ("Deze FinApp kan het bestand niet veilig controleren: SQLite %s is te oud."
+                + NOTHING_CHANGED)
+R_CHECK_FAILED = "De controle van het bestand is mislukt (%s)." + NOTHING_CHANGED
+R_TOO_BIG = ("Het bestand is groter dan 200 MiB; zo'n groot bestand kan FinApp niet terugzetten. In de README "
+             "staat hoe het met de hand kan.")
+R_INCOMPLETE = "Het bestand is niet helemaal aangekomen. Probeer het opnieuw."
+R_BAD_LENGTH = "Ongeldige lengte van het verzoek"
+R_BUSY = ("Er wordt al een back-up gecontroleerd of teruggezet, misschien in een ander venster. Wacht tot dat "
+          "klaar is en probeer het opnieuw.")
+R_SPACE = ("Er is te weinig vrije ruimte op de schijf van de database om veilig terug te zetten: nodig is "
+           "ongeveer %s, vrij is %s." + NOTHING_CHANGED)
+R_EXPIRED = "De controle van het bestand is verlopen. Kies het bestand opnieuw."
+R_CHANGED = ("De gegevens in FinApp zijn intussen veranderd. Kijk de samenvatting opnieuw na en bevestig nog "
+             "een keer.")
+R_COPY_FAILED = ("Er kon geen kopie van de huidige gegevens worden gemaakt (%s), dus er is niets teruggezet. "
+                 "Controleer de schijfruimte en de schrijfrechten op %s.")
+R_FAILED = "Het terugzetten is mislukt (%s). Je gegevens zijn niet veranderd."
+R_REPLACED = ("De back-up is teruggezet, maar de controle daarna is mislukt (%s). De gegevens van vóór het "
+              "terugzetten staan in %s (%s).")
+R_UNCERTAIN = ("Het terugzetten is mogelijk gelukt, maar dat kon niet worden vastgesteld (%s). De gegevens van "
+               "vóór het terugzetten staan in %s (%s).")
+R_AGAIN = " Die kopie kun je hier op dezelfde manier terugzetten."
+
+
+class RestoreFout(Exception):
+    """Terugzetten geweigerd of mislukt. De tekst is voor de gebruiker; extra
+    velden (reason, backup_path, ...) gaan mee in het antwoord."""
+
+    def __init__(self, message, status=400, **extra):
+        super().__init__(message)
+        self.status = status
+        self.extra = extra
+
+    def body(self):
+        return dict(self.extra, error=str(self))
+
+
+def _cause(e):
+    """De technische oorzaak tussen haakjes in een melding."""
+    e = e.cause if isinstance(e, (CopyFout, MigratieFout)) else e
+    if isinstance(e, TimeoutError):
+        return "de database bleef te lang bezet"
+    return "%s: %s" % (type(e).__name__, e)
+
+
+def _mb(n):
+    """Bytes als '12,3 MB' of '48 MB' (decimaal, zoals een besturingssysteem dat toont)."""
+    s = "%.1f" % (n / 1e6)
+    return (s[:-2] if s.endswith(".0") else s).replace(".", ",") + " MB"
+
+
+def _size(path):
+    """Grootte van een database met haar -wal, 0 voor wat er niet is."""
+    total = 0
+    for p in (str(path), str(path) + "-wal"):
+        try:
+            total += os.path.getsize(p)
+        except OSError:
+            pass
+    return total
+
+
+def need_space(total):
+    """Benodigde vrije ruimte voor total bytes, met de marge."""
+    return total + total // 10 + SPACE_MARGIN
+
+
+def confirm_space(live, new):
+    """Wat bevestigen hooguit schrijft (§5): de automatische kopie (live), de
+    groei van het live bestand en het journaal of de -wal van de vervanging."""
+    return need_space(live + max(0, new - live) + new)
+
+
+def check_space(folder, need):
+    free = shutil.disk_usage(str(folder)).free
+    if free < need:
+        raise RestoreFout(R_SPACE % (_mb(need), _mb(free)), 507)
+
+
+def _authorizer(phase):
+    actions, pragmas, functions = phase
+
+    def auth(action, arg1, arg2, db, source):
+        if action == sqlite3.SQLITE_PRAGMA:
+            ok = (arg1 or "").lower() in pragmas
+        elif action == sqlite3.SQLITE_FUNCTION:
+            ok = (arg2 or "").lower() in functions
+        else:
+            ok = action in actions
+        return sqlite3.SQLITE_OK if ok else sqlite3.SQLITE_DENY
+    return auth
+
+
+def open_untrusted(uri, phase):
+    """Een verbinding op een geüpload bestand of de werkkopie: trusted_schema
+    uit (en nagelezen) en de authorizer van de fase."""
+    c = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=COPY_BUSY_TIMEOUT)
+    try:
+        c.execute("PRAGMA trusted_schema=OFF")
+        row = c.execute("PRAGMA trusted_schema").fetchone()
+        if row is None or row[0] != 0:
+            raise RestoreFout(R_OLD_SQLITE % sqlite3.sqlite_version, 500)
+        c.set_authorizer(_authorizer(phase))
+    except BaseException:
+        c.close()
+        raise
+    return c
+
+
+def inspect_upload(path):
+    """Controleert het geüploade bestand zonder het te wijzigen (§3, het
+    bestand lezen) en geeft de user_version. Gooit RestoreFout."""
+    with open(str(path), "rb") as f:
+        if f.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
+            raise RestoreFout(R_NOT_DB)
+    try:
+        c = open_untrusted(_db_uri(path, "ro", immutable=True), AUTH_READ)
+    except sqlite3.DatabaseError as e:
+        raise RestoreFout(R_CORRUPT) from e
+    try:
+        try:
+            objects = c.execute("SELECT type, name, sql FROM sqlite_master").fetchall()
+            listed = c.execute("PRAGMA table_list").fetchall()       # leeg vóór SQLite 3.37
+        except sqlite3.DatabaseError as e:
+            raise RestoreFout(R_CORRUPT) from e
+        if any(t not in ("table", "index") or (t == "table" and (sql or "").lstrip().upper().startswith(
+                "CREATE VIRTUAL")) for t, _, sql in objects):
+            raise RestoreFout(R_FOREIGN)
+        if any(r[2] != "table" for r in listed):
+            raise RestoreFout(R_FOREIGN)
+        try:
+            ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+        except sqlite3.DatabaseError as e:
+            raise RestoreFout(R_CORRUPT) from e
+    finally:
+        c.close()
+    if not ok:
+        raise RestoreFout(R_CORRUPT)
+    if version > len(MIGRATIONS):
+        raise RestoreFout(R_NEWER % (version, len(MIGRATIONS)))
+    if version < 0:
+        raise RestoreFout(R_NOT_FINAPP % ("onbekende databaseversie %d" % version))
+    tables = {n.lower() for t, n, _ in objects if t == "table"}
+    for t in REQUIRED_TABLES[version]:
+        if t not in tables:
+            raise RestoreFout(R_NOT_FINAPP % ("de tabel %s ontbreekt" % t))
+    return version
+
+
+def _affinity(decl):
+    """De type-affiniteit van SQLite bij een gedeclareerd type."""
+    d = (decl or "").upper()
+    if "INT" in d:
+        return "integer"
+    if "CHAR" in d or "CLOB" in d or "TEXT" in d:
+        return "text"
+    if not d or "BLOB" in d:
+        return "blob"
+    if "REAL" in d or "FLOA" in d or "DOUB" in d:
+        return "real"
+    return "numeric"
+
+
+# per affiniteit de typen die een waarde in de verse database mag hebben
+_ALLOWED_TYPES = {"integer": "'integer'", "text": "'text'", "real": "'real','integer'"}
+
+
+def _columns(new, work, table):
+    """De kolommen van table uit de eigen SCHEMA (de verse database), getoetst
+    aan de werkkopie: bestaat, zelfde affiniteit, zelfde primaire sleutel."""
+    expected = new.execute('PRAGMA table_info("%s")' % table).fetchall()
+    got = {r[1].lower(): r for r in work.execute('PRAGMA table_info("%s")' % table)}
+    for _, name, decl, _, _, pk in expected:
+        g = got.get(name.lower())
+        if g is None:
+            raise RestoreFout(R_NOT_FINAPP % ("de kolom %s.%s ontbreekt" % (table, name)))
+        if (table, name) in HISTORICAL_COLUMN_EXCEPTIONS:
+            continue
+        if _affinity(g[2]) != _affinity(decl):
+            raise RestoreFout(R_NOT_FINAPP % ("de kolom %s.%s heeft een ander type" % (table, name)))
+        if g[5] != pk:
+            raise RestoreFout(R_NOT_FINAPP % ("de primaire sleutel van %s wijkt af" % table))
+    return [(r[1], _affinity(r[2]), r[5]) for r in expected]
+
+
+def _check_values(c, table, cols):
+    """Waarden in de verse database, dus na de typeconversie van SQLite."""
+    nn = set(NOT_NULL_COLUMNS.get(table, ())) | {n for n, _, pk in cols if pk}
+    conds = []
+    for name, aff, _ in cols:
+        allowed = _ALLOWED_TYPES.get(aff)
+        conds.append("sum(typeof(\"%s\") NOT IN (%s,'null'))" % (name, allowed) if allowed else "0")
+        conds.append("sum(\"%s\" IS NULL)" % name if name in nn else "0")
+    if conds:
+        row = c.execute('SELECT %s FROM "%s"' % (", ".join(conds), table)).fetchone()
+        for i, (name, _, _) in enumerate(cols):
+            if row[2 * i] or row[2 * i + 1]:
+                raise RestoreFout(R_UNREADABLE % ("ongeldige waarde in %s.%s" % (table, name)))
+    for name in DATE_COLUMNS.get(table, ()):
+        for (v,) in c.execute('SELECT "%s" FROM "%s" WHERE "%s" IS NOT NULL' % (name, table, name)):
+            try:
+                ok = bool(_DATE_RE.fullmatch(v)) and MORTGAGE_DATE_MIN <= date.fromisoformat(v) <= MORTGAGE_DATE_MAX
+            except ValueError:
+                ok = False
+            if not ok:
+                raise RestoreFout(R_UNREADABLE % ("ongeldige datum in %s.%s" % (table, name)))
+
+
+def _no_constant(name):
+    raise ValueError("geen JSON: %s" % name)
+
+
+def _check_settings(c):
+    for k, v in c.execute("SELECT k, v FROM settings"):
+        try:
+            val = json.loads(v, parse_constant=_no_constant)
+        except (TypeError, ValueError, RecursionError):
+            raise RestoreFout(R_UNREADABLE % ("instelling %s is geen geldige JSON" % k))
+        kind = SETTING_TYPES.get(k)
+        if kind is None:
+            continue
+        if kind == _TEXTS:
+            ok = isinstance(val, list) and all(isinstance(x, str) for x in val)
+        elif kind == _PAIRS:
+            ok = isinstance(val, list) and all(
+                isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) for x in val)
+        else:
+            ok = isinstance(val, kind)
+        if not ok:
+            raise RestoreFout(R_UNREADABLE % ("instelling %s heeft een ongeldig type" % k))
+
+
+def build_fresh(work, new, version, page_size):
+    """Zet de werkkopie om en vult daarmee de verse database (§3)."""
+    w = open_untrusted(_db_uri(work, "rw"), AUTH_WORK)
+    w.row_factory = sqlite3.Row         # zoals in _migrate: omzettingen lezen kolommen op naam
+    try:
+        try:
+            apply_migrations(w, version)
+        except (MigratieFout, sqlite3.Error) as e:
+            raise RestoreFout(R_MIGRATE % (len(MIGRATIONS), _cause(e))) from e
+        n = sqlite3.connect(_db_uri(new, "rw"), uri=True, isolation_level=None)
+        try:
+            n.execute("PRAGMA page_size=%d" % page_size)
+            n.execute("PRAGMA journal_mode=DELETE")
+            n.executescript(SCHEMA)
+            n.execute("PRAGMA user_version=%d" % len(MIGRATIONS))
+            tables = [r[0] for r in n.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite%' ORDER BY name")]
+            try:
+                n.execute("BEGIN")
+                for t in tables:
+                    cols = _columns(n, w, t)
+                    names = ", ".join('"%s"' % x[0] for x in cols)
+                    insert = 'INSERT INTO "%s" (%s) VALUES (%s)' % (t, names, ",".join("?" * len(cols)))
+                    cur = w.execute('SELECT %s FROM "%s"' % (names, t))
+                    rows = cur.fetchmany(RESTORE_BLOCK)
+                    while rows:
+                        n.executemany(insert, rows)
+                        rows = cur.fetchmany(RESTORE_BLOCK)
+                    _check_values(n, t, cols)
+                # tellers van AUTOINCREMENT: nooit lager dan in de back-up
+                for name, seq in w.execute("SELECT name, seq FROM sqlite_sequence"):
+                    if name not in tables:
+                        continue
+                    if not isinstance(seq, int):
+                        raise RestoreFout(R_UNREADABLE % ("ongeldige teller voor %s" % name))
+                    if n.execute("UPDATE sqlite_sequence SET seq=max(seq, ?) WHERE name=?", (seq, name)).rowcount == 0:
+                        n.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (name, seq))
+                _check_settings(n)
+                n.execute("COMMIT")
+            except sqlite3.Error as e:
+                raise RestoreFout(R_UNREADABLE % _cause(e)) from e
+        finally:
+            n.close()
+    finally:
+        w.close()
+
+
+def read_probe(new):
+    """De leesproef (§3): de verse database zoals de app haar leest en verstuurt."""
+    try:
+        d = Store(new).data()      # de versie is al de nieuwste: geen migratieback-up
+        encode_data(d)
+        json.dumps(d, allow_nan=False)
+    except Exception as e:
+        raise RestoreFout(R_UNREADABLE % _cause(e)) from e
+
+
+def summary(c):
+    """Wat de samenvatting vóór bevestigen toont (zonder slot)."""
+    n, first, last = c.execute("SELECT count(*), min(date), max(date) FROM transactions").fetchone()
+    imports, last_import = c.execute("SELECT count(*), max(imported_at) FROM imports").fetchone()
+    return {"transactions": n, "from": first, "to": last, "imports": imports, "last_import": last_import,
+            "own_rules": c.execute("SELECT count(*) FROM own_rules").fetchone()[0],
+            "version": c.execute("PRAGMA user_version").fetchone()[0]}
+
+
+def publish_copy(tmp, names):
+    """Geeft tmp een definitieve naam uit names zonder ooit iets te
+    overschrijven (§4 stap 6): met een harde link, of anders door de naam te
+    reserveren met O_EXCL en tmp daarover te zetten. Geeft het pad."""
+    link = True
+    for final in itertools.islice(names, 1000):
+        if link:
+            try:
+                os.link(str(tmp), str(final))
+                return final
+            except FileExistsError:
+                continue
+            except OSError as e:
+                if e.errno not in _NO_HARDLINKS:
+                    raise
+                link = False
+        try:
+            fd = os.open(str(final), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            os.close(fd)
+            os.replace(str(tmp), str(final))
+        except BaseException:
+            try:
+                os.unlink(str(final))       # alleen ons eigen, lege, gereserveerde bestand
+            except OSError:
+                pass
+            raise
+        return final
+    raise FileExistsError(errno.EEXIST, "geen vrije naam voor de kopie")
+
+
+class Restorer:
+    """Terugzetten van een back-up (store.restore). Eén controle of
+    terugzetting tegelijk (lock, zonder wachten, door de HTTP-handler
+    genomen) en hooguit één klaarstaande controle (_pending)."""
+
+    def __init__(self, store):
+        self.store = store
+        self.lock = threading.Lock()
+        self._plock = threading.Lock()
+        self._pending = None
+
+    # ------------------------------------------------------------ klaarstaande controle
+    def _put(self, p):
+        """Zet p klaar; een vorige controle vervalt met haar bestand."""
+        p["timer"] = threading.Timer(max(0.0, p["expires"] - self.store.clock()), self._drop, (p["token"],))
+        p["timer"].daemon = True
+        with self._plock:
+            old, self._pending = self._pending, p
+        if old is not None:
+            old["timer"].cancel()
+            remove_tmp(old["path"])
+        p["timer"].start()
+
+    def _take(self, token):
+        """Haalt de controle van dit token weg en geeft haar, of None als het
+        token onbekend of verlopen is. Een onbekend token raakt niets."""
+        with self._plock:
+            p = self._pending
+            if (p is None or not isinstance(token, str) or not token.isascii()
+                    or not hmac.compare_digest(p["token"], token)):
+                return None
+            self._pending = None
+        p["timer"].cancel()
+        if self.store.clock() > p["expires"]:
+            remove_tmp(p["path"])
+            return None
+        return p
+
+    def _drop(self, token):
+        """Annuleren of verlopen: alleen de controle van dit token."""
+        p = self._take(token)
+        if p is not None:
+            remove_tmp(p["path"])
+
+    cancel = _drop
+
+    def _answer(self, p):
+        return {"token": p["token"], "filename": p["filename"], "size": p["size"], "file": p["file"],
+                "live": p["live"], "latest": len(MIGRATIONS)}
+
+    def _live(self, p):
+        """Samenvatting en momentopname van de live database; de aanroeper heeft Store.lock."""
+        c = self.store.conn()
+        try:
+            p["live"] = summary(c)
+        finally:
+            c.close()
+        p["snapshot"] = self.store.snapshot()
+
+    # ------------------------------------------------------------ controle
+    def check(self, upload, filename, size):
+        """POST /api/restore/check, na het ontvangen: controle, werkkopie,
+        verse database, leesproef en samenvatting. Gooit RestoreFout."""
+        db = self.store.path
+        work = new = None
+        try:
+            version = inspect_upload(upload)
+            work = tmp_file(db, "work")
+            copy_db(upload, work, self.store.clock() + COPY_DEADLINE, clock=self.store.clock, immutable=True)
+            new = tmp_file(db, "new")
+            c = sqlite3.connect(_db_uri(db, "ro"), uri=True)
+            try:
+                page_size = c.execute("PRAGMA page_size").fetchone()[0]
+            finally:
+                c.close()
+            build_fresh(work, new, version, page_size)
+            remove_tmp(work)
+            work = None
+            read_probe(new)
+            c = sqlite3.connect(_db_uri(new, "ro"), uri=True)
+            try:
+                found = dict(summary(c), version=version)
+            finally:
+                c.close()
+            p = {"token": secrets.token_urlsafe(16), "path": new, "filename": filename, "size": size,
+                 "file": found, "version": version, "expires": self.store.clock() + RESTORE_TOKEN_TTL}
+            with self.store.lock:
+                self._live(p)
+        except BaseException as e:
+            if new is not None:
+                remove_tmp(new)
+            if isinstance(e, (CopyFout, sqlite3.Error, OSError)):
+                raise RestoreFout(R_CHECK_FAILED % _cause(e), 500) from e
+            raise
+        finally:
+            if work is not None:
+                remove_tmp(work)
+        self._put(p)
+        return self._answer(p)
+
+    # ------------------------------------------------------------ bevestigen
+    def confirm(self, token):
+        """POST /api/restore met action confirm (§4). Geeft het antwoord bij
+        succes; elke andere uitkomst is een RestoreFout."""
+        p = self._take(token)
+        if p is None:
+            raise RestoreFout(R_EXPIRED)
+        store, keep = self.store, False
+        try:
+            if not store.lock.acquire(timeout=COPY_DEADLINE):
+                raise RestoreFout(R_FAILED % "de database bleef te lang bezet", 500)
+            try:
+                rev, clean = p["snapshot"]
+                now_rev, now_clean = store.snapshot()
+                if not (clean and now_clean and rev == now_rev):
+                    self._live(p)
+                    keep = True
+                    raise RestoreFout(R_CHANGED, 409, reason="restore_changed", **self._answer(p))
+                check_space(store.path.parent, confirm_space(_size(store.path), _size(p["path"])))
+                store.restoring.set()
+                try:
+                    return self._replace(p)
+                finally:
+                    store.restoring.clear()
+            finally:
+                store.lock.release()
+        finally:
+            if keep:
+                self._put(p)
+            else:
+                remove_tmp(p["path"])
+
+    def _replace(self, p):
+        """Stap 5 tot en met 8 van §4, onder Store.lock en met de vlag restoring."""
+        store, db = self.store, self.store.path
+        if not store.errors.wait_idle(RESTORE_WAIT_IDLE):
+            raise RestoreFout(R_FAILED % "het foutenlog bleef bezet", 500)
+        backup, size = self._auto_copy()
+        where = {"backup_path": str(backup), "backup_size": size}
+        again = R_AGAIN if size < RESTORE_MAX_UPLOAD else ""
+        try:
+            copy_db(p["path"], db, store.clock() + COPY_DEADLINE, clock=store.clock)
+        except CopyFout as e:
+            if e.outcome == COPY_NOT:
+                raise RestoreFout(R_FAILED % _cause(e), 500) from e
+            self._log(R_UNCERTAIN % (_cause(e), backup, _mb(size)))
+            raise RestoreFout(R_UNCERTAIN % (_cause(e), backup, _mb(size)) + again, 500,
+                              reason="restore_uncertain", **where) from e
+        try:
+            self._after_check()
+        except Exception as e:
+            self._log(R_REPLACED % (_cause(e), backup, _mb(size)))
+            raise RestoreFout(R_REPLACED % (_cause(e), backup, _mb(size)) + again, 500,
+                              reason="restore_replaced_check_failed", **where) from e
+        self._log("Back-up teruggezet uit %s; kopie van daarvoor: %s (%s)" % (p["filename"], backup, _mb(size)))
+        return dict(where, ok=True, filename=p["filename"],
+                    migrated_from=p["version"] if p["version"] < len(MIGRATIONS) else None)
+
+    def _auto_copy(self):
+        """De automatische kopie van de live database (§4 stap 6): (pad, grootte)."""
+        store, db = self.store, self.store.path
+        tmp = None
+        try:
+            tmp = tmp_file(db, "backup")
+            copy_db(db, tmp, store.clock() + COPY_DEADLINE, clock=store.clock)
+            c = sqlite3.connect(_db_uri(tmp, "rw"), uri=True)
+            try:
+                c.execute("PRAGMA journal_mode=DELETE")
+                ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            finally:
+                c.close()
+            if not ok:
+                raise sqlite3.DatabaseError("de kopie is beschadigd")
+            os.chmod(str(tmp), stat.S_IMODE(os.stat(str(db)).st_mode))
+            final = publish_copy(tmp, store.backup_names(len(MIGRATIONS), "-voor-terugzetten"))
+            return final, os.path.getsize(str(final))
+        except (CopyFout, sqlite3.Error, OSError) as e:
+            raise RestoreFout(R_COPY_FAILED % (_cause(e), db.parent), 500) from e
+        finally:
+            if tmp is not None:
+                remove_tmp(tmp)
+
+    def _after_check(self):
+        """Nacontrole op een nieuwe verbinding (§4 stap 8)."""
+        c = sqlite3.connect(_db_uri(self.store.path, "rw"), uri=True, timeout=COPY_BUSY_TIMEOUT)
+        try:
+            check = c.execute("PRAGMA quick_check").fetchone()[0]
+            if check != "ok":
+                raise sqlite3.DatabaseError("quick_check: %s" % check)
+            v = c.execute("PRAGMA user_version").fetchone()[0]
+            if v != len(MIGRATIONS):
+                raise sqlite3.DatabaseError("databaseversie %d" % v)
+            if c.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+                try:
+                    c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                except sqlite3.Error:
+                    pass        # een lezer houdt het tegen; SQLite doet het later bij een checkpoint
+        finally:
+            c.close()
+
+    @staticmethod
+    def _log(text):
+        print("FinApp: %s" % text, flush=True)
+
+
 # ---------------------------------------------------------------- HTTP
 
 # Routes; in het foutenlog en op stderr komt alleen een naam uit deze lijsten
@@ -1702,7 +2334,7 @@ POST_MAX_BODY = 50 * 1024 * 1024
 
 
 def _route_label(path):
-    if path in POST_ROUTES or path in GET_ROUTES:
+    if path in POST_ROUTES or path in GET_ROUTES or path in RESTORE_ROUTES:
         return path
     if path in ("/", "/index.html"):
         return "/"
@@ -2279,11 +2911,92 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             # de controles komt, ook bij een fout of als er niets geschreven
             # is, en vóórdat het antwoord teruggaat. Zo krijgt een GET die de
             # browser daarna doet altijd de wijziging.
+            # elk POST dat iets kan wijzigen, telt mee in de revisie (#17)
+            counted = path in POST_ROUTES and path != ERRORS_ROUTE
+            if counted:
+                store.begin_write()
             try:
-                res = self._post(path)
+                res = self._restore(path) if path in RESTORE_ROUTES else self._post(path)
             finally:
+                if counted:
+                    store.end_write()
                 cache.invalidate()
             return None if res is None else self._prepare(*res)
+
+        # ------------------------------------------------ terugzetten (#17)
+        def _restore(self, path):
+            """POST /api/restore/check (het bestand als body) en /api/restore
+            (JSON). Eigen ontvangst vóór de algemene lezer: één lengte van
+            hooguit 9 cijfers, geen Transfer-Encoding, één terugzetting
+            tegelijk. Bij een weigering vóór het lezen gaat de verbinding dicht."""
+            upload = path == "/api/restore/check"
+            lens = self.headers.get_all("Content-Length") or []
+            if (self.headers.get_all("Transfer-Encoding") or len(lens) != 1
+                    or not re.fullmatch(r"[0-9]{1,9}", lens[0].strip(" \t"))):
+                self.close_connection = True
+                return (400, {"error": R_BAD_LENGTH})
+            length = int(lens[0])
+            if length > (RESTORE_MAX_UPLOAD if upload else RESTORE_MAX_REQUEST):
+                self.close_connection = True
+                return (413, {"error": R_TOO_BIG if upload else "Verzoek te groot"})
+            if not store.restore.lock.acquire(blocking=False):
+                self.close_connection = True
+                return (409, {"error": R_BUSY, "reason": "restore_busy"})
+            tmp, received = None, False
+            try:
+                if upload:
+                    check_space(store.path.parent, need_space(3 * length))   # upload, werkkopie, vers
+                    try:
+                        tmp = tmp_file(store.path, "upload")
+                        with open(str(tmp), "wb") as f:
+                            self._receive(length, f)
+                    except OSError as e:
+                        raise RestoreFout(R_CHECK_FAILED % _cause(e), 500) from e
+                    received = True
+                    name = os.path.basename(unquote(self.headers.get("X-Filename") or ""))[:200]
+                    return (200, store.restore.check(tmp, name or "back-up", length))
+                buf = io.BytesIO()
+                self._receive(length, buf)
+                received = True
+                try:
+                    body = json.loads(buf.getvalue() or b"{}")
+                except (ValueError, RecursionError):
+                    body = None
+                if not isinstance(body, dict) or body.get("action") not in ("confirm", "cancel"):
+                    return (400, {"error": "Ongeldig verzoek: onbekende actie"})
+                if body["action"] == "cancel":
+                    store.restore.cancel(body.get("token"))
+                    return (200, {"ok": True})
+                return (200, store.restore.confirm(body.get("token")))
+            except RestoreFout as e:
+                return (e.status, e.body())
+            finally:
+                if not received:
+                    self.close_connection = True        # de body is niet (helemaal) gelezen
+                if tmp is not None:
+                    remove_tmp(tmp)
+                store.restore.lock.release()
+
+        def _receive(self, length, out):
+            """Leest precies length bytes naar out, met read1 en vóór elke
+            leesactie een time-out van hooguit RESTORE_READ_TIMEOUT en de rest
+            van RESTORE_UPLOAD_DEADLINE. Te weinig, stilvallen of te traag:
+            RestoreFout(R_INCOMPLETE); een fout bij het schrijven gaat door."""
+            end = store.clock() + RESTORE_UPLOAD_DEADLINE
+            while length:
+                try:
+                    left = end - store.clock()
+                    if left <= 0:
+                        raise TimeoutError("te traag")
+                    self.connection.settimeout(min(RESTORE_READ_TIMEOUT, left))
+                    chunk = self.rfile.read1(min(length, 1024 * 1024))
+                    if not chunk:
+                        raise ConnectionError("te weinig bytes")
+                except OSError as e:
+                    raise RestoreFout(R_INCOMPLETE) from e
+                out.write(chunk)
+                length -= len(chunk)
+            self.connection.settimeout(self.timeout)
 
         def _read_body(self, path):
             """De body van een POST, met één lengtecontrole voor alle routes
