@@ -1,4 +1,6 @@
-"""Tests voor de selectie en het labelmenu bij Transacties (#78, #80):
+"""Tests voor de selectie en het labelmenu bij Transacties (#78, #80), en
+voor het foutenlog en een mislukte start (#65, onderaan; hier omdat dit
+bestand al in de JavaScript-job draait):
 
 - het gekozen label in de balk boven de lijst blijft staan als je
   transacties aan- of uitvinkt (#78);
@@ -154,6 +156,148 @@ class SelectieTest(JSTestCase):
           __fire("change", { id: "sel-all", checked: true });
           return [...S.sel];""")
         self.assertEqual(out, ["bank:t0001"])
+
+
+# Foutenlog en mislukte start (#65). De start bij het laden van app.js wacht
+# voor altijd op /api/data; daarom zet ERR_RESET de starttoestand terug.
+ERR_RESET = ("S.booting = false; S.bootError = null; S.errorLog = undefined; __fetches.length = 0;"
+             "for (const k in __replies) delete __replies[k];"
+             "const ms = []; setTimeout = (fn, m) => { ms.push(m); return 0; };"
+             "const toastText = () => document.querySelector('#toast').textContent;"
+             "const later = () => { let done; const p = new Promise((r) => { done = r; }); p.done = done; return p; };"
+             "const ok = (body) => ({ status: 200, body });"
+             "const fail = (code) => ({ status: 500, body: { error: 'Er ging iets mis op de server (foutcode ' + code"
+             " + '). Kijk voor meer informatie onder Instellingen → Foutenlog.', code } });"
+             "const entry = (code, extra) => Object.assign({ id: 1, at: '2026-12-24T13:05:09Z', code, method: 'POST',"
+             " route: '/api/exclude', error_type: 'RuntimeError', message: '', version: '1.2.0 · 3f2a9c1b7d4e',"
+             " traceback: 'RuntimeError\\n  File \"app.py\", line 12, in _post' }, extra);"
+             "const log = (...codes) => ok({ errors: codes.map((c) => entry(c)), max: 200 });"
+             "S.tab = 'settings'; S.settingsTab = 'errors';")
+
+
+class FoutenlogTest(JSTestCase):
+    def run1(self, steps):
+        d = data([tx(1)])
+        d["settings"]["own_names"] = []
+        return self.run_js([{"data": d, "expr": "(async () => {" + ERR_RESET + steps + "})()"}])[0]
+
+    def test_error_log_html(self):
+        out = self.run1("""
+          const list = errorLogHtml({ errors: [
+            entry("K7Q2MX"),
+            entry("P3WN8A", { method: "GET", route: "<b>/api/data</b>", error_type: "OperationalError",
+                              message: "De database was bezet" }),
+            entry("HC4T2R", { method: "", route: "achtergrond: opwarmen" })], max: 200 });
+          return [list, errorLogHtml({ errors: [], max: 200 }), errorLogHtml(undefined),
+                  errorLogHtml({ error: "Er ging <iets> mis" }), fmtStamp("2026-12-24T13:05:09Z")];""")
+        lst, empty, loading, error, stamp = out
+        for part in ("3 fouten vastgelegd", '<td class="mono">K7Q2MX</td>', "POST /api/exclude",
+                     "<strong>OperationalError</strong>: De database was bezet", "GET &lt;b&gt;/api/data&lt;/b&gt;",
+                     '<td class="mono">achtergrond: opwarmen</td>', "<details>",
+                     'Versie 1.2.0 · 3f2a9c1b7d4e\nRuntimeError\n  File &quot;app.py&quot;', 'data-errlog="clear"'):
+            self.assertIn(part, lst)
+        self.assertNotIn("<b>", lst)
+        self.assertIn("Geen fouten vastgelegd", empty)
+        self.assertNotIn('data-errlog="clear"', empty)
+        self.assertIn("Foutenlog laden…", loading)
+        self.assertIn('role="alert">Er ging &lt;iets&gt; mis</div>', error)
+        self.assertRegex(stamp, r"^2[45] dec 2026 \d\d:\d5:09$")
+
+    def test_older_answer_is_not_shown(self):
+        # Vernieuwen, Wissen en een ander subtabblad maken een lopend antwoord oud
+        out = self.run1("""
+          const res = [];
+          for (const step of ["refresh", "clear", "settab"]) {
+            const old = later();
+            __replies["/api/errors"] = [old];
+            const first = __fire("click", { dataset: { errlog: "refresh" } });
+            confirm = () => true;
+            if (step === "refresh") __replies["/api/errors"].push(log("NIEUW2"));
+            if (step === "clear") __replies["/api/errors"].push(ok({ ok: true }), log());
+            await __fire("click", { dataset: step === "settab" ? { settab: "accounts" } : { errlog: step } });
+            old.done(log("OUD234")); await first;
+            res.push([S.errorLog.loading ? "laden" : S.errorLog.errors.map((e) => e.code),
+                      __el("#tab-settings").includes("OUD234")]);
+            S.settingsTab = "errors";
+          }
+          return res;""")
+        self.assertEqual(out, [[["NIEUW2"], False], [[], False], ["laden", False]])
+
+    def test_clear(self):
+        out = self.run1("""
+          const res = [];
+          for (const [answer, reply] of [[false, null], [true, ok({ ok: true })], [true, fail("WIS234")]]) {
+            __fetches.length = 0; ms.length = 0; document.querySelector("#toast").textContent = "";
+            confirm = () => answer;
+            __replies["/api/errors"] = reply ? [reply, log("NOGDA2")] : [];
+            await __fire("click", { dataset: { errlog: "clear" } });
+            res.push([__fetches.map((f) => f.body), toastText(), [...ms]]);
+          }
+          return res;""")
+        nee, ja, mislukt = out
+        self.assertEqual(nee, [[], "", []])
+        self.assertEqual(ja, [[{"action": "clear"}, None], "Foutenlog gewist", [2600]])
+        self.assertEqual(mislukt[0], [{"action": "clear"}, None])        # daarna toch opnieuw geladen
+        self.assertIn("foutcode WIS234", mislukt[1])
+        self.assertEqual(mislukt[2], [10000])
+
+    def test_toast_error(self):
+        out = self.run1("""
+          toastError(Object.assign(new Error("Met code"), { code: "ABC234" }));
+          toastError(new Error("Zonder code"));
+          return [ms, toastText()];""")
+        self.assertEqual(out, [[10000, 2600], "Zonder code"])
+
+    def test_failed_start(self):
+        # mislukt, mislukt, gelukt: elke keer een nieuwe code, de knop uit
+        # tijdens een poging, en #boot-error pas weg na het toepassen
+        out = self.run1("""
+          const box = document.querySelector("#boot-error"), res = [];
+          const data = S.data; S.data = null;
+          __replies["/api/errors"] = [log("EERST2"), log("EERST2", "TWEEDE"), log()];
+          __replies["/api/data"] = [fail("EERST2")];
+          await boot();
+          res.push([box.hidden, __el("#boot-error")]);
+          for (const reply of [fail("TWEEDE"), ok(data)]) {
+            const p = later(); __replies["/api/data"].push(p);
+            // vóór de klik vervangen: reload() leest applyData vóór het wachten
+            let hiddenAtApply = null;
+            const apply = applyData;
+            applyData = (seq, d) => { hiddenAtApply = box.hidden; return apply(seq, d); };
+            const run = __fire("click", { dataset: { boot: "retry" } });
+            res.push(__el("#boot-error").includes('data-boot="retry" disabled'));
+            p.done(reply); await run;
+            applyData = apply;
+            res.push([box.hidden, hiddenAtApply, __el("#boot-error")]);
+          }
+          return [res, S.data === data];""")
+        res, applied = out
+        first, busy1, second, busy2, third = res
+        self.assertFalse(first[0])
+        for part in ("Kan de gegevens niet laden",
+                     "foutcode EERST2). Kijk voor meer informatie in het foutenlog hieronder.",
+                     '<button data-boot="retry">Opnieuw proberen</button>', "1 fout vastgelegd"):
+            self.assertIn(part, first[1])
+        self.assertTrue(busy1 and busy2)
+        self.assertEqual(second[:2], [False, None])
+        self.assertIn("foutcode TWEEDE", second[2])
+        self.assertIn("2 fouten vastgelegd", second[2])
+        self.assertEqual(third, [True, False, ""])      # bij het toepassen stond de melding nog
+        self.assertTrue(applied)
+
+    def test_import_results_stay(self):
+        out = self.run1("""
+          S.tab = "import";
+          __replies["/api/import"] = [{ status: 400, body: { error: "Onbekend bestandsformaat" } }, fail("IMP234"),
+            ok({ added: 2, duplicates: 1, source: "bank", from: "2026-01-01", to: "2026-01-31" })];
+          __replies["/api/data"] = [fail("DAT234")];
+          const files = ["a.xml", "b.xml", "c.xml"].map((name) => Object.assign(new Blob(["x"]), { name }));
+          await importFiles(files);
+          return __el("#import-result");""")
+        for part in ("<strong>a.xml</strong>: Onbekend bestandsformaat",
+                     "<strong>b.xml</strong>: Er ging iets mis op de server (foutcode IMP234)", "<strong>c.xml</strong>: 2 nieuw, 1 al aanwezig",
+                     "Het overzicht kon niet worden bijgewerkt: Er ging iets mis op de server (foutcode DAT234)"):
+            self.assertIn(part, out)
 
 
 if __name__ == "__main__":

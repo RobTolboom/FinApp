@@ -23,12 +23,18 @@ const fmtDate = (iso) => { if (!iso) return ""; const [y, m, d] = iso.split("-")
 const monthKey = (iso) => iso.slice(0, 7);
 const monthLabel = (k) => { const [y, m] = k.split("-"); return `${MONTHS[+m - 1]} '${y.slice(2)}`; };
 
-function toast(msg) {
+function toast(msg, ms = 2600) {
   const t = $("#toast");
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("show"), 2600);
+  toast._t = setTimeout(() => t.classList.remove("show"), ms);
+}
+
+// Een melding met een foutcode (#65) blijft 10 seconden staan, zodat er tijd
+// is om de code over te nemen.
+function toastError(err) {
+  toast(err.message, err.code ? 10000 : 2600);
 }
 
 async function api(path, body, headers = {}) {
@@ -45,18 +51,21 @@ async function api(path, body, headers = {}) {
 
 // Een fout van de server: message zoals altijd, met de status en de hele
 // JSON erbij (#17), zodat een scherm op een veld als reason kan reageren.
+// Bij een onverwachte fout stuurt de server een foutcode mee (#65).
 function apiError(status, j) {
   const err = new Error((j && j.error) || "Er ging iets mis");
   err.status = status;
   err.data = j || {};
+  if (j && j.code) err.code = j.code;
   return err;
 }
 
+/* Haalt de gegevens op; geeft terug of ze in beeld zijn gezet. */
 async function reload() {
   // het volgnummer vóór het wachten vastleggen: komt een ouder antwoord pas
   // na een nieuwer binnen, dan toont applyData het niet meer (#45)
   const seq = (S.reloadSeq = (S.reloadSeq || 0) + 1);
-  applyData(seq, await api("/api/data"));
+  return applyData(seq, await api("/api/data"));
 }
 
 /* Zet de gegevens van aanvraag seq in beeld, tenzij er intussen een nieuwere
@@ -292,7 +301,8 @@ function staleNotices() {
 
 function render() {
   $("#coverage").textContent = coverageText();
-  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === S.tab));
+  // tot de eerste gegevens er zijn, staat de navigatie uit (index.html)
+  document.querySelectorAll(".tabs button").forEach((b) => { b.classList.toggle("active", b.dataset.tab === S.tab); b.disabled = false; });
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + S.tab));
   const empty = !S.data.transactions.length;
   $("#period").disabled = empty;
@@ -1947,7 +1957,13 @@ async function importFiles(files) {
       out.push(`<div class="notice"><strong>${esc(f.name)}</strong>: ${esc(e.message)}</div>`);
     }
   }
-  await reload();
+  // mislukt het bijwerken van het overzicht, dan blijven de uitkomsten per
+  // bestand toch staan, met de reden eronder
+  try {
+    await reload();
+  } catch (e) {
+    out.push(`<div class="notice">Het overzicht kon niet worden bijgewerkt: ${esc(e.message)}</div>`);
+  }
   const box = $("#import-result");
   if (box) box.innerHTML = out.join("");
 }
@@ -1961,6 +1977,7 @@ const SETTINGS_TABS = [
   ["categories", "Categorieën", settingsCategories],
   ["rules", "Regels", settingsRules],
   ["storage", "Opslag", settingsStorage],
+  ["errors", "Foutenlog", () => errorLogHtml(S.errorLog)],
 ];
 
 function renderSettings() {
@@ -2418,6 +2435,115 @@ function renderStorageIfOpen() {
   if (S.tab === "settings" && S.settingsTab === "storage") renderSettings();
 }
 
+/* ---------- Foutenlog (#65). errorLogHtml maakt alleen HTML, zonder S.data:
+   het paneel staat ook onder een mislukte start. */
+
+// "2026-12-24T13:05:09Z" in de tijd van deze computer: "24 dec 2026 14:05:09"
+function fmtStamp(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso || "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function errorLogHtml(state) {
+  const st = state || { loading: true };
+  const list = st.errors || [];
+  let body;
+  if (st.error) body = `<div class="notice" role="alert">${esc(st.error)}</div>`;
+  else if (!st.errors) body = '<p class="muted">Foutenlog laden…</p>';
+  else if (!list.length) body = `<div class="empty errlog-empty"><strong>Geen fouten vastgelegd</strong>
+      Gaat er op de server iets onverwachts mis, dan zie je het hier, met tijdstip en foutcode.</div>`;
+  else body = `<p class="muted errlog-count">${list.length} ${list.length === 1 ? "fout" : "fouten"} vastgelegd</p>
+      <div class="scroll-x"><table class="errlog">
+        <tr><th>Tijdstip</th><th>Foutcode</th><th>Verzoek</th><th>Fout</th></tr>
+        ${list.map((e) => `<tr>
+          <td class="muted when">${esc(fmtStamp(e.at))}</td>
+          <td class="mono">${esc(e.code)}</td>
+          <td class="mono">${esc([e.method, e.route].filter(Boolean).join(" "))}</td>
+          <td><strong>${esc(e.error_type)}</strong>${e.message ? ": " + esc(e.message) : ""}
+            <details><summary class="muted">Details</summary><pre class="mono">${esc(`Versie ${e.version}\n${e.traceback}`)}</pre></details></td>
+        </tr>`).join("")}
+      </table></div>`;
+  return `
+    <div class="panel" id="errlog-panel">
+      <div class="row spread">
+        <h2 style="margin:0">Foutenlog</h2>
+        <div class="row"><button data-errlog="refresh"${st.loading ? " disabled" : ""}>Vernieuwen</button>${list.length
+          ? `<button data-errlog="clear"${st.loading ? " disabled" : ""}>Wissen</button>` : ""}</div>
+      </div>
+      <p class="muted" style="font-size:13px;margin-top:8px">Onverwachte fouten op de server, nieuwste eerst. FinApp
+        bewaart de laatste ${esc(st.max || 200)}. Wat je invult of importeert en je wachtwoord staan hier nooit in.
+        In Docker staan de fouten, zonder melding, ook in <span class="mono">docker logs</span>.</p>
+      ${body}
+    </div>`;
+}
+
+// Een ouder antwoord (na Vernieuwen, Wissen of een ander subtabblad) wordt
+// niet meer getoond: het volgnummer is dan verder.
+async function loadErrorLog() {
+  const seq = (S.errorLogSeq = (S.errorLogSeq || 0) + 1);
+  S.errorLog = Object.assign({}, S.errorLog, { loading: true });
+  renderErrorLog();
+  let next;
+  try {
+    next = await api("/api/errors");
+  } catch (err) {
+    next = { error: err.message };
+  }
+  if (seq !== S.errorLogSeq) return;
+  S.errorLog = next;
+  renderErrorLog();
+}
+
+async function clearErrorLog() {
+  if (!confirm("Alle fouten uit het foutenlog wissen?")) return;
+  S.errorLogSeq = (S.errorLogSeq || 0) + 1;     // een lopende Vernieuwen is nu oud
+  try {
+    await api("/api/errors", { action: "clear" });
+    toast("Foutenlog gewist");
+  } finally {
+    await loadErrorLog();
+  }
+}
+
+function renderErrorLog() {
+  if (S.bootError) renderBoot();
+  else if (S.tab === "settings" && S.settingsTab === "errors") renderSettings();
+}
+
+/* ---------- Mislukte start (#65): de melding, Opnieuw proberen en het
+   foutenlog. Tot de eerste gegevens er zijn, staat de navigatie uit. */
+
+function bootErrorHtml(err, busy) {
+  const msg = err.code ? `Er ging iets mis op de server (foutcode ${err.code}). Kijk voor meer informatie in het foutenlog hieronder.`
+    : err.message;
+  return `<div class="panel empty"><strong>Kan de gegevens niet laden</strong>${esc(msg)}
+      <div style="margin-top:12px"><button data-boot="retry"${busy ? " disabled" : ""}>Opnieuw proberen</button></div></div>
+    ${errorLogHtml(S.errorLog)}`;
+}
+
+function renderBoot() {
+  const box = $("#boot-error");
+  box.hidden = !S.bootError;
+  box.innerHTML = S.bootError ? bootErrorHtml(S.bootError, S.booting) : "";
+}
+
+async function boot() {
+  if (S.booting) return;
+  S.booting = true;
+  if (S.bootError) renderBoot();
+  try {
+    // #boot-error verdwijnt pas als de gegevens in beeld staan
+    if (await reload()) S.bootError = null;
+  } catch (err) {
+    S.bootError = err;
+  }
+  S.booting = false;
+  renderBoot();
+  if (S.bootError) await loadErrorLog();
+}
+
 function ownAccountSuggestions() {
   const own = new Set(S.data.settings.own_ibans);
   const skip = new Set(S.data.transactions
@@ -2440,9 +2566,20 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button, .catrow, .catlink, .tag.label, g.hover");
   if (!b) return;
   try {
-    if (b.dataset.tab) { S.tab = b.dataset.tab; render(); }
+    if (b.dataset.tab) {
+      S.tab = b.dataset.tab; render();
+      if (S.tab === "settings" && S.settingsTab === "errors") await loadErrorLog();
+    }
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
-    else if (b.dataset.settab) { S.settingsTab = b.dataset.settab; S.backupError = null; renderSettings(); }
+    else if (b.dataset.settab) {
+      S.settingsTab = b.dataset.settab; S.backupError = null;
+      S.errorLogSeq = (S.errorLogSeq || 0) + 1;        // een lopend antwoord hoort bij het vorige subtabblad
+      renderSettings();
+      if (S.settingsTab === "errors") await loadErrorLog();
+    }
+    else if (b.dataset.errlog === "refresh") await loadErrorLog();
+    else if (b.dataset.errlog === "clear") await clearErrorLog();
+    else if (b.dataset.boot) await boot();
     else if (b.dataset.backup === "download") await downloadBackup();
     else if (b.dataset.ruleadd) openRuleForm({ id: null, pattern: "", category: "", sign: "", source: "" });
     else if (b.dataset.ruleedit) {
@@ -2627,7 +2764,7 @@ document.addEventListener("click", async (e) => {
       await api("/api/mortgage", { action: "settings", split: $("#m-split").checked, match: $("#m-match").value });
       toast("Instelling opgeslagen"); await reload();
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err); }
 });
 
 document.addEventListener("change", async (e) => {
@@ -2656,7 +2793,7 @@ document.addEventListener("change", async (e) => {
         : S.applyToMerchant ? "Categorie aangepast, alleen voor deze transactie" : "Categorie aangepast");
       await reload();
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err); }
 });
 
 let qTimer = null, qPending = "";
@@ -2690,6 +2827,4 @@ document.addEventListener("input", (e) => {
   }, 200);
 });
 
-reload().catch((e) => {
-  document.querySelector("main").innerHTML = `<div class="panel empty"><strong>Kan de gegevens niet laden</strong>${esc(e.message)}</div>`;
-});
+boot();
