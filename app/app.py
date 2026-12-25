@@ -2021,7 +2021,7 @@ def inspect_upload(path, guard=None):
                 raise RestoreFout(R_FOREIGN)
             ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             version = c.execute("PRAGMA user_version").fetchone()[0]
-    except sqlite3.DatabaseError as e:
+    except (sqlite3.DatabaseError, UnicodeError) as e:     # UnicodeError: ongeldige UTF-8 in het schema
         raise RestoreFout(R_CORRUPT) from e
     if not ok:
         raise RestoreFout(R_CORRUPT)
@@ -2306,7 +2306,7 @@ class Restorer:
                 remove_tmp(new)
             if isinstance(e, (RestoreFout, CopyFout, sqlite3.Error)) and clock() > deadline:
                 raise RestoreFout(R_TOO_SLOW, 500) from e      # afgebroken door de termijn
-            if isinstance(e, (CopyFout, sqlite3.Error, OSError)):
+            if isinstance(e, (CopyFout, sqlite3.Error, OSError, UnicodeError)):
                 raise RestoreFout(R_CHECK_FAILED % _cause(e), 500) from e
             raise
         finally:

@@ -877,6 +877,39 @@ class Controle(RestoreBase):
         self.assertEqual(self.confirm(res["token"], "cancel"), (200, {"ok": True}))
         self.assertUnchanged()
 
+    def test_ongeldige_utf8(self):
+        # in het schema: UnicodeDecodeError uit de foutmelding van SQLite; in
+        # de gegevens: sqlite3.OperationalError. Het slot gaat vrij en er
+        # blijft niets achter.
+        def schema():
+            # in het bestand zelf: writable_schema is in de SQLite van macOS geblokkeerd
+            # een tabelnaam met ongeldige UTF-8 en een onvolledige definitie:
+            # de foutmelding van SQLite bevat de naam
+            path = self.backup("CREATE TABLE eQQa (x TEXT, yQQz TEXT)")
+            with open(path, "rb") as f:
+                data = f.read()
+            self.assertEqual(data.count(b"eQQa"), 3)
+            self.assertEqual(data.count(b"yQQz TEXT)"), 1)
+            with open(path, "wb") as f:
+                f.write(data.replace(b"yQQz TEXT)", b"yQQz TEXT(").replace(b"eQQa", b"e\xff\xfea"))
+            return path
+        cases = [("schema", schema, app.R_CORRUPT),
+                 ("gegevens", lambda: self.backup("UPDATE transactions SET counterparty=CAST(X'41ff' AS TEXT)"),
+                  "De gegevens in dit bestand kan FinApp niet lezen (")]
+        for label, make, message in cases:
+            with self.subTest(label):
+                status, res = self.check(make())
+                self.assertEqual(status, 400, res)
+                self.assertTrue(res["error"].startswith(message), res["error"])
+                self.assertUnchanged()
+        # elders in de controle: geen 500 zonder uitleg, maar R_CHECK_FAILED
+        bad = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with mock.patch.object(app, "build_fresh", side_effect=bad):
+            status, res = self.check(self.backup())
+        self.assertEqual((status, res["error"]), (500, app.R_CHECK_FAILED % "een onverwachte fout"))
+        self.assertUnchanged()
+        self.assertEqual(self.check(self.backup())[0], 200)     # het slot is weer vrij
+
     def test_trigger_wordt_niet_uitgevoerd(self):
         # versie 1: _migrate_1 werkt transacties bij, wat de trigger zou
         # afvuren; het bestand wordt al bij het lezen geweigerd, vóór er een
