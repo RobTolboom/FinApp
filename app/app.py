@@ -2131,6 +2131,19 @@ def summary(c):
             "version": c.execute("PRAGMA user_version").fetchone()[0]}
 
 
+def fsync_path(path, folder=False):
+    """Schrijft path duurzaam naar de schijf. Een map kan niet op elk
+    bestandssysteem (EINVAL, ENOTSUP): dan gaat het zonder."""
+    fd = os.open(str(path), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if not (folder and e.errno in (errno.EINVAL, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP))):
+            raise
+    finally:
+        os.close(fd)
+
+
 def publish_copy(tmp, names):
     """Geeft tmp een definitieve naam uit names zonder ooit iets te
     overschrijven (§4 stap 6): met een harde link, of anders door de naam te
@@ -2327,7 +2340,9 @@ class Restorer:
             copy_db(db, tmp, store.clock() + COPY_DEADLINE, clock=store.clock)
             seal_copy(tmp)
             os.chmod(str(tmp), stat.S_IMODE(os.stat(str(db)).st_mode))
+            fsync_path(tmp)                 # pas vervangen als de kopie echt op de schijf staat
             final = publish_copy(tmp, store.backup_names(len(MIGRATIONS), "-voor-terugzetten"))
+            fsync_path(db.parent, folder=True)
             return final, os.path.getsize(str(final))
         except (CopyFout, sqlite3.Error, OSError) as e:
             raise RestoreFout(R_COPY_FAILED % (_cause(e), db.parent), 500) from e

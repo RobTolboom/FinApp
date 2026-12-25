@@ -18,6 +18,7 @@ import http.client
 import json
 import os
 import socket
+import stat
 import sqlite3
 import struct
 import sys
@@ -1055,7 +1056,9 @@ class Bevestigen(RestoreBase):
         cases = [("schijf vol", [mock.patch.object(app, "copy_db", full)], "OSError: [Errno 28] No space left on device"),
                  ("geen link en geen reservering", [mock.patch.object(app.os, "link", side_effect=no_link),
                                                     mock.patch.object(app.os, "open", no_reservation)],
-                  "PermissionError: [Errno 13] Permission denied")]
+                  "PermissionError: [Errno 13] Permission denied"),
+                 ("fsync mislukt", [mock.patch.object(app.os, "fsync", side_effect=OSError(errno.EIO, "I/O error"))],
+                  "OSError: [Errno 5] I/O error")]
         for label, patches, cause in cases:
             with self.subTest(label):
                 token = self.checked()
@@ -1065,6 +1068,19 @@ class Bevestigen(RestoreBase):
                     status, res = self.confirm(token)
                 self.assertEqual((status, res), (500, {"error": app.R_COPY_FAILED % (cause, self.dir.name)}))
                 self.assertUnchanged()
+
+    def test_fsync_van_de_map_niet_ondersteund(self):
+        real = os.fsync
+
+        def no_folder(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EINVAL, "Invalid argument")
+            return real(fd)
+        token = self.checked()
+        with mock.patch.object(app.os, "fsync", side_effect=no_folder) as fsync:
+            status, res = self.confirm(token)
+        self.assertEqual(status, 200, res)
+        self.assertGreaterEqual(fsync.call_count, 2)        # de kopie en de map
 
     def test_wachtende_schrijfactie_na_het_vervangen_geweigerd(self):
         real_copy, real_after, real_begin = app.copy_db, app.Restorer._after_check, self.store.begin_write
