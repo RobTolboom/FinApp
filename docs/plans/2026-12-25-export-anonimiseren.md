@@ -57,8 +57,9 @@ soort een eigen domein).
   medeklinker en klinker in dezelfde hoofd- of kleine letter, cijfers worden
   cijfers, letters met een accent een letter met een accent uit cp1252.
   Spaties en leestekens blijven staan. De vervanging is injectief en nooit
-  gelijk aan het origineel, ook bij woorden van 1–3 tekens; woorden vanaf 4
-  tekens worden nooit een ander oorspronkelijk woord. Zo blijven
+  gelijk aan het origineel, ook bij woorden van 1–3 tekens; woorden vanaf 3
+  tekens worden nooit een ander oorspronkelijk woord, en nooit iets met de
+  vorm en het controlegetal van een IBAN. Zo blijven
   `normalize_name`, `card_merchant` en `_looks_like_code` hetzelfde werken.
 - **Markeringen** blijven alleen in hun context staan: `BEA Nr` en `GEA Nr`,
   `DD:` voor een datum, labels zoals `TRTP` tussen schuine strepen, en bij

@@ -215,7 +215,7 @@ class Pseudo:
         self.seq_offset = SEQ_MIN + self._int("volgnummer", "", SEQ_MAX - SEQ_MIN)
         self.words = {}          # hoofdletters van het origineel -> basis (kleine letters)
         self.used = set()        # basis die al in gebruik is
-        self.forbidden = set()   # oorspronkelijke woorden vanaf 4 tekens, casefold
+        self.forbidden = set()   # oorspronkelijke woorden vanaf 3 tekens, casefold
         self.ibans = {}
         self.used_ibans = set()
         self.amounts = {}
@@ -259,7 +259,7 @@ class Pseudo:
     def word(self, w):
         """Vast nepwoord voor w, met dezelfde hoofd- en kleine letters. Nooit
         gelijk aan het origineel of aan een bewaard woord; injectief zolang er
-        ruimte is, en vanaf 4 tekens nooit een ander oorspronkelijk woord."""
+        ruimte is, en vanaf 3 tekens nooit een ander oorspronkelijk woord."""
         if not w:
             return w
         upper = w.upper()
@@ -275,8 +275,10 @@ class Pseudo:
                     continue
                 if fallback is None:
                     fallback = cand
-                if cf in self.used or (len(cand) >= 4 and cf in self.forbidden):
+                if cf in self.used or (len(cand) >= 3 and cf in self.forbidden):
                     continue
+                if len(cand) >= 15 and privacy_check.find_ibans(cand.upper()):
+                    continue    # toevallig de vorm en het controlegetal van een IBAN
                 base = cand
                 break
             if base is None:    # zeer korte woorden: de ruimte is op
@@ -1014,7 +1016,7 @@ def iban_check(blobs):
 # ------------------------------------------------------------------ een run
 
 def collect_words(datas):
-    """Oorspronkelijke woorden vanaf 4 tekens en cijferreeksen vanaf 5."""
+    """Oorspronkelijke woorden vanaf 3 tekens."""
     words = set()
     for data in datas:
         try:
@@ -1022,7 +1024,7 @@ def collect_words(datas):
         except UnicodeDecodeError:
             text = data.decode("cp1252", "replace")
         for w in _words(text):
-            if len(w) >= 4:
+            if len(w) >= 3:
                 words.add(w.casefold())
     return words
 

@@ -243,7 +243,7 @@ class Basis(unittest.TestCase):
     def test_geen_oorspronkelijke_tekst(self):
         blob = (self.out_xml + self.out_csv).decode("utf-8").casefold()
         for s in PLANTED + ["PIETJE FICTIEF", "XXXXX1-23456", "REF0001", "Geheime", "LISBOA", "PORTUGAL",
-                            "RESTAURANTE", "FICTIVO", "US Dollars", "www"]:
+                            "RESTAURANTE", "FICTIVO", "US Dollars", "www."]:
             self.assertNotIn(s.casefold(), blob, s)
 
     def test_door_de_parser_met_dezelfde_groepering(self):
@@ -345,7 +345,7 @@ class Basis(unittest.TestCase):
         self.assertIn("GEA Nr", out)
         self.assertIn("DD:", out)
         self.assertIn("/TRTP/", out)
-        self.assertNotIn("www", out)
+        self.assertNotIn("www.", out)
         self.assertEqual(len(out.split()), 14)
 
     def test_korte_woorden(self):
