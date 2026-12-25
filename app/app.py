@@ -1822,7 +1822,8 @@ class ErrorLog:
     @staticmethod
     def _stderr(text):
         try:
-            print(text, file=sys.stderr)
+            sys.stderr.write(text + "\n")      # in één keer, zodat niets anders ertussen komt
+            sys.stderr.flush()
         except Exception:  # pragma: no cover - stderr is weg; dan niets
             pass
 
