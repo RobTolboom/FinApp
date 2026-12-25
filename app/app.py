@@ -2133,8 +2133,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     path = urlparse(self.path).path
                     out = run(path)
                 except Exception as e:
-                    self.close_connection = True
-                    if self._started:
+                    if self._started:               # half verstuurd: alleen vastleggen
+                        self.close_connection = True
                         store.errors.record(method, _route_label(path), e)
                         return
                     out = self._fail(method, path, e)
