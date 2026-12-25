@@ -711,6 +711,7 @@ class Controle(RestoreBase):
                                        "last_import": "2026-11-29T10:00:00", "own_rules": 1, "version": 2})
         self.assertEqual(res["live"]["transactions"], 2)
         self.assertEqual(res["latest"], 2)
+        self.assertIn(res["expires_in"], (app.RESTORE_TOKEN_TTL - 1, app.RESTORE_TOKEN_TTL))
         # alleen de verse database staat klaar; niets veranderd, geen migratieback-up
         self.assertEqual([n.split("-")[1] for n in self.leftovers()], ["new"])
         self.assertEqual(dump(self.db), self.before)

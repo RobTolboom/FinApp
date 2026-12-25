@@ -2230,7 +2230,8 @@ class Restorer:
 
     def _answer(self, p):
         return {"token": p["token"], "filename": p["filename"], "size": p["size"], "file": p["file"],
-                "live": p["live"], "latest": len(MIGRATIONS)}
+                "live": p["live"], "latest": len(MIGRATIONS),
+                "expires_in": max(0, int(p["expires"] - self.store.clock()))}
 
     def _live(self, p):
         """Samenvatting en momentopname van de live database; de aanroeper heeft Store.lock."""

@@ -2507,7 +2507,8 @@ const fmtLong = (iso) => {
 // s: het antwoord van /api/restore/check, met changed na restore_changed;
 // hold: Terugzetten even uit, na een bijgewerkte samenvatting
 function restoreSummaryHtml(s, busy, hold) {
-  const n = (x) => new Intl.NumberFormat("nl-NL").format(x);
+  const n = (x) => new Intl.NumberFormat("nl-NL").format(x), d = new Date(s.until || 0);
+  const until = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
   const period = (x) => (x.transactions ? `${fmtLong(x.from)} – ${fmtLong(x.to)}` : "–");
   const imports = (x) => (x.imports && x.last_import ? `${n(x.imports)}, laatste op ${fmtLong(x.last_import)}` : n(x.imports));
   const version = (x, live) => (live || x.version === s.latest ? String(x.version)
@@ -2533,7 +2534,7 @@ function restoreSummaryHtml(s, busy, hold) {
           het maken van deze back-up hebt ingevoerd of geïmporteerd, staat daarna alleen nog in de kopie die de app vlak
           voor het terugzetten maakt.</div>
         <p class="muted" style="font-size:13px">Eigen rekeningen, het woongebied en de andere instellingen in de app
-          komen uit de back-up. Deze controle blijft 15 minuten geldig.</p>
+          komen uit de back-up. Deze controle is geldig tot ${until}.</p>
         <div class="row">
           <button class="danger" data-backup="restore"${busy || hold ? " disabled" : ""}>${busy ? "Terugzetten…" : "Terugzetten"}</button>
           <button data-backup="cancel"${busy ? " disabled" : ""}>Annuleren</button>
@@ -2585,6 +2586,12 @@ async function downloadBackup() {
   }
 }
 
+const RESTORE_UNKNOWN = "Of het terugzetten gelukt is, is onbekend: het antwoord van de server kwam niet (goed) aan. "
+  + "Controleer wat er nu in FinApp staat voordat je opnieuw terugzet.";
+
+// tot wanneer de klaarstaande controle geldt, in de klok van deze computer (expires_in van de server)
+const withUntil = (s, extra) => Object.assign({}, s, extra, { until: Date.now() + (s.expires_in || 0) * 1000 });
+
 // De melding van de server; die zegt al of er iets veranderd is en waar de kopie staat.
 function restoreErrorText(err) {
   return (err && err.message) || "Het terugzetten is mislukt.";
@@ -2599,7 +2606,7 @@ async function checkRestoreFile(file) {
   if (!file || (S.restore && S.restore.busy)) return;
   setRestore({ busy: "check" });
   try {
-    setRestore({ summary: await api("/api/restore/check", file, { "X-Filename": encodeURIComponent(file.name) }) });
+    setRestore({ summary: withUntil(await api("/api/restore/check", file, { "X-Filename": encodeURIComponent(file.name) })) });
   } catch (err) {
     setRestore({ error: restoreErrorText(err) });
   }
@@ -2609,23 +2616,32 @@ async function confirmRestore() {
   const sum = S.restore && S.restore.summary;
   if (!sum || S.restore.busy || S.restore.hold) return;
   setRestore({ summary: sum, busy: "confirm" });
-  let res;
+  let res, err;
   try {
     res = await api("/api/restore", { action: "confirm", token: sum.token });
-  } catch (err) {
-    const reason = (err.data || {}).reason;
-    if (reason === "restore_changed") {
-      // een tweede klik bevestigt niet meteen de bijgewerkte samenvatting
-      const next = Object.assign({}, err.data, { changed: true });
-      setRestore({ summary: next, hold: true });
-      setTimeout(() => { if (S.restore && S.restore.summary === next) setRestore({ summary: next }); }, 1000);
-      return;
-    }
-    setRestore({ error: restoreErrorText(err) });
+  } catch (e) {
+    err = e;
+  }
+  const reason = err && (err.data || {}).reason;
+  if (reason === "restore_changed") {
+    // een tweede klik bevestigt niet meteen de bijgewerkte samenvatting
+    const next = withUntil(err.data, { changed: true });
+    setRestore({ summary: next, hold: true });
+    setTimeout(() => { if (S.restore && S.restore.summary === next) setRestore({ summary: next }); }, 1000);
+    return;
+  }
+  const valid = res && res.ok === true && typeof res.filename === "string" && typeof res.backup_path === "string"
+    && Number.isFinite(res.backup_size);
+  if (err || !valid) {
+    // geen, een onleesbaar of een onvolledig antwoord: de uitkomst is onbekend
+    const unknown = !err || !err.status || typeof (err.data || {}).error !== "string";
+    const msg = unknown ? RESTORE_UNKNOWN : restoreErrorText(err);
+    setRestore({ error: msg });
     // misschien wel vervangen: dan hoort deze pagina de gegevens van nu te tonen
-    if ((reason === "restore_replaced_check_failed" || reason === "restore_uncertain")
+    if ((unknown || reason === "restore_replaced_check_failed" || reason === "restore_uncertain")
         && !(await reload().catch(() => false))) {
-      setRestore({ error: restoreErrorText(err) + " Ververs de pagina om de teruggezette gegevens te zien." });
+      setRestore({ error: msg + (reason === "restore_replaced_check_failed"
+        ? " Ververs de pagina om de teruggezette gegevens te zien." : " Ververs de pagina om te zien welke gegevens er nu staan.") });
     }
     return;
   }
@@ -2636,6 +2652,14 @@ async function confirmRestore() {
   try { ok = await reload(); } catch (err) { /* hieronder gemeld */ }
   if (!ok) setRestore(Object.assign({}, S.restore, { reloadFailed: true }));
 }
+
+// de pagina niet zonder waarschuwing sluiten terwijl een bevestiging loopt
+function restoreUnloadGuard(e) {
+  if (!S.restore || S.restore.busy !== "confirm") return;
+  e.preventDefault();
+  e.returnValue = "";
+}
+if (typeof window !== "undefined") window.addEventListener("beforeunload", restoreUnloadGuard);
 
 function cancelRestore() {
   const sum = S.restore && S.restore.summary;
@@ -2789,7 +2813,8 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
     else if (b.dataset.settab) {
       S.settingsTab = b.dataset.settab; S.backupError = null;
-      if (S.restore && !S.restore.busy && !S.restore.summary) S.restore = null;   // de melding staat tot een ander tabblad
+      // na succes staat de melding tot een ander tabblad; een fout of onzekere uitkomst blijft staan
+      if (S.restore && S.restore.done && !S.restore.reloadFailed) S.restore = null;
       S.errorLogSeq = (S.errorLogSeq || 0) + 1;        // een lopend antwoord hoort bij het vorige subtabblad
       renderSettings();
       if (S.settingsTab === "errors") await loadErrorLog();
