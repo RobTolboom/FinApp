@@ -1004,7 +1004,7 @@ function renderProjects() {
             <button class="primary" data-addlabel="1">Aanmaken</button>
           </div>
           ${vacs.length ? `<label class="muted" style="font-size:12.5px;display:block;margin-top:10px">Meteen vullen met de betalingen ter plaatse uit een vakantieperiode (optioneel)</label>
-          <select id="l-vac" style="margin-top:4px"><option value="">Geen</option>${vacs.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${fmtDate(v.start)} t/m ${fmtDate(v.end)})</option>`).join("")}</select>` : ""}
+          <select id="l-vac" style="margin-top:4px"><option value="">Geen</option>${vacs.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(fmtDate(v.start))} t/m ${esc(fmtDate(v.end))})</option>`).join("")}</select>` : ""}
         </div>
         <div class="panel">
           <h2>Zo werkt het</h2>
@@ -1073,7 +1073,7 @@ function renderNetworth() {
   const last = series[series.length - 1];
   const yearAgo = series.find((s) => s.k === addMonths(today.slice(0, 7), -12));
   const nowRows = [
-    ...accts.map((a) => ({ name: "Betaalrekening " + a.account.slice(-4), side: "bezit", value: a.monthly[today.slice(0, 7)] ?? Object.values(a.monthly).pop(), date: a.anchor_date, auto: true })),
+    ...accts.map((a) => ({ name: accountLabel(a), side: "bezit", value: a.monthly[today.slice(0, 7)] ?? Object.values(a.monthly).pop(), date: a.anchor_date, auto: true })),
     ...(hasMort ? [{ name: "Hypotheek (berekend)", side: "schuld", value: mbal[today.slice(0, 7)] ?? Object.values(mbal).pop(), date: today, auto: true }] : []),
     ...assets.map((a) => ({ id: a.id, name: a.name, side: a.side, value: valueAt(a.valuations, today), date: (a.valuations[a.valuations.length - 1] || {}).date, vals: a.valuations })),
   ];
@@ -1104,7 +1104,7 @@ function renderNetworth() {
             ${nowRows.map((r) => `<tr>
               <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${r.side}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
               <td class="num">${r.value != null ? (r.side === "schuld" ? "−" : "") + eur(r.value, 1) : "–"}</td>
-              <td class="muted" style="font-size:12.5px">${r.date ? fmtDate(r.date) : ""}</td>
+              <td class="muted" style="font-size:12.5px">${r.date ? esc(fmtDate(r.date)) : ""}</td>
               <td class="num">${r.auto ? "" : `<button class="link small" data-editasset="${r.id}">bijwerken</button>`}</td></tr>
               ${!r.auto && S.editAsset === r.id ? `<tr class="editrow"><td colspan="4">
                 <div class="row">
@@ -1114,14 +1114,14 @@ function renderNetworth() {
                   <button class="link small" data-delasset="${r.id}">post verwijderen</button>
                 </div>
                 ${r.vals.length ? `<div class="muted" style="font-size:12px;margin-top:8px">Eerdere waarden: ${r.vals.slice().reverse().map((v) =>
-                  `${fmtDate(v.date)} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${v.date}" title="Verwijderen">×</button>`).join(" · ")}</div>` : ""}
+                  `${esc(fmtDate(v.date))} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${esc(v.date)}" title="Verwijderen" aria-label="Waarde van ${esc(fmtDate(v.date))} verwijderen">×</button>`).join(" · ")}</div>` : ""}
               </td></tr>` : ""}`).join("")}
           </table>
         </div>
         <div class="panel">
           <h2>Post toevoegen</h2>
           <div class="row">
-            <input type="text" id="n-name" placeholder="Bijv. Evi beleggingen" style="flex:1;min-width:150px">
+            <input type="text" id="n-name" placeholder="Bijv. Beleggingsrekening" style="flex:1;min-width:150px">
             <select id="n-side"><option value="bezit">Bezit</option><option value="schuld">Schuld</option></select>
           </div>
           <div class="row" style="margin-top:8px">
@@ -1129,7 +1129,8 @@ function renderNetworth() {
             <input type="date" id="n-date" value="${today}">
             <button class="primary" data-addasset="1">Toevoegen</button>
           </div>
-          <p class="muted" style="font-size:12.5px;margin-bottom:0">Bijvoorbeeld: spaarrekening en Evi-rekening (bezit), de woning tegen de WOZ- of taxatiewaarde (bezit). De hypotheek voer je hieronder in per leningdeel.
+          <p class="muted" style="font-size:12.5px;margin-bottom:0">Bijvoorbeeld: een beleggingsrekening (bezit), de woning tegen de WOZ- of taxatiewaarde (bezit). De hypotheek voer je hieronder in per leningdeel.
+            Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.
             Oudere waarden kun je ook invoeren met een eerdere datum, dan loopt de grafiek verder terug.</p>
         </div>
       </div>
@@ -1156,7 +1157,7 @@ function mortgagePanel() {
       <input type="text" id="m-principal" placeholder="Hoofdsom, bijv. 250.000" value="${p ? (p.principal / 100).toLocaleString("nl-NL") : ""}">
       <input type="text" id="m-rate" placeholder="Rente %, bijv. 3,85" value="${p ? String(p.rate).replace(".", ",") : ""}">
       <input type="text" id="m-years" placeholder="Looptijd (jaren)" value="${p ? p.term_months / 12 : "30"}">
-      <label class="muted" style="font-size:12px">Ingangsdatum <input type="date" id="m-start" value="${p ? p.start : ""}"></label>
+      <label class="muted" style="font-size:12px">Ingangsdatum <input type="date" id="m-start" value="${p ? esc(p.start) : ""}"></label>
       <select id="m-kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${p && p.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <button class="primary" data-savepart="${p ? p.id : "new"}">${p ? "Opslaan" : "Leningdeel toevoegen"}</button>
       ${p ? `<button class="link small" data-canceledit="1">annuleren</button>` : ""}
@@ -1179,19 +1180,19 @@ function mortgagePanel() {
       ${parts.map((p) => `<tr>
         <td><strong>${esc(p.name)}</strong></td><td>${KIND_LABEL[p.kind]}</td>
         <td class="num">${pctFmt(p.rate_now)}</td><td class="num">${eur(p.principal, 1)}</td><td class="num">${eur(p.balance_now ?? p.principal, 1)}</td>
-        <td class="muted" style="font-size:12.5px">${fmtDate(p.start)} t/m ${p.end_month ? monthLabel(p.end_month) : "–"}</td>
+        <td class="muted" style="font-size:12.5px">${esc(fmtDate(p.start))} t/m ${p.end_month ? esc(monthLabel(p.end_month)) : "–"}</td>
         <td class="num"><button class="link small" data-partdetail="${p.id}">${S.partDetail === p.id ? "sluiten" : "details"}</button></td></tr>
         ${S.partDetail === p.id ? `<tr class="editrow"><td colspan="7">
           <div class="grid2" style="gap:18px">
             <div>
               <h3 style="margin-top:4px">Renteherzieningen</h3>
-              ${p.rates.length ? p.rates.map((r) => `<div>${fmtDate(r.date)}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${r.date}">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
+              ${p.rates.length ? p.rates.map((r) => `<div>${esc(fmtDate(r.date))}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${esc(r.date)}" title="Verwijderen" aria-label="Renteherziening van ${esc(fmtDate(r.date))} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="r-date-${p.id}" aria-label="Ingangsdatum nieuwe rente">
                 <input type="text" id="r-rate-${p.id}" placeholder="Nieuwe rente %" style="width:120px"><button data-addrate="${p.id}">Toevoegen</button></div>
             </div>
             <div>
               <h3 style="margin-top:4px">Correcties restschuld</h3>
-              ${p.corrections.length ? p.corrections.map((c) => `<div>${fmtDate(c.date)}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${c.date}">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
+              ${p.corrections.length ? p.corrections.map((c) => `<div>${esc(fmtDate(c.date))}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${esc(c.date)}" title="Verwijderen" aria-label="Correctie van ${esc(fmtDate(c.date))} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="c-date-${p.id}" value="${today}" aria-label="Datum">
                 <input type="text" id="c-bal-${p.id}" placeholder="Restschuld" style="width:120px"><button data-addcorr="${p.id}">Toevoegen</button></div>
             </div>
@@ -1206,13 +1207,14 @@ function mortgagePanel() {
     ${form(edit)}
     ${parts.length ? `<h3>Maandtermijn splitsen</h3>
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
-      <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
+      <input type="checkbox" id="m-split" ${(S.mSettings ? S.mSettings.split : st.mortgage_split) ? "checked" : ""} style="margin-top:3px">
       <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
-      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.
-      <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px">
-        <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
-        <button class="link small" data-savemsettings="1">opslaan</button></span></span>
+      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.</span>
     </label>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 0 28px;font-size:13px">
+      <input type="text" id="m-match" value="${esc(S.mMatchDraft ?? (st.mortgage_match || "HYPOTHE"))}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
+      <button class="link small" data-savemsettings="1">opslaan</button>
+    </div>
     ${mortgageMatchNote(st.mortgage_match) ? `<p class="notice info" style="margin:8px 0 0">Het hypotheekpatroon zoekt nu letterlijk, zonder verschil tussen hoofd- en kleine letters. Tekens als . * ( ) [ ] en \\ zijn gewone tekens; alleen | betekent 'of'. Controleer of je hypotheektermijnen nog worden gesplitst en pas het patroon zo nodig aan.</p>` : ""}` : ""}
   </div>`;
 }
@@ -1222,6 +1224,64 @@ function mortgagePanel() {
 // (of) en gewone tekens zoals - geven geen melding.
 function mortgageMatchNote(pattern) {
   return /[.*+?^${}()[\]\\]/.test(pattern || "");
+}
+
+/* Slaat het vinkje of de zoektekst voor de maandtermijn op (#139). Het
+   verzoek stuurt beide waarden; S.mSettings onthoudt per waarde de laatste
+   keuze, en de verzoeken lopen na elkaar (S.mQueue), zodat een ouder
+   verzoek een nieuwere keuze niet overschrijft. Een geslaagd verzoek zet de
+   verzonden waarden meteen in S.data.settings, nog vóór de reload: een
+   wijziging terwijl die loopt, begint dan bij de laatst opgeslagen stand.
+   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen. */
+function saveMortgageSettings(change) {
+  const st = S.data.settings || {};
+  S.mSettings = Object.assign(S.mSettings || { split: !!st.mortgage_split, match: st.mortgage_match || "" }, change);
+  S.mPending = (S.mPending || 0) + 1;
+  const run = () => {
+    const body = Object.assign({ action: "settings" }, S.mSettings);
+    return api("/api/mortgage", body).then((r) => {
+      Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
+      return r;
+    });
+  };
+  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (!--S.mPending) S.mSettings = undefined; });
+  S.mQueue = p.catch(() => {});
+  return p;
+}
+
+/* Na het opnieuw tekenen de focus terug op het vinkje, maar alleen als hij
+   daar nog stond (of nergens, op body); anders niet afpakken. */
+function refocusSplit(el) {
+  const a = document.activeElement;
+  if (a && a !== el && a !== document.body) return;
+  const again = $("#m-split"); if (again && again.focus) again.focus();
+}
+
+/* De vraag vooraf en de melding achteraf bij het verwijderen van een waarde
+   van een post, een renteherziening, een correctie of een vakantie (#138),
+   voor de dataset van de knop. Beide noemen wat er weggaat. */
+function removalText(ds) {
+  const d = fmtDate(ds.date);
+  if (ds.delvalue) {
+    const a = ((S.data.networth || {}).assets || []).find((x) => x.id === +ds.delvalue) || { name: "", valuations: [] };
+    const v = a.valuations.find((x) => x.date === ds.date);
+    return [`De waarde van ${a.name} op ${d}${v ? ` (${eur(v.value, 1)})` : ""} verwijderen?`,
+      `Waarde van ${a.name} op ${d} verwijderd`];
+  }
+  if (ds.delrate || ds.delcorr) {
+    const p = ((S.data.mortgage || {}).parts || []).find((x) => x.id === +(ds.delrate || ds.delcorr)) || { name: "", rates: [], corrections: [] };
+    if (ds.delrate) {
+      const r = p.rates.find((x) => x.date === ds.date);
+      return [`De renteherziening van ${p.name} per ${d}${r ? ` (${pctFmt(r.rate)})` : ""} verwijderen?`,
+        `Renteherziening van ${p.name} per ${d} verwijderd`];
+    }
+    const c = p.corrections.find((x) => x.date === ds.date);
+    return [`De correctie van ${p.name} op ${d}${c ? ` (restschuld ${eur(c.balance, 1)})` : ""} verwijderen?`,
+      `Correctie van ${p.name} op ${d} verwijderd`];
+  }
+  const v = (S.data.vacations || []).find((x) => x.id === +ds.delvacation) || { name: "" };
+  return [`De vakantieperiode ${v.name}${v.start ? ` (${fmtDate(v.start)} t/m ${fmtDate(v.end)})` : ""} verwijderen?`,
+    `Vakantieperiode ${v.name} verwijderd`];
 }
 
 function lineChart(series) {
@@ -2035,7 +2095,7 @@ function settingsVacations() {
         Betalingen in je <button class="link small" data-settab="home">woongebied</button> tellen niet als vakantie.</p>
       ${(S.data.vacations || []).length ? `<div class="scroll-x"><table style="margin-bottom:12px">
         <tr><th>Naam</th><th>Periode</th><th class="num">Verplaatst</th><th></th></tr>
-        ${S.data.vacations.map((v) => `<tr><td>${esc(v.name)}</td><td>${fmtDate(v.start)} t/m ${fmtDate(v.end)}</td>
+        ${S.data.vacations.map((v) => `<tr><td>${esc(v.name)}</td><td>${esc(fmtDate(v.start))} t/m ${esc(fmtDate(v.end))}</td>
           <td class="num">${v.count}</td><td class="num"><button class="link small" data-delvacation="${v.id}">verwijderen</button></td></tr>`).join("")}
       </table></div>` : ""}
       <div class="row">
@@ -2675,8 +2735,10 @@ document.addEventListener("click", async (e) => {
       await reload();
     }
     else if (b.dataset.delvacation) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
       await api("/api/vacations", { action: "delete", id: +b.dataset.delvacation });
-      toast("Vakantieperiode verwijderd"); await reload();
+      toast(done); await reload();
     }
     else if (b.dataset.labelfilter) {
       Object.assign(S.txFilter, { cat: "", q: "", source: "", flow: "", fixedOnly: false, limit: 300, label: b.dataset.labelfilter });
@@ -2724,7 +2786,10 @@ document.addEventListener("click", async (e) => {
       S.editAsset = null; toast("Waarde opgeslagen"); await reload();
     }
     else if (b.dataset.delvalue) {
-      await api("/api/assets", { action: "delvalue", id: +b.dataset.delvalue, date: b.dataset.date }); await reload();
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/assets", { action: "delvalue", id: +b.dataset.delvalue, date: b.dataset.date });
+      toast(done); await reload();
     }
     else if (b.dataset.delasset) {
       if (!confirm("Deze post en alle waarden verwijderen?")) return;
@@ -2753,16 +2818,30 @@ document.addEventListener("click", async (e) => {
       await api("/api/mortgage", { action: "add_rate", id: +id, date: $("#r-date-" + id).value, rate: $("#r-rate-" + id).value });
       toast("Renteherziening toegevoegd"); await reload();
     }
-    else if (b.dataset.delrate) { await api("/api/mortgage", { action: "del_rate", id: +b.dataset.delrate, date: b.dataset.date }); await reload(); }
+    else if (b.dataset.delrate) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/mortgage", { action: "del_rate", id: +b.dataset.delrate, date: b.dataset.date });
+      toast(done); await reload();
+    }
     else if (b.dataset.addcorr) {
       const id = b.dataset.addcorr;
       await api("/api/mortgage", { action: "add_corr", id: +id, date: $("#c-date-" + id).value, balance: $("#c-bal-" + id).value });
       toast("Correctie toegevoegd"); await reload();
     }
-    else if (b.dataset.delcorr) { await api("/api/mortgage", { action: "del_corr", id: +b.dataset.delcorr, date: b.dataset.date }); await reload(); }
+    else if (b.dataset.delcorr) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/mortgage", { action: "del_corr", id: +b.dataset.delcorr, date: b.dataset.date });
+      toast(done); await reload();
+    }
     else if (b.dataset.savemsettings) {
-      await api("/api/mortgage", { action: "settings", split: $("#m-split").checked, match: $("#m-match").value });
-      toast("Instelling opgeslagen"); await reload();
+      // de knop hoort bij het zoekveld (#139); het vinkje is al opgeslagen.
+      // Het concept vervalt alleen als er intussen niet verder is getypt.
+      const sent = $("#m-match").value;
+      await saveMortgageSettings({ match: sent });
+      if (S.mMatchDraft === sent) S.mMatchDraft = undefined;
+      toast("Zoektekst opgeslagen"); await reload();
     }
   } catch (err) { toastError(err); }
 });
@@ -2780,6 +2859,18 @@ document.addEventListener("change", async (e) => {
     else if (el.id === "home-learn") {
       await api("/api/home", { action: "set_learn", learn: el.checked });
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
+    }
+    else if (el.id === "m-split") {
+      // het vinkje slaat meteen op (#139), met de opgeslagen (of net met de
+      // knop verzonden) zoektekst: een half getypte zoektekst gaat pas mee
+      // met opslaan en blijft in het veld staan (S.mMatchDraft). Mislukt
+      // het, dan toont het vinkje weer de opgeslagen stand.
+      try {
+        await saveMortgageSettings({ split: el.checked });
+      } catch (err) { renderNetworth(); refocusSplit(el); throw err; }
+      toast(el.checked ? "Maandtermijn splitsen staat aan" : "Maandtermijn splitsen staat uit");
+      await reload();
+      refocusSplit(el);
     }
     else if (el.id === "year-pick") { S.year = el.value; render(); const again = $("#year-pick"); if (again && again.focus) again.focus(); }
     else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }
@@ -2814,6 +2905,10 @@ function clearRuleTest(e) {
 }
 document.addEventListener("input", clearRuleTest);
 document.addEventListener("change", clearRuleTest);
+
+// de zoektekst voor de hypotheektermijn die nog niet is opgeslagen; blijft
+// staan als Vermogen opnieuw wordt getekend (#139)
+document.addEventListener("input", (e) => { if (e.target.id === "m-match") S.mMatchDraft = e.target.value; });
 
 document.addEventListener("input", (e) => {
   if (e.target.id !== "f-q") return;
