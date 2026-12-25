@@ -155,7 +155,8 @@ class Referentie(unittest.TestCase):
         def export(*bedragen):
             return ("Datum,Omschrijving,Bedrag,Referentie\n" + "".join(
                 "01/05/2026,CAFÉ VOORBEELD,\"%s\",'REF1'\n" % b for b in bedragen)).encode("cp1252")
-        # zoals de parser van vóór #130 het opsloeg: amex:REF1 met CAF + vervangteken
+        # zoals de parser van vóór #130 het opsloeg: amex:REF1 met CAF +
+        # vervangteken; de regel van € 10 wordt aan het bedrag herkend
         self.importeer(export("10,00"))
         c = sqlite3.connect(self.path)
         c.execute("UPDATE transactions SET description=? WHERE uid='amex:REF1'", ("CAF\ufffd VOORBEELD",))
@@ -165,6 +166,23 @@ class Referentie(unittest.TestCase):
         db = self.database()
         self.assertEqual(sorted(db.values()), [-2500, -1000])
         self.assertEqual(db["amex:REF1"], -1000)
+
+    def test_zelfde_referentie_en_bedrag_met_andere_datum_of_omschrijving_is_dubbel(self):
+        # een anders gelezen datum (#32) of gewijzigde omschrijving geeft geen dubbele boeking
+        self.importeer(regels(("10,00", "REF1")))
+        anders = [
+            b"Datum,Omschrijving,Bedrag,Referentie\n05/01/2026,CAFE VOORBEELD,\"10,00\",'REF1'\n",
+            b"Datum,Omschrijving,Bedrag,Referentie\n01/05/2026,CAFE VOORBEELD AMSTERDAM,\"10,00\",'REF1'\n",
+        ]
+        for data in anders:
+            with self.subTest(data=data):
+                self.assertEqual(self.importeer(data), (0, 1))
+        self.assertEqual(list(self.database().values()), [-1000])
+
+    def test_zelfde_referentie_met_ander_bedrag_komt_binnen(self):
+        self.importeer(regels(("10,00", "REF1")))
+        self.assertEqual(self.importeer(regels(("40,00", "REF1"))), (1, 0))
+        self.assertEqual(sorted(self.database().values()), [-4000, -1000])
 
     def test_herimport_van_windows_1252_bestand(self):
         import sqlite3

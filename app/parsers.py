@@ -438,7 +438,7 @@ def _parse_amex_csv(data):
         uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         extra_keys = {}
         if old_ref:
-            extra_keys = {"ref_uid": "amex:" + old_ref, "content_uid": uid, "legacy_desc": old_desc}
+            extra_keys = {"ref_uid": "amex:" + old_ref, "content_uid": uid}
             if refs[old_ref] == 1:
                 uid = "amex:" + old_ref
         txs.append(_tx(
