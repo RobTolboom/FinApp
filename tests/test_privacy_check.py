@@ -30,6 +30,14 @@ def make_iban(country, bban):
     return "%s%02d%s" % (country, 98 - int(digits) % 97, bban)
 
 
+def grouped(iban):
+    return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+
+
+def mixed(text):
+    return "".join(c.lower() if i % 2 else c.upper() for i, c in enumerate(text))
+
+
 def hash_like_false_positive():
     """Een hash van 20 hex-tekens die het controlegetal toevallig haalt.
 
@@ -114,6 +122,27 @@ class PrivacyCheckRepo(unittest.TestCase):
         self.add("notitie.txt", "rekening %s\n" % grouped)
         self.assertReported("notitie.txt")
 
+    def test_iban_met_tekst_erachter(self):
+        # Een woord erachter mag niet als laatste groepje meetellen: dan klopt
+        # het controlegetal niet meer en zou de IBAN gemist worden.
+        ibans = [make_iban("BE", "123456789012"), make_iban("NL", "DEMO0123456789"),
+                 make_iban("DE", "123456781234567890")]
+        lines = []
+        for iban in ibans:
+            for form in (iban, grouped(iban)):
+                for case in (str.upper, str.lower, mixed):
+                    for word in (" van", " op", " is", "", ".", ", en"):
+                        lines.append("rekening %s%s de klant\n" % (case(form), word))
+        self.add("notitie.txt", "".join(lines))
+        reported = {int(p.split(":")[1]) for p in self.problems()}
+        missed = [lines[n - 1].strip() for n in range(1, len(lines) + 1) if n not in reported]
+        self.assertEqual(missed, [])
+
+    def test_iban_met_letter_of_cijfer_erachter_telt_niet(self):
+        # Langer dan de lengte van het land: geen IBAN, maar een ander nummer.
+        self.add("notitie.txt", "%s7 en %sx\n" % (self.iban, self.iban.lower()))
+        self.assertEqual(self.problems(), [])
+
     def test_melding_toont_de_iban_niet(self):
         self.add("notitie.txt", "rekening %s\n" % self.iban)
         joined = "\n".join(self.problems())
@@ -169,13 +198,34 @@ class PrivacyCheckFuncties(unittest.TestCase):
     def test_valid_iban_kleine_letters(self):
         iban = make_iban("NL", "DEMO0123456789")
         self.assertTrue(privacy_check.valid_iban(iban.lower()))
-        self.assertTrue(privacy_check.looks_like_iban(iban.lower()))
+        self.assertEqual(privacy_check.find_ibans("x %s y" % iban.lower()), [iban.lower()])
 
-    def test_kleine_letters_met_verkeerde_lengte(self):
+    def test_be_nl_de_aaneen_en_in_groepjes(self):
+        for iban in (make_iban("BE", "123456789012"), make_iban("NL", "DEMO0123456789"),
+                     make_iban("DE", "123456781234567890")):
+            for form in (iban, grouped(iban)):
+                for case in (str.upper, str.lower, mixed):
+                    line = "rekening %s van de klant" % case(form)
+                    found = [f.upper() for f in privacy_check.find_ibans(line)]
+                    self.assertEqual(found, [iban], line)
+
+    def test_verkeerde_lengte_bij_bekende_landcode(self):
         iban = make_iban("NL", "DEMO01234567890")    # 19 tekens, NL heeft er 18
         self.assertTrue(privacy_check.valid_iban(iban))
-        self.assertTrue(privacy_check.looks_like_iban(iban))           # hoofdletters: als vroeger
-        self.assertFalse(privacy_check.looks_like_iban(iban.lower()))  # kleine letters: lengte telt
+        self.assertEqual(privacy_check.find_ibans(iban), [])
+        self.assertEqual(privacy_check.find_ibans(iban.lower()), [])
+
+    def test_onbekende_landcode_zoals_vroeger(self):
+        # Alleen in hoofdletters, met het oude patroon.
+        iban = make_iban("QQ", "DEMO0123456789")
+        self.assertEqual(privacy_check.find_ibans("x %s y" % iban), [iban])
+        self.assertEqual(privacy_check.find_ibans("x %s y" % iban.lower()), [])
+
+    def test_twee_ibans_op_een_regel(self):
+        a = make_iban("NL", "DEMO0123456789")
+        b = make_iban("BE", "123456789012")
+        self.assertEqual(privacy_check.find_ibans("%s en %s" % (grouped(a), b.lower())),
+                         [a, b.lower()])
 
     def test_forbidden_name(self):
         for name in ("finapp.db.bak", "x.db-wal", "x.db-shm", ".env.local", "sub/.ENV.production"):

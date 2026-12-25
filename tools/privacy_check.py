@@ -9,7 +9,8 @@ Faalt als een door git gevolgd of gestaged bestand:
 
 De inhoud komt uit de index van git, niet uit de werkmap. Lokaal is dat wat
 klaarstaat voor de commit, ook als je het bestand daarna al hebt opgeschoond;
-op GitHub is het de uitgecheckte commit.
+op GitHub is het de uitgecheckte commit. De controle bekijkt dus alleen wat
+gestaged is: stage eerst en commit daarna zonder -a.
 
 Namen van personen of werkgevers zijn niet automatisch te herkennen; die
 blijf je zelf nalopen. De gevonden IBAN wordt niet getoond, alleen de plek.
@@ -36,15 +37,11 @@ FORBIDDEN_PREFIXES = (".env.",)
 ALLOWED_NAMES = (".env.example",)
 ALLOWED_IN_DATA = ("data/.gitkeep",)
 
-# Landcode, controlegetal en 11 tot 30 tekens, aaneen of in groepjes van vier.
-# Zonder onderscheid tussen hoofd- en kleine letters; het controlegetal houdt
-# de valse meldingen beperkt.
-IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])",
-                     re.I)
-
-# Lengte van de IBAN per land, uit het IBAN-register van SWIFT. Alleen nodig
-# voor treffers met kleine letters: daar vallen ook hashes als "fd07bdd2..."
-# onder het patroon, en dan is het controlegetal alleen te zwak (1 op 97).
+# Lengte van de IBAN per land, uit het IBAN-register van SWIFT (release 103).
+# Bij een bekende landcode neemt de controle precies zoveel tekens, in hoofd-
+# of kleine letters. Zo telt een woord erachter niet mee ("... 7034 van"), en
+# vallen hashes als "fd07bdd2..." af, die anders 1 op 97 keer het
+# controlegetal halen.
 IBAN_LENGTHS = {
     "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22,
     "BH": 22, "BI": 27, "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24,
@@ -60,6 +57,14 @@ IBAN_LENGTHS = {
     "YE": 30,
 }
 
+# Begin van een IBAN bij een bekende landcode: landcode en controlegetal
+IBAN_START_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2})\d{2}")
+_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+# Een onbekende landcode werkt zoals vroeger, alleen in hoofdletters: landcode,
+# controlegetal en 11 tot 30 tekens, aaneen of in groepjes van vier.
+LEGACY_IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])")
+
 
 def valid_iban(s):
     """True als het controlegetal klopt (mod 97), dus mogelijk een echte IBAN."""
@@ -70,18 +75,47 @@ def valid_iban(s):
     return int(digits) % 97 == 1
 
 
-def looks_like_iban(s):
-    """True als een treffer van IBAN_RE een echte IBAN kan zijn.
+def _take_iban(line, start, length):
+    """Precies `length` letters en cijfers vanaf `start`, of None.
 
-    In hoofdletters is het controlegetal genoeg, zoals altijd. Met kleine
-    letters moet ook de lengte bij de landcode passen.
+    Tussen groepjes van vier mag één spatie staan. Daarna mag geen letter of
+    cijfer volgen; een spatie met een woord erachter mag wel.
     """
-    if not valid_iban(s):
-        return False
-    s = s.replace(" ", "")
-    if s == s.upper():
-        return True
-    return IBAN_LENGTHS.get(s[:2].upper()) == len(s)
+    chars = []
+    i = start
+    while i < len(line) and len(chars) < length:
+        c = line[i]
+        if c in _ALNUM:
+            chars.append(c)
+        elif (c == " " and chars and len(chars) % 4 == 0
+              and i + 1 < len(line) and line[i + 1] in _ALNUM):
+            pass    # spatie tussen twee groepjes
+        else:
+            break
+        i += 1
+    if len(chars) != length or (i < len(line) and line[i] in _ALNUM):
+        return None
+    return "".join(chars), i
+
+
+def find_ibans(line):
+    """De geldige IBAN's in een regel, zonder spaties."""
+    found = []
+    end = 0
+    for m in IBAN_START_RE.finditer(line):
+        if m.start() < end:
+            continue    # binnen een IBAN die al gevonden is
+        length = IBAN_LENGTHS.get(m.group(1).upper())
+        if not length:
+            continue
+        taken = _take_iban(line, m.start(), length)
+        if taken and valid_iban(taken[0]):
+            found.append(taken[0])
+            end = taken[1]
+    for m in LEGACY_IBAN_RE.finditer(line):
+        if m.group(0)[:2] not in IBAN_LENGTHS and valid_iban(m.group(0)):
+            found.append(m.group(0).replace(" ", ""))
+    return found
 
 
 def forbidden_name(name):
@@ -155,10 +189,9 @@ def check(root):
         except UnicodeDecodeError:
             continue    # binair bestand
         for n, line in enumerate(lines, 1):
-            for m in IBAN_RE.finditer(line):
-                if looks_like_iban(m.group(0)):
-                    problems.append("%s:%d: geldige IBAN (%s…); gebruik een verzonnen IBAN die met NL00 begint"
-                                    % (name, n, m.group(0)[:4]))
+            for iban in find_ibans(line):
+                problems.append("%s:%d: geldige IBAN (%s…); gebruik een verzonnen IBAN die met NL00 begint"
+                                % (name, n, iban[:4]))
     return problems
 
 
