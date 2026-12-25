@@ -14,6 +14,7 @@ Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
 import calendar
+import json
 import os
 import re
 import sys
@@ -480,6 +481,112 @@ class BackupUITests(JSTestCase):
         self.assertNotIn("Maak hier af en toe een back-up van.", html)
         self.assertLess(html.index("<h2>Opslag</h2>"), html.index("<h2>Back-up</h2>"))
 
+
+    # een antwoord van /api/restore/check; verzonnen gegevens
+    SUMMARY = {"token": "t0", "filename": "finapp-<b>.db", "size": 9000000, "latest": 2,
+               "file": {"transactions": 4812, "from": "2017-01-03", "to": "2026-11-28", "imports": 118,
+                        "last_import": "2026-11-29T10:00:00", "own_rules": 12, "version": 1},
+               "live": {"transactions": 5032, "from": "2017-01-03", "to": "2026-12-23", "imports": 121,
+                        "last_import": "2026-12-23T08:00:00", "own_rules": 14, "version": 2}}
+
+    def test_samenvatting(self):
+        empty = dict(self.SUMMARY, file={"transactions": 0, "from": None, "to": None, "imports": 0,
+                                         "last_import": None, "own_rules": 0, "version": 2})
+        html, leeg, verouderd, bezig = self.js(
+            "restoreSummaryHtml(%s)" % json.dumps(self.SUMMARY), "restoreSummaryHtml(%s)" % json.dumps(empty),
+            "restoreSummaryHtml(%s)" % json.dumps(dict(self.SUMMARY, changed=True)),
+            "restoreSummaryHtml(%s, true)" % json.dumps(self.SUMMARY))
+        for part in ("<h3>Dit bestand terugzetten?</h3>", "<td>finapp-&lt;b&gt;.db (9,0 MB)</td>",
+                     "<td>4.812</td><td>5.032</td>", "<td>3 januari 2017 – 28 november 2026</td>",
+                     "<td>118, laatste op 29 november 2026</td><td>121, laatste op 23 december 2026</td>",
+                     "<td>12</td><td>14</td>", "<td>1, wordt bij terugzetten omgezet naar versie 2</td><td>2</td>",
+                     "Alle gegevens die nu in FinApp staan, worden vervangen.", "15 minuten geldig",
+                     'class="danger" data-backup="restore">Terugzetten</button>',
+                     'data-backup="cancel">Annuleren</button>'):
+            self.assertIn(part, html)
+        self.assertNotIn("intussen veranderd", html)
+        self.assertIn("<td>0</td><td>5.032</td>", leeg)
+        self.assertIn("<td>–</td>", leeg)
+        self.assertIn("<td>0</td><td>121, laatste", leeg)
+        self.assertIn("<td>2</td><td>2</td>", leeg)
+        self.assertIn("De gegevens in FinApp zijn intussen veranderd.", verouderd)
+        self.assertIn('data-backup="restore" disabled>Terugzetten…</button>', bezig)
+        self.assertIn('data-backup="cancel" disabled>Annuleren</button>', bezig)
+
+    def test_terugzetten_in_het_paneel(self):
+        done = {"ok": True, "filename": "a<b>.db", "backup_path": "/data/finapp.backup-v2-x-voor-terugzetten.db",
+                "backup_size": 12300000, "migrated_from": None, "latest": 2}
+        begin, bezig, fout, gelukt, omgezet, niet_ververst, vak = self.js(
+            "backupPanelHtml({})", "backupPanelHtml({ restore: { busy: 'check' } })",
+            "backupPanelHtml({ restore: { error: 'Kapot <i>bestand</i>' } })",
+            "backupPanelHtml({ restore: { done: %s } })" % json.dumps(done),
+            "backupPanelHtml({ restore: { done: %s } })" % json.dumps(dict(done, migrated_from=1)),
+            "backupPanelHtml({ restore: { done: %s, reloadFailed: true } })" % json.dumps(done),
+            "backupPanelHtml({ restore: { summary: %s } })" % json.dumps(self.SUMMARY))
+        self.assertIn("<h3>Back-up terugzetten</h3>", begin)
+        self.assertIn('<input type="file" id="restore-file" accept=".db,.sqlite,.sqlite3" hidden>', begin)
+        self.assertIn('data-backup="choose">Bestand kiezen…</button>', begin)
+        self.assertIn('data-backup="choose" disabled>Bestand controleren…</button>', bezig)
+        self.assertIn('role="alert">Kapot &lt;i&gt;bestand&lt;/i&gt;</div>', fout)
+        self.assertIn("<strong>Back-up teruggezet</strong>.", gelukt)
+        self.assertIn("FinApp toont nu de gegevens uit a&lt;b&gt;.db.", gelukt)
+        self.assertIn('<span class="mono">/data/finapp.backup-v2-x-voor-terugzetten.db</span> (12,3 MB)', gelukt)
+        self.assertIn("ververs dat dan", gelukt)
+        self.assertNotIn("omgezet naar databaseversie", gelukt)
+        self.assertIn("De back-up is omgezet naar databaseversie 2.", omgezet)
+        self.assertIn("maar het verversen van deze pagina is mislukt. Ververs de pagina.", niet_ververst)
+        self.assertIn("Dit bestand terugzetten?", vak)
+        self.assertNotIn("Bestand kiezen", vak)
+
+    def test_verloop(self):
+        """Kiezen, controleren, bevestigen of annuleren, met fetch en reload() nagebootst."""
+        setup = ("S.tab = 'settings'; S.settingsTab = 'storage'; S.restore = null; __fetches.length = 0;"
+                 "for (const k in __replies) delete __replies[k];"
+                 "let reloads = 0, reloadOk = true; reload = async () => { reloads++; return reloadOk; };"
+                 "const toastText = () => document.querySelector('#toast').textContent;"
+                 "const file = new Blob(['x']); file.name = 'mijn back-up.db';"
+                 "const sum = %s; const ok = (body) => ({ status: 200, body });"
+                 "const sent = () => __fetches.map((f) => [f.path, f.body, f.headers['X-Filename'] || null]);"
+                 % json.dumps(self.SUMMARY))
+        done = {"ok": True, "filename": "x.db", "backup_path": "/data/k.db", "backup_size": 1, "migrated_from": None}
+        cases = {
+            "gelukt": "__replies['/api/restore'] = [ok(%s)];"
+                      "await __fire('click', { dataset: { backup: 'restore' } });"
+                      "return [sent(), reloads, toastText(), S.restore.done.latest, !!S.restore.reloadFailed];"
+                      % json.dumps(done),
+            "niet ververst": "reloadOk = false; __replies['/api/restore'] = [ok(%s)];"
+                             "await __fire('click', { dataset: { backup: 'restore' } });"
+                             "return [reloads, S.restore.reloadFailed];" % json.dumps(done),
+            "verouderd": "__replies['/api/restore'] = [{ status: 409, body: Object.assign({}, sum, { token: 't1',"
+                         " error: 'Veranderd', reason: 'restore_changed', live: Object.assign({}, sum.live,"
+                         " { transactions: 5033 }) }) }];"
+                         "await __fire('click', { dataset: { backup: 'restore' } });"
+                         "return [S.restore.summary.changed, S.restore.summary.token, S.restore.summary.live.transactions,"
+                         " reloads, __el('#tab-settings').includes('intussen veranderd')];",
+            "vervangen, controle mislukt": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Teruggezet <b>maar</b>',"
+                                           " reason: 'restore_replaced_check_failed' } }];"
+                                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                                           "return [S.restore, reloads];",
+            "niets veranderd": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Mislukt', code: 'ABC234' } }];"
+                               "await __fire('click', { dataset: { backup: 'restore' } });"
+                               "return [S.restore, reloads];",
+            "annuleren": "await __fire('click', { dataset: { backup: 'cancel' } });"
+                         "return [sent(), S.restore];",
+        }
+        exprs = ["(async () => {" + setup +
+                 "__replies['/api/restore/check'] = [ok(sum)];"
+                 "await __fire('change', { id: 'restore-file', files: [file] });"
+                 "return [sent(), S.restore.summary.token, __el('#tab-settings').includes('Dit bestand terugzetten?')];})()"]
+        exprs += ["(async () => {" + setup + "S.restore = { summary: sum };" + c + "})()" for c in cases.values()]
+        out = dict(zip(["kiezen"] + list(cases), self.js(*exprs)))
+        self.assertEqual(out["kiezen"], [[["/api/restore/check", "(bestand)", "mijn%20back-up.db"]], "t0", True])
+        self.assertEqual(out["gelukt"], [[["/api/restore", {"action": "confirm", "token": "t0"}, None]], 1,
+                                         "Back-up teruggezet", 2, False])
+        self.assertEqual(out["niet ververst"], [1, True])
+        self.assertEqual(out["verouderd"], [True, "t1", 5033, 0, True])
+        self.assertEqual(out["vervangen, controle mislukt"], [{"error": "Teruggezet <b>maar</b>"}, 1])
+        self.assertEqual(out["niets veranderd"], [{"error": "Mislukt"}, 0])
+        self.assertEqual(out["annuleren"], [[["/api/restore", {"action": "cancel", "token": "t0"}, None]], {}])
 
 if __name__ == "__main__":
     unittest.main()

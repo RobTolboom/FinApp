@@ -2379,7 +2379,7 @@ function settingsStorage() {
               : "Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait."}
         De hash hoort bij de code waarmee FinApp is gestart; herstart FinApp na bijwerken.</p>
     </div>
-    ${backupPanelHtml({ busy: S.backupBusy, error: S.backupError })}`;
+    ${backupPanelHtml({ busy: S.backupBusy, error: S.backupError, restore: S.restore })}`;
 }
 
 /* ---------- Back-up (#17). Zuivere functies, zodat ze zonder fetch te testen zijn. */
@@ -2396,7 +2396,71 @@ function backupPanelHtml(state) {
         Deel het niet en bewaar het niet onversleuteld in de cloud.</div>
       <button class="primary" data-backup="download"${st.busy ? " disabled" : ""}>${st.busy ? "Back-up maken…" : "Back-up downloaden"}</button>
       ${st.error ? `<div class="notice" role="alert" style="margin:14px 0 0">${esc(st.error)}</div>` : ""}
+      ${restorePanelHtml(st.restore)}
     </div>`;
+}
+
+/* Terugzetten (#17, deel 2). r: { busy: "check" | "confirm", summary, error, done, reloadFailed }. */
+function restorePanelHtml(r) {
+  r = r || {};
+  if (r.summary) return restoreSummaryHtml(r.summary, r.busy === "confirm");
+  return `
+      <h3>Back-up terugzetten</h3>
+      ${r.done ? restoreDoneHtml(r.done, r.reloadFailed) : ""}
+      ${r.error ? `<div class="notice" role="alert">${esc(r.error)}</div>` : ""}
+      <p class="muted" style="font-size:13px;margin-top:0">Vervangt alle gegevens in FinApp door die uit een eerder
+        gedownloade back-up. Vlak daarvoor bewaart de app zelf een kopie van de huidige gegevens naast de database.
+        Je wachtwoord en de manier waarop de app bereikbaar is, veranderen niet.</p>
+      <input type="file" id="restore-file" accept=".db,.sqlite,.sqlite3" hidden>
+      <button data-backup="choose"${r.busy ? " disabled" : ""}>${r.busy ? "Bestand controleren…" : "Bestand kiezen…"}</button>`;
+}
+
+const fmtMB = (n) => `${NUM1.format(n / 1e6)} MB`;
+const fmtLong = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${+d} ${MONTHS_FULL[+m - 1]} ${y}`; };
+
+// s: het antwoord van /api/restore/check, met changed na restore_changed
+function restoreSummaryHtml(s, busy) {
+  const n = (x) => new Intl.NumberFormat("nl-NL").format(x);
+  const period = (x) => (x.transactions ? `${fmtLong(x.from)} – ${fmtLong(x.to)}` : "–");
+  const imports = (x) => (x.imports && x.last_import ? `${n(x.imports)}, laatste op ${fmtLong(x.last_import)}` : n(x.imports));
+  const version = (x, live) => (live || x.version === s.latest ? String(x.version)
+    : `${x.version}, wordt bij terugzetten omgezet naar versie ${s.latest}`);
+  const rows = [
+    ["Bestandsnaam", `${esc(s.filename)} (${fmtMB(s.size)})`, ""],
+    ["Transacties", n(s.file.transactions), n(s.live.transactions)],
+    ["Periode", period(s.file), period(s.live)],
+    ["Imports", imports(s.file), imports(s.live)],
+    ["Eigen regels", n(s.file.own_rules), n(s.live.own_rules)],
+    ["Databaseversie", version(s.file), version(s.live, true)],
+  ];
+  return `
+      <div class="restore-box">
+        <h3>Dit bestand terugzetten?</h3>
+        ${s.changed ? `<div class="notice" role="alert">De gegevens in FinApp zijn intussen veranderd. Kijk de
+          samenvatting opnieuw na en bevestig nog een keer.</div>` : ""}
+        <table class="compact">
+          <tr><th></th><th>In het bestand</th><th>Nu in FinApp</th></tr>
+          ${rows.map(([k, a, b]) => `<tr><td class="muted">${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}
+        </table>
+        <div class="notice" style="margin:14px 0 8px">Alle gegevens die nu in FinApp staan, worden vervangen. Wat je na
+          het maken van deze back-up hebt ingevoerd of geïmporteerd, staat daarna alleen nog in de kopie die de app vlak
+          voor het terugzetten maakt.</div>
+        <p class="muted" style="font-size:13px">Eigen rekeningen, het woongebied en de andere instellingen in de app
+          komen uit de back-up. Deze controle blijft 15 minuten geldig.</p>
+        <div class="row">
+          <button class="danger" data-backup="restore"${busy ? " disabled" : ""}>${busy ? "Terugzetten…" : "Terugzetten"}</button>
+          <button data-backup="cancel"${busy ? " disabled" : ""}>Annuleren</button>
+        </div>
+      </div>`;
+}
+
+function restoreDoneHtml(d, reloadFailed) {
+  return `<div class="notice info" role="status"><strong>Back-up teruggezet</strong>${reloadFailed
+    ? ", maar het verversen van deze pagina is mislukt. Ververs de pagina." : "."}
+    FinApp toont nu de gegevens uit ${esc(d.filename)}. De gegevens van daarvoor staan in
+    <span class="mono">${esc(d.backup_path)}</span> (${fmtMB(d.backup_size)}); de app gooit die kopie niet weg.
+    Heb je FinApp nog in een ander venster of op een ander apparaat open, ververs dat dan.
+    ${d.migrated_from != null ? `De back-up is omgezet naar databaseversie ${esc(d.latest)}.` : ""}</div>`;
 }
 
 // De bestandsnaam uit Content-Disposition (filename="…"); anders
@@ -2432,6 +2496,56 @@ async function downloadBackup() {
     S.backupBusy = false;
     renderStorageIfOpen();
   }
+}
+
+// De melding van de server; die zegt al of er iets veranderd is en waar de kopie staat.
+function restoreErrorText(err) {
+  return (err && err.message) || "Het terugzetten is mislukt.";
+}
+
+function setRestore(r) {
+  S.restore = r;
+  renderStorageIfOpen();
+}
+
+async function checkRestoreFile(file) {
+  if (!file || (S.restore && S.restore.busy)) return;
+  setRestore({ busy: "check" });
+  try {
+    setRestore({ summary: await api("/api/restore/check", file, { "X-Filename": encodeURIComponent(file.name) }) });
+  } catch (err) {
+    setRestore({ error: restoreErrorText(err) });
+  }
+}
+
+async function confirmRestore() {
+  const sum = S.restore && S.restore.summary;
+  if (!sum || S.restore.busy) return;
+  setRestore({ summary: sum, busy: "confirm" });
+  let res;
+  try {
+    res = await api("/api/restore", { action: "confirm", token: sum.token });
+  } catch (err) {
+    const reason = (err.data || {}).reason;
+    if (reason === "restore_changed") return setRestore({ summary: Object.assign({}, err.data, { changed: true }) });
+    setRestore({ error: restoreErrorText(err) });
+    // misschien wel vervangen: dan hoort deze pagina de gegevens van nu te tonen
+    if (reason === "restore_replaced_check_failed" || reason === "restore_uncertain") await reload().catch(() => {});
+    return;
+  }
+  // de pagina die terugzette, laadt zelf alles opnieuw, met het nieuwe generatietoken
+  S.restore = { done: Object.assign({ latest: sum.latest }, res) };
+  toast("Back-up teruggezet");
+  let ok = false;
+  try { ok = await reload(); } catch (err) { /* hieronder gemeld */ }
+  if (!ok) setRestore(Object.assign({}, S.restore, { reloadFailed: true }));
+}
+
+function cancelRestore() {
+  const sum = S.restore && S.restore.summary;
+  if (!sum || S.restore.busy) return;
+  setRestore({});
+  api("/api/restore", { action: "cancel", token: sum.token }).catch(() => {});   // het bestand verloopt anders vanzelf
 }
 
 function renderStorageIfOpen() {
@@ -2576,6 +2690,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
     else if (b.dataset.settab) {
       S.settingsTab = b.dataset.settab; S.backupError = null;
+      if (S.restore && !S.restore.busy && !S.restore.summary) S.restore = null;   // de melding staat tot een ander tabblad
       S.errorLogSeq = (S.errorLogSeq || 0) + 1;        // een lopend antwoord hoort bij het vorige subtabblad
       renderSettings();
       if (S.settingsTab === "errors") await loadErrorLog();
@@ -2584,6 +2699,9 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.errlog === "clear") await clearErrorLog();
     else if (b.dataset.boot) await boot();
     else if (b.dataset.backup === "download") await downloadBackup();
+    else if (b.dataset.backup === "choose") { const f = $("#restore-file"); f.value = ""; f.click(); }
+    else if (b.dataset.backup === "restore") await confirmRestore();
+    else if (b.dataset.backup === "cancel") cancelRestore();
     else if (b.dataset.ruleadd) openRuleForm({ id: null, pattern: "", category: "", sign: "", source: "" });
     else if (b.dataset.ruleedit) {
       const r = (S.data.own_rules || []).find((x) => x.id === +b.dataset.ruleedit);
@@ -2775,6 +2893,7 @@ document.addEventListener("change", async (e) => {
   const f = S.txFilter;
   try {
     if (el.id === "period") { S.period = el.value; render(); }
+    else if (el.id === "restore-file") await checkRestoreFile(el.files && el.files[0]);
     else if (el.id === "f-cat") { f.cat = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-source") { f.source = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-flow") { f.flow = el.value; f.limit = 300; renderTx(); }
