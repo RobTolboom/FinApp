@@ -12,11 +12,36 @@ import hashlib
 import io
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime
 
 
 class ImportFout(Exception):
     pass
+
+
+# Datums (#124): precies JJJJ-MM-DD met de cijfers 0-9, een datum die bestaat
+# en tussen DATE_MIN en DATE_MAX ligt. Dezelfde regel als bij het terugzetten
+# van een back-up; ook de hypotheek gebruikt deze grenzen.
+DATE_MIN, DATE_MAX = date(1900, 1, 1), date(2200, 12, 31)
+_STRICT_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def strict_date(s):
+    """s als date bij precies JJJJ-MM-DD die echt bestaat, anders None. Op elke
+    Python-versie gelijk: vanaf 3.11 neemt fromisoformat ook 20261224 en
+    weekdatums aan. De grenzen controleert de aanroeper (zie valid_date)."""
+    if not isinstance(s, str) or not _STRICT_DATE_RE.fullmatch(s):
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def valid_date(s):
+    """Of s een datum is volgens strict_date, tussen DATE_MIN en DATE_MAX."""
+    d = strict_date(s)
+    return d is not None and DATE_MIN <= d <= DATE_MAX
 
 
 def _tx(**kw):
@@ -171,9 +196,13 @@ def parse_camt053(data):
         return (x.text or "").strip() if x is not None and x.text else ""
 
     def camt_date(el, path):
-        """Datum uit Dt, of het datumdeel van DtTm als de bank een tijdstip meelevert."""
+        """Datum uit Dt, of het datumdeel van DtTm als de bank een tijdstip
+        meelevert. "" als er niets in de vorm van een datum staat; None als het
+        datumdeel die vorm heeft maar geen geldige datum is (#124)."""
         d = t(el, path + "/c:Dt") or t(el, path + "/c:DtTm")[:10]
-        return d[:10] if _ISO_DATE_RE.match(d) else ""
+        if not _ISO_DATE_RE.match(d):
+            return ""
+        return d[:10] if valid_date(d[:10]) else None
 
     def part_cents(det, entry_sign, entry_cents):
         """Eigen bedrag in centen van één onderdeel van een verzamelboeking, met
@@ -216,7 +245,11 @@ def parse_camt053(data):
             if sign == "DBIT":
                 cents = -cents
             reversal = t(ntry, "c:RvslInd") in ("true", "1")   # xs:boolean
-            bookdate = camt_date(ntry, "c:BookgDt") or camt_date(ntry, "c:ValDt")
+            # Alleen zonder boekdatum de valutadatum: een onmogelijke boekdatum
+            # weigeren we, zodat de uid (met bookdate) niet ongemerkt verandert (#124).
+            bookdate = camt_date(ntry, "c:BookgDt")
+            if bookdate == "":
+                bookdate = camt_date(ntry, "c:ValDt")
             if not bookdate:
                 raise ImportFout("Een boeking op rekening %s heeft geen leesbare boekdatum; "
                                  "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN"))
@@ -256,8 +289,9 @@ def parse_camt053(data):
                     description = ("%s  Betalingskenmerk %s" % (rmt, ref)).strip()
 
                 # Werkelijke transactiedatum bij pinbetalingen
+                # (niet in de uid); een onmogelijke DD:-datum wordt de boekdatum (#124)
                 dd = _DD_RE.search(rmt)
-                date = dd.group(1) if dd else bookdate
+                date = dd.group(1) if dd and valid_date(dd.group(1)) else bookdate
 
                 tx_type = _VL_CODES.get(code, "")
                 if not tx_type:
@@ -408,20 +442,28 @@ def _parse_amex_csv(data):
     rows, old_rows = list(reader), list(legacy)
     if len(rows) != len(old_rows):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
-    pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
-    slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
+    # met het regelnummer voor meldingen: de kopregel is regel 1
+    pairs = [(n, row, old) for n, (row, old) in enumerate(zip(rows, old_rows), 2) if row.get("Datum")]
+    slash_format = _amex_date_format(row["Datum"].strip() for _, row, _ in pairs)
     refs = {}
-    for _, old in pairs:
+    for _, _, old in pairs:
         r = (old.get("Referentie") or "").strip().strip("'\"")
         refs[r] = refs.get(r, 0) + 1
     txs = []
     seen = {}
-    for row, old in pairs:
+    for n, row, old in pairs:
         datum = row["Datum"].strip()
         try:
-            date = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date().isoformat()
+            day = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date()
         except ValueError:
             raise ImportFout("Datum '%s' is niet te lezen; het bestand is niet geïmporteerd." % datum)
+        if not DATE_MIN <= day <= DATE_MAX:
+            raise ImportFout("Datum '%s' ligt niet tussen %s en %s; het bestand is niet geïmporteerd."
+                             % (datum, DATE_MIN.year, DATE_MAX.year))
+        date = day.isoformat()
+        # Een regel zonder bedrag is geen € 0 (#124); een expliciet 0,00 mag wel.
+        if not (row.get("Bedrag") or "").replace("€", "").strip():
+            raise ImportFout("Regel %d heeft geen bedrag; het bestand is niet geïmporteerd." % n)
         # Amex: positief = uitgave, negatief = betaling/creditering
         cents = -_amount(row.get("Bedrag"))
         desc = (row.get("Omschrijving") or "").strip()
@@ -491,6 +533,8 @@ def camt_balances(data):
                 if el is not None and _ISO_DATE_RE.match((el.text or "").strip()):
                     day = el.text.strip()[:10]
                     break
+            if not valid_date(day):     # ook een onmogelijke datum (#124)
+                day = ""
             # Een saldo is alleen een ijkpunt: is het niet te lezen of niet in
             # euro, dan slaan we het over en gaan de boekingen gewoon door.
             if not kind or not day or amt is None or (amt.get("Ccy") or "EUR").upper() != "EUR":
