@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     uid TEXT PRIMARY KEY, source TEXT, account TEXT, date TEXT, amount INTEGER,
     counterparty TEXT, counterparty_iban TEXT, description TEXT, tx_type TEXT,
     creditor_id TEXT, mandate_id TEXT, cardholder TEXT, foreign_amt TEXT,
-    merchant_key TEXT, import_id INTEGER, country TEXT DEFAULT ''
+    merchant_key TEXT, import_id INTEGER, country TEXT DEFAULT '',
+    reversal INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_tx_date ON transactions(date);
 CREATE TABLE IF NOT EXISTS imports (
@@ -475,7 +476,17 @@ def _migrate_2(c):
         c.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("renamed_categories", json.dumps(renamed)))
 
 
-MIGRATIONS = [_migrate_1, _migrate_2]
+def _migrate_3(c):
+    """Kolom reversal (#153): 1 voor een terugboeking (RvslInd in CAMT.053),
+    zodat de indeling de richting van de oorspronkelijke boeking kan nemen.
+    Bestaande transacties krijgen 0: RvslInd is nooit opgeslagen, dus een
+    eerder ingelezen terugboeking is niet meer te herkennen."""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(transactions)")}
+    if "reversal" not in cols:
+        c.execute("ALTER TABLE transactions ADD COLUMN reversal INTEGER NOT NULL DEFAULT 0")
+
+
+MIGRATIONS = [_migrate_1, _migrate_2, _migrate_3]
 # Een nieuwe omzetting vraagt ook (#17): een regel in REQUIRED_TABLES, en
 # breidt AUTH_WORK uit als ze een handeling of functie gebruikt die daar
 # nog niet in staat (de hersteltest in tests/test_backup.py merkt dat op).
@@ -1046,7 +1057,8 @@ class Store:
             cat, why = cz.categorize(t)
             ref = cz.decided.get(t["uid"])
             if cat not in kind_of:
-                cat, why, ref = ("Overige inkomsten" if t["amount"] > 0 else "Overig"), "onbekende categorie", None
+                cat, why, ref = ("Overige inkomsten" if engine.rule_direction(t) == "in" else "Overig"), \
+                    "onbekende categorie", None
             by_uid[t["uid"]] = (cat, why, ref)
         # Amex-aflossingen uit een periode waarvan geen Amex-transacties zijn
         # geïmporteerd, tellen als ongespecificeerde uitgave (anders ontbreken
@@ -1621,15 +1633,19 @@ class Store:
                     c.execute(
                         "INSERT INTO transactions (uid, source, account, date, amount, counterparty,"
                         " counterparty_iban, description, tx_type, creditor_id, mandate_id, cardholder,"
-                        " foreign_amt, merchant_key, import_id, country)"
-                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        " foreign_amt, merchant_key, import_id, country, reversal)"
+                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (t["uid"], t["source"], t["account"], t["date"], t["amount"], t["counterparty"],
                          t["counterparty_iban"], t["description"], t["tx_type"], t["creditor_id"],
                          t["mandate_id"], t["cardholder"], t["foreign"], t["merchant_key"], imp_id,
-                         t.get("country", "")))
+                         t.get("country", ""), 1 if t.get("reversal") else 0))
                     added += 1
                 except sqlite3.IntegrityError:
                     dup += 1
+                    # een terugboeking die vóór #153 is ingelezen, krijgt bij opnieuw
+                    # inlezen alsnog de vlag; alleen van 0 naar 1, de rest van de rij blijft
+                    if t.get("reversal"):
+                        c.execute("UPDATE transactions SET reversal=1 WHERE uid=? AND reversal=0", (t["uid"],))
             if added:
                 c.execute("UPDATE imports SET added=?, duplicates=? WHERE id=?", (added, dup, imp_id))
             else:
@@ -1798,11 +1814,12 @@ RESTORE_MAX_OBJECTS = 200           # tabellen en indexen; FinApp maakt er zelf 
 _FIRST_TABLES = ("transactions", "imports", "tx_overrides", "merchant_rules", "recurring_overrides",
                  "categories", "settings", "tx_flags", "vacations", "balances", "assets", "valuations",
                  "labels", "tx_labels", "mortgage_parts", "mortgage_rates", "mortgage_corrections")
-REQUIRED_TABLES = [("transactions",), _FIRST_TABLES, _FIRST_TABLES]
+REQUIRED_TABLES = [("transactions",), _FIRST_TABLES, _FIRST_TABLES, _FIRST_TABLES]
 # (tabel, kolom) die na de omzettingen een ander type of een andere
 # primaire sleutel mag hebben dan in de eigen SCHEMA. Leeg: bij het bouwen
 # getoetst aan elke versie van SCHEMA in git (aa832aa, dbd9cc5, 5006894,
-# d6b8013), en daar wijkt na _migrate_1 geen kolom af.
+# d6b8013), en daar wijkt na _migrate_1 geen kolom af. _migrate_3 voegt
+# transactions.reversal toe met hetzelfde type als in SCHEMA (#153).
 HISTORICAL_COLUMN_EXCEPTIONS = frozenset()
 
 # Waarden die de app nodig heeft, bovenop de controle op type per kolom.
@@ -1818,8 +1835,9 @@ MAX_INT = 2 ** 53 - 1      # het grootste gehele getal dat JavaScript exact kent
 # veiligheid vraagt, zodat een back-up met oudere waarden (vóór #65) terug kan.
 # De looptijd begrenst de rekenlus van mortgage.schedule. Een andere kolom met
 # gehele getallen ligt tussen -MAX_INT en MAX_INT, een id (de naam eindigt op
-# id) tussen 0 en MAX_INT. Kleur en soort heeft de app nooit anders opgeslagen.
-VALUE_RULES = {("mortgage_parts", "term_months"): (1, 1200),
+# id) tussen 0 en MAX_INT. Kleur en soort heeft de app nooit anders opgeslagen,
+# reversal is altijd 0 of 1 (#153).
+VALUE_RULES = {("mortgage_parts", "term_months"): (1, 1200), ("transactions", "reversal"): (0, 1),
                ("mortgage_parts", "rate"): (-100, 100), ("mortgage_rates", "rate"): (-100, 100),
                ("labels", "color"): "%s NOT GLOB '#" + "[0-9a-fA-F]" * 6 + "'",
                ("assets", "side"): "coalesce(%s NOT IN ('bezit', 'schuld'), 1)"}

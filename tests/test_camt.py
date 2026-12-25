@@ -298,6 +298,25 @@ class Terugboeking(unittest.TestCase):
         (t,) = parse(doc([self.incasso("CRDT", "<RvslInd>0</RvslInd>")]))
         self.assertEqual((t["amount"], t["counterparty"]), (10000, "Rekeninghouder Demo"))
 
+    def test_terugboeking_krijgt_de_vlag(self):
+        # #153: RvslInd true of 1 geeft reversal 1; het type blijft dat van de boeking
+        for extra, flag in ((self.RVSL, 1), ("<RvslInd>1</RvslInd>", 1), ("<RvslInd>false</RvslInd>", 0),
+                            ("<RvslInd>0</RvslInd>", 0), ("", 0)):
+            with self.subTest(extra=extra):
+                (t,) = parse(doc([self.incasso("CRDT", extra)]))
+                self.assertEqual((t["reversal"], t["tx_type"]), (flag, "incasso"))
+
+    def test_vlag_zit_niet_in_de_uid(self):
+        # #153: de vlag verandert de hash-invoer niet; incasso en terugboeking
+        # houden de uid die ze sinds #127 hebben
+        heen, terug = parse(doc([self.incasso("DBIT"), self.incasso("CRDT", self.RVSL)]))
+        base = (IBAN, "2026-03-05")
+        self.assertEqual(heen["uid"], "bank:" + parsers._hash(*base + (-10000, "Waterbedrijf Voorbeeld",
+                                                                      "Termijn maart", "E9")))
+        self.assertEqual(terug["uid"], "bank:" + parsers._hash(*base + (10000, "Waterbedrijf Voorbeeld",
+                                                                       "Termijn maart", "E9")))
+        self.assertEqual((heen["reversal"], terug["reversal"]), (0, 1))
+
     def test_afschrijving_met_terugboeking_is_negatief(self):
         (t,) = parse(doc([ntry(ind="DBIT", extra=self.RVSL)]))
         self.assertEqual(t["amount"], -1000)
@@ -361,6 +380,7 @@ class Terugboeking(unittest.TestCase):
                          [("Winkel A", 1000), ("Winkel B", 2000)])
         self.assertEqual([a["amount"] + b["amount"] for a, b in zip(heen, terug)], [0, 0])
         self.assertEqual([t["merchant_key"] for t in heen], [t["merchant_key"] for t in terug])
+        self.assertEqual([t["reversal"] for t in heen + terug], [0, 0, 1, 1])     # #153: elk onderdeel
 
     def test_verzamelboeking_met_terugboeking_en_onderdeel_met_eigen_teken(self):
         # Oorspronkelijk: per saldo € 10 af, waarvan € 30 af aan Winkel A en
