@@ -461,6 +461,34 @@ def _migrate_2(c):
 
 MIGRATIONS = [_migrate_1, _migrate_2]
 
+
+class MigratieFout(Exception):
+    """Omzetting naar version is mislukt en teruggedraaid; cause is de oorspronkelijke fout."""
+
+    def __init__(self, version, cause):
+        super().__init__("%s: %s" % (type(cause).__name__, cause))
+        self.version = version
+        self.cause = cause
+
+
+def apply_migrations(c, version):
+    """SCHEMA en daarna de omzettingen vanaf version, elk in een eigen
+    transactie (c met isolation_level=None). Bij het starten en bij het
+    terugzetten van een back-up (#17). Mislukt een omzetting, dan wordt die
+    teruggedraaid en volgt MigratieFout."""
+    c.executescript(SCHEMA)
+    for v in range(version + 1, len(MIGRATIONS) + 1):
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            MIGRATIONS[v - 1](c)
+            c.execute("PRAGMA user_version = %d" % v)
+            c.execute("COMMIT")
+        except Exception as e:
+            if c.in_transaction:
+                c.execute("ROLLBACK")
+            raise MigratieFout(v, e) from e
+
+
 MORTGAGE_CAT = "Huur & hypotheek"   # waar de hypotheektermijn onder valt (#95)
 
 HOME_NAME_MAX = 40      # tekens in een plaatsnaam van het woongebied
@@ -625,20 +653,13 @@ class Store:
             if version < latest:
                 self.backup_path = self._backup(c, version)
                 self.migrated_from = version
-            c.executescript(SCHEMA)
-            for v in range(version + 1, latest + 1):
-                c.execute("BEGIN IMMEDIATE")
-                try:
-                    MIGRATIONS[v - 1](c)
-                    c.execute("PRAGMA user_version = %d" % v)
-                    c.execute("COMMIT")
-                except Exception as e:
-                    if c.in_transaction:
-                        c.execute("ROLLBACK")
-                    raise DatabaseFout(
-                        "Het omzetten van de database naar versie %d is mislukt (%s: %s). De database is "
-                        "niet gewijzigd en staat nog op versie %d. Back-up: %s"
-                        % (v, type(e).__name__, e, v - 1, self.backup_path)) from e
+            try:
+                apply_migrations(c, version)
+            except MigratieFout as e:
+                raise DatabaseFout(
+                    "Het omzetten van de database naar versie %d is mislukt (%s). De database is "
+                    "niet gewijzigd en staat nog op versie %d. Back-up: %s"
+                    % (e.version, e, e.version - 1, self.backup_path)) from e.cause
         finally:
             c.close()
 
@@ -714,14 +735,20 @@ class Store:
                     "sudo chown %d:%d %s" % (uid, gid, " ".join(shlex.quote(str(f)) for f in files)))
         return "%s %s" % (what, hint)
 
+    def backup_names(self, version, suffix=""):
+        """Namen voor een kopie naast de database, op volgorde van voorkeur:
+        <stam>.backup-v<versie>-<JJJJMMDD-uummss><suffix>.db, daarna met -2,
+        -3, ... (de migratieback-up en de kopie vóór terugzetten, #17)."""
+        base = "%s.backup-v%d-%s%s" % (self.path.stem, version, self.now().strftime("%Y%m%d-%H%M%S"), suffix)
+        yield self.path.with_name(base + ".db")
+        n = 2
+        while True:
+            yield self.path.with_name("%s-%d.db" % (base, n))
+            n += 1
+
     def _backup(self, c, version):
         """Kopie van de database naast het origineel; geeft het pad terug."""
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        target = self.path.with_name("%s.backup-v%d-%s.db" % (self.path.stem, version, stamp))
-        n = 1
-        while target.exists():
-            n += 1
-            target = self.path.with_name("%s.backup-v%d-%s-%d.db" % (self.path.stem, version, stamp, n))
+        target = next(t for t in self.backup_names(version) if not t.exists())
         try:
             dst = sqlite3.connect(str(target))
             try:
@@ -1881,6 +1908,11 @@ def accepts_gzip(header):
     return q is not None and q > 0
 
 
+def encode_data(d):
+    """Het antwoord van /api/data als bytes; ook voor de leesproef bij terugzetten (#17)."""
+    return json.dumps(d, ensure_ascii=False).encode("utf-8")
+
+
 class DataCache:
     """Het laatst berekende antwoord van GET /api/data, bewaard als JSON- en
     gzip-bytes, tot er iets verandert (#45).
@@ -1977,7 +2009,7 @@ class DataCache:
                 return hit
             d = self.store.data(today=today)
             d.update(self.extra)
-            raw = json.dumps(d, ensure_ascii=False).encode("utf-8")
+            raw = encode_data(d)
             gz = _gzip(raw)
             self.computed += 1
             # alleen bewaren als er tijdens het rekenen niets veranderd is
