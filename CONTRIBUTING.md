@@ -141,8 +141,9 @@ Wat het script doet:
 - **Namen, omschrijvingen, kenmerken en adressen.** Elk woord wordt een vast
   nepwoord van dezelfde lengte: letters blijven letters in dezelfde hoofd- of
   kleine letter, cijfers blijven cijfers. Dezelfde tegenpartij krijgt zo
-  steeds dezelfde nepnaam. Losse letters en getallen tot drie cijfers
-  schuiven een vast aantal plaatsen op.
+  steeds dezelfde nepnaam. Losse letters en getallen tot drie cijfers gaan
+  door een vaste, door elkaar gehusselde tabel, zodat de afstanden tussen
+  getallen niet bewaard blijven.
 - **Markeringen** die de import nodig heeft, blijven alleen op hun plek
   staan: `BEA Nr`, `GEA Nr`, `DD:` voor een datum, en labels zoals `/TRTP/`
   tussen schuine strepen.
@@ -187,8 +188,10 @@ maand, en kijk het resultaat altijd zelf na voordat je het deelt.
 Verder:
 
 - **De datumverschuiving is niet geheim.** Er zijn maar 131 mogelijkheden,
-  dus één bekende datum verraadt haar. Ook de opschuiving van losse letters
-  verraadt zich met één bekend voorbeeld.
+  dus één bekende datum verraadt haar.
+- **Korte getallen en losse letters.** Een bekend voorbeeld verraadt alleen
+  dat ene getal of die ene letter, niet de rest. Wel krijgt hetzelfde korte
+  getal overal hetzelfde nepgetal.
 - **Categorieën.** De herkenning van categorieën werkt niet op de uitvoer,
   omdat de namen vervangen zijn.
 - **Kalendermaanden.** Afschriften lopen na het verschuiven niet meer per

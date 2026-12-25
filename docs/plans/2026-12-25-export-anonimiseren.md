@@ -181,9 +181,16 @@ bestanden vallen erbuiten. De productiecode mocht per saldo niet groeien.
 - **Garanties.** Groepering, datumverschuiving en saldoketen gelden binnen
   één run met alle bestanden samen; de saldocontrole loopt over alle
   bestanden, in de volgorde van de keten. Zijn de nepwoorden op, dan breekt
-  het script af. Losse letters en getallen tot drie cijfers schuiven
-  daarvoor een vast aantal plaatsen op, zodat die kleine ruimte nooit
-  opraakt.
+  het script af. Losse letters en getallen tot drie cijfers gaan daarvoor
+  door een vaste permutatie per soort en lengte (samen 1.136 waarden), zodat
+  die kleine ruimte nooit opraakt. De volgorde komt uit een HMAC met de
+  sleutel; elk vast punt wordt met het volgende geruild. Een verschuiving
+  zou de afstanden bewaren: bij `06-12-34-56-78` verraadt dan één bekend
+  groepje het hele nummer.
+- **Bewaarde markeringen.** Een veld met alleen `BEA Nr` of `/TRTP/` blijft
+  gelijk, en de lekcontrole ziet dat niet meer als lek.
+- **Melding.** Na een fout tijdens de rapportage zegt het script dat de
+  uitvoer al geschreven was.
 - **Documentatie.** De verschuiving heet niet meer geheim: er zijn 131
   mogelijkheden.
 
