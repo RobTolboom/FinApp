@@ -81,6 +81,7 @@ function applyData(seq, data) {
   if (S.data && S.data.generation !== data.generation) {
     S.ruleForm = S.ruleFormShown = S.bulkLabel = S.editAsset = S.editPart = S.partDetail = null;
     S.sel = new Set(); S.mMatchDraft = undefined;
+    S.mSettings = S.mQueue = undefined; S.mPending = 0;      // de wachtrij van saveMortgageSettings
   }
   S.data = data;
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
@@ -1241,19 +1242,22 @@ function mortgageMatchNote(pattern) {
    verzoek een nieuwere keuze niet overschrijft. Een geslaagd verzoek zet de
    verzonden waarden meteen in S.data.settings, nog vóór de reload: een
    wijziging terwijl die loopt, begint dan bij de laatst opgeslagen stand.
-   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen. */
+   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen.
+   Elk verzoek gaat met het generatietoken van het moment van klikken (#17):
+   na een terugzetting krijgt een wachtend verzoek 409 en verandert er niets. */
 function saveMortgageSettings(change) {
   const st = S.data.settings || {};
+  const token = S.data.generation, current = () => S.data && S.data.generation === token;
   S.mSettings = Object.assign(S.mSettings || { split: !!st.mortgage_split, match: st.mortgage_match || "" }, change);
   S.mPending = (S.mPending || 0) + 1;
   const run = () => {
     const body = Object.assign({ action: "settings" }, S.mSettings);
-    return api("/api/mortgage", body).then((r) => {
-      Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
+    return api("/api/mortgage", body, token ? { "X-FinApp-Generation": token } : {}).then((r) => {
+      if (current()) Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
       return r;
     });
   };
-  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (!--S.mPending) S.mSettings = undefined; });
+  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (current() && !--S.mPending) S.mSettings = undefined; });
   S.mQueue = p.catch(() => {});
   return p;
 }

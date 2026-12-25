@@ -728,6 +728,28 @@ class VermogenPosten(JSTestCase):
         self.assertIn('placeholder="Bijv. Beleggingsrekening"', panel)
 
 
+class VermogenGeneratie(JSTestCase):
+    """#17: een verzoek in de wachtrij van saveMortgageSettings gaat met het
+    token van het moment van klikken, ook als het token intussen wisselt;
+    het antwoord verandert S.data.settings dan niet, en de wachtrij is leeg."""
+
+    def test_wachtrij_houdt_het_oude_token(self):
+        expr = ("(async () => {" + NW_RESET +
+                "render = () => {}; buildPeriodSelect = () => {};"
+                "S.data.generation = 'oud'; const first = later();"
+                "__replies['/api/mortgage'] = [first, ok({ ok: true })];"
+                "const a = saveMortgageSettings({ split: false }), b = saveMortgageSettings({ match: 'LENING' });"
+                "await flush();"
+                "S.reloadSeq = 1; applyData(1, Object.assign({}, S.data, { generation: 'nieuw',"
+                " settings: Object.assign({}, S.data.settings) }));"
+                "const queue = [S.mSettings ?? null, S.mPending, S.mQueue ?? null];"
+                "first.done(ok({ ok: true })); await a; await b; await flush();"
+                "return [__fetches.filter((f) => f.path === '/api/mortgage').map((f) => f.headers['X-FinApp-Generation']),"
+                " S.data.settings.mortgage_split, S.data.settings.mortgage_match, queue, S.mPending]; })()")
+        out = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(out, [["oud", "oud"], True, "HYPOTHE", [None, 0, None], 0])
+
+
 class VermogenVerwijderen(JSTestCase):
     """#138: een waarde, renteherziening, correctie of vakantie verwijder je
     pas na een vraag die noemt wat er weggaat; daarna volgt een melding."""
