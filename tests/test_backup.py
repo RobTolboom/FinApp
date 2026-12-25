@@ -1302,6 +1302,8 @@ class Bevestigen(RestoreBase):
                          (200, {"ok": True}))
         self.assertEqual(rows(self.db, "SELECT count(*) FROM error_log"), [(0,)])
         self.assertEqual(token(), new)
+        # ook in het foutenlog, voor een pagina waarvan /api/data mislukte
+        self.assertEqual(json.loads(self.get(self.port, app.ERRORS_ROUTE)[2])["generation"], new)
 
     def test_ruimte_bij_bevestigen(self):
         mb = 1000 * 1000

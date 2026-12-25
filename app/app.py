@@ -2934,7 +2934,9 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 return self._send_backup()
             if path == ERRORS_ROUTE:
                 try:
-                    return self._prepare(200, {"errors": store.errors.list(), "max": ERROR_LOG_MAX})
+                    # het token (#17) ook hier: na een mislukte start is er geen /api/data
+                    return self._prepare(200, {"errors": store.errors.list(), "max": ERROR_LOG_MAX,
+                                               "generation": store.gen_token})
                 except TerugzettenBezig as e:
                     return self._prepare(503, {"error": str(e)})
             if path in ("/", "/index.html"):

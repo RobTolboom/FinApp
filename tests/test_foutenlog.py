@@ -254,7 +254,8 @@ class LogTest(Base):
         self.assertEqual(self.json_req("POST", "/api/errors", body=b'{"action": "wis"}')[0], 400)
         self.assertEqual(len(self.rows()), 2)
         self.assertEqual(self.json_req("POST", "/api/errors", body=clear), (200, {"ok": True}))
-        self.assertEqual(self.json_req("GET", "/api/errors"), (200, {"errors": [], "max": 200}))
+        self.assertEqual(self.json_req("GET", "/api/errors"),
+                         (200, {"errors": [], "max": 200, "generation": self.store.gen_token}))
 
     def test_vanished_database(self):
         """Het log maakt een verdwenen database nooit als leeg bestand opnieuw aan."""

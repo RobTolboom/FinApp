@@ -2667,7 +2667,7 @@ function errorLogHtml(state) {
       <div class="row spread">
         <h2 style="margin:0">Foutenlog</h2>
         <div class="row"><button data-errlog="refresh"${st.loading ? " disabled" : ""}>Vernieuwen</button>${list.length
-          ? `<button data-errlog="clear"${st.loading ? " disabled" : ""}>Wissen</button>` : ""}</div>
+          ? `<button data-errlog="clear"${st.loading || !st.generation ? " disabled" : ""}>Wissen</button>` : ""}</div>
       </div>
       <p class="muted" style="font-size:13px;margin-top:8px">Onverwachte fouten op de server, nieuwste eerst. FinApp
         bewaart de laatste ${esc(st.max || 200)}. Wat je invult of importeert en je wachtwoord staan hier nooit in.
@@ -2693,11 +2693,14 @@ async function loadErrorLog() {
   renderErrorLog();
 }
 
+// Met het token van het getoonde log (#17), ook als /api/data mislukte;
+// zonder token wist de knop niets.
 async function clearErrorLog() {
-  if (!confirm("Alle fouten uit het foutenlog wissen?")) return;
+  const token = (S.errorLog && S.errorLog.generation) || (S.data && S.data.generation);
+  if (!token || !confirm("Alle fouten uit het foutenlog wissen?")) return;
   S.errorLogSeq = (S.errorLogSeq || 0) + 1;     // een lopende Vernieuwen is nu oud
   try {
-    await api("/api/errors", { action: "clear" });
+    await api("/api/errors", { action: "clear" }, { "X-FinApp-Generation": token });
     toast("Foutenlog gewist");
   } finally {
     await loadErrorLog();

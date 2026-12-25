@@ -179,6 +179,7 @@ class FoutenlogTest(JSTestCase):
     def run1(self, steps):
         d = data([tx(1)])
         d["settings"]["own_names"] = []
+        d["generation"] = "g0"                  # het generatietoken (#17)
         return self.run_js([{"data": d, "expr": "(async () => {" + ERR_RESET + steps + "})()"}])[0]
 
     def test_error_log_html(self):
@@ -266,6 +267,23 @@ class FoutenlogTest(JSTestCase):
           return [__fetches.map((f) => f.headers["X-FinApp-Generation"] || null), ms, toastText()];""")
         self.assertEqual(out, [["a1b2c3d4e5f60718"] * 3 + [None, None], [10000],
                                "Er is intussen een back-up teruggezet; ververs de pagina."])
+
+    def test_clear_after_failed_start(self):
+        # #17: zonder S.data gaat het token van /api/errors mee; zonder token
+        # staat Wissen uit en gaat er niets weg
+        out = self.run1("""
+          S.data = null; confirm = () => true;
+          const res = [errorLogHtml({ errors: [entry("ZONDER")], max: 200 }).includes('data-errlog="clear" disabled')];
+          S.errorLog = undefined;
+          await clearErrorLog();
+          res.push(__fetches.length);
+          S.errorLog = { errors: [entry("MET234")], max: 200, generation: "g1" };
+          res.push(errorLogHtml(S.errorLog).includes('data-errlog="clear">Wissen'));
+          __replies["/api/errors"] = [ok({ ok: true }), log()];
+          await clearErrorLog();
+          res.push(__fetches.map((f) => [f.path, f.headers["X-FinApp-Generation"] || null]));
+          return res;""")
+        self.assertEqual(out, [True, 0, True, [["/api/errors", "g1"], ["/api/errors", None]]])
 
     def test_failed_start(self):
         # mislukt, mislukt, gelukt: elke keer een nieuwe code, de knop uit
