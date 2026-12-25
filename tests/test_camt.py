@@ -158,6 +158,14 @@ class Datum(unittest.TestCase):
         with self.assertRaises(parsers.ImportFout):
             parse(doc([ntry(date="<BookgDt><Dt>5 maart</Dt></BookgDt>")]))
 
+    def test_pinbetaling_krijgt_datum_uit_omschrijving(self):
+        """#133: bij een pinbetaling geldt de datum na 'DD:' in de omschrijving,
+        niet de boekdatum."""
+        rmt = "<RmtInf><Ustrd>BEA Nr:AB12CD   Winkel Voorbeeld,PAS999 DD: 2026-03-02</Ustrd></RmtInf>"
+        (t,) = parse(doc([ntry(rmtinf=rmt)]))
+        self.assertEqual(t["date"], "2026-03-02")                # boekdatum is 2026-03-05
+        self.assertEqual(t["tx_type"], "pin")
+
 
 class Betalingskenmerk(unittest.TestCase):
     """#28: een gestructureerd kenmerk komt in de omschrijving, niet in de uid."""

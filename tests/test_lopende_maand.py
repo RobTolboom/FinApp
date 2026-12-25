@@ -258,6 +258,35 @@ class LopendeMaandTest(JSTestCase):
         self.assertIn("(1 mnd)", html)        # alleen oktober
         self.assertRegex(html, r"<strong>€\s40</strong>")   # oktober, zonder november en december
 
+    def test_overview_excluded_not_in_kpis(self):
+        """#133: een uitgesloten post telt niet mee in de gemiddelden en niet in
+        de onvolledige maand van de grafiek."""
+        d = data(bank="2026-12-17", first="2026-10-01")
+        d["transactions"] = [self.tx("2026-12-10", -5000), self.tx("2026-12-11", -9999900, excluded=True),
+                             self.tx("2026-11-10", -20000), self.tx("2026-11-12", -500000, excluded=True),
+                             self.tx("2026-10-10", -40000),
+                             self.tx("2026-11-25", 100000, "income"), self.tx("2026-11-26", 300000, "income", excluded=True),
+                             self.tx("2026-10-25", 100000, "income")]
+        html = self.overview(d)
+        self.assertIn("uitgesloten van deze cijfers", html)
+        self.assertEqual(self.kpi(html, "Gem. uitgaven per maand"), "€ 300")     # (200 + 400) / 2
+        self.assertEqual(self.kpi(html, "Gem. inkomsten per maand"), "€ 1.000")
+        self.assertEqual(self.kpi(html, "Gem. overschot per maand"), "€ 700")
+        part = re.search(r'<g class="hover partial"[^>]*><title>([^<]*)</title>', html)
+        self.assertIsNotNone(part)
+        self.assertIn("uitgaven € 50,00", re.sub(r"\s", " ", part.group(1)))
+
+    def test_year_table_without_excluded(self):
+        """#133: Per kalenderjaar telt een uitgesloten post niet mee."""
+        d = data(bank="2026-12-02", first="2026-10-01")
+        d["transactions"] = [self.tx("2026-11-15", -2000), self.tx("2026-11-16", -100000, excluded=True),
+                             self.tx("2026-10-15", -4000),
+                             self.tx("2026-11-25", 10000, "income"), self.tx("2026-11-26", 50000, "income", excluded=True)]
+        html = self.run_js([{"data": d, "expr": "yearTable()"}])[0]
+        self.assertIn("(2 mnd)", html)
+        self.assertRegex(html, r"<strong>€\s60</strong>")   # 20 + 40, zonder de uitgesloten 1.000
+        self.assertRegex(html, r'<td class="num">€\s100</td>\s*<td class="num surplus">€\s40</td>')
+
 
 if __name__ == "__main__":
     unittest.main()
