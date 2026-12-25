@@ -80,7 +80,7 @@ function applyData(seq, data) {
   // bewerkingen wijzen naar rijen van de vorige en vervallen
   if (S.data && S.data.generation !== data.generation) {
     S.ruleForm = S.ruleFormShown = S.bulkLabel = S.editAsset = S.editPart = S.partDetail = null;
-    S.sel = new Set();
+    S.sel = new Set(); S.mMatchDraft = undefined;
   }
   S.data = data;
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan

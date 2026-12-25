@@ -384,13 +384,13 @@ class ReloadVolgorde(JSTestCase):
         out = self.run_js([{"data": d, "expr":
             "render = () => {}; buildPeriodSelect = () => {};"
             "const set = () => { S.ruleForm = { id: 3 }; S.ruleFormShown = S.ruleForm; S.sel = new Set(['t1']);"
-            " S.bulkLabel = 2; S.editAsset = 4; S.editPart = 5; S.partDetail = 6; };"
-            "const kept = () => [S.ruleForm, S.ruleFormShown, S.sel.size, S.bulkLabel, S.editAsset, S.editPart, S.partDetail];"
+            " S.bulkLabel = 2; S.editAsset = 4; S.editPart = 5; S.partDetail = 6; S.mMatchDraft = 'HYPO'; };"
+            "const kept = () => [S.ruleForm, S.ruleFormShown, S.sel.size, S.bulkLabel, S.editAsset, S.editPart, S.partDetail, S.mMatchDraft ?? null];"
             "S.data.generation = 'oud'; set(); S.reloadSeq = 1;"
             "applyData(1, Object.assign({}, S.data)); const same = kept();"
             "applyData(1, Object.assign({}, S.data, { generation: 'nieuw' }));"
             "[same, kept()]"}])[0]
-        self.assertEqual(out, [[{"id": 3}, {"id": 3}, 1, 2, 4, 5, 6], [None, None, 0, None, None, None, None]])
+        self.assertEqual(out, [[{"id": 3}, {"id": 3}, 1, 2, 4, 5, 6, "HYPO"], [None, None, 0, None, None, None, None, None]])
 
     def test_volgnummer_voor_het_wachten(self):
         # fetch antwoordt in de driver nooit; het volgnummer staat er toch al
