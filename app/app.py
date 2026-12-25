@@ -1673,9 +1673,6 @@ POST_ROUTES = ("/api/import", "/api/categorize", "/api/recurring", "/api/setting
 GET_ROUTES = ("/api/data", "/api/backup", ERRORS_ROUTE)
 POST_MAX_BODY = 50 * 1024 * 1024
 
-UNEXPECTED_ERROR = ("Er ging iets mis op de server. Probeer het opnieuw; blijft het misgaan, kijk dan "
-                    "in de uitvoer van FinApp (in Docker: docker logs).")
-
 
 def _route_label(path):
     if path in POST_ROUTES or path in GET_ROUTES:
@@ -1708,15 +1705,6 @@ def _safe_trace(exc):
                   for f in frames]
         blocks.append("\n".join(lines))
     return "\n\nDaarvoor:\n".join(blocks)
-
-
-def _report_unexpected(method, route, exc):
-    """Een onverwachte fout naar stderr, zonder tekst van de uitzondering. Gooit zelf nooit."""
-    try:
-        label = route if route in POST_ROUTES else "(onbekend pad)"
-        print("FinApp: onverwachte fout bij %s %s\n%s" % (method, label, _safe_trace(exc)), file=sys.stderr)
-    except Exception:  # pragma: no cover - stderr is weg; dan niets
-        pass
 
 
 # ---------------------------------------------------------------- foutenlog (#65)
@@ -2081,39 +2069,93 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
         def log_message(self, fmt, *args):
             pass
 
-        def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None,
-                  compressible=False, gz=None):
-            """compressible: dit antwoord mag met gzip (dan altijd Vary);
-            gz: de gzip-bytes als die er al zijn (uit DataCache)."""
+        # Elk antwoord in fasen (#65): controleren (_guard), uitvoeren en
+        # voorbereiden (_prepare) in één try, dan versturen (_write) daarbuiten.
+        # Een onverwachte fout wordt het noodantwoord van _fail; is het versturen
+        # al begonnen (_started), dan komt er nooit een tweede antwoord.
+
+        def _prepare(self, code, body, ctype="application/json; charset=utf-8", headers=None,
+                     compressible=False, gz=None):
+            """(status, kopteksten, bytes). compressible: dit antwoord mag met
+            gzip (dan altijd Vary); gz: de gzip-bytes als die er al zijn."""
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode("utf-8")
-            encoding = None
+            out = list((headers or {}).items())
             # alle Accept-Encoding-kopregels samen, zodat een tweede regel met
             # 'gzip;q=0' niet wegvalt
-            if compressible and accepts_gzip(",".join(self.headers.get_all("Accept-Encoding") or [])):
-                if gz is None and len(body) >= GZIP_MIN:
-                    gz = _gzip(body)
-                if gz is not None:
-                    body, encoding = gz, "gzip"
-            self.send_response(code)
-            for k, v in (headers or {}).items():
-                self.send_header(k, v)
             if compressible:
-                self.send_header("Vary", "Accept-Encoding")
-            if encoding:
-                self.send_header("Content-Encoding", encoding)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+                out.append(("Vary", "Accept-Encoding"))
+                if accepts_gzip(",".join(self.headers.get_all("Accept-Encoding") or [])):
+                    if gz is None and len(body) >= GZIP_MIN:
+                        gz = _gzip(body)
+                    if gz is not None:
+                        body = gz
+                        out.append(("Content-Encoding", "gzip"))
+            out += [("Content-Type", ctype), ("Content-Length", str(len(body)))]
+            return code, out, body
+
+        def _write(self, prepared):
+            code, headers, body = prepared
+            self._started = True
+            self.send_response(code)
+            for k, v in headers:
+                self.send_header(k, v)
             self._security_headers()
             self.end_headers()
             self.wfile.write(body)
 
+        def _fail(self, method, path, exc):
+            """Het noodantwoord: eerst de code en een vaste body (zonder gzip),
+            pas daarna het vastleggen, dat zelf nooit gooit."""
+            code = _error_code()
+            body = ('{"error": "Er ging iets mis op de server (foutcode %s). Kijk voor meer informatie '
+                    'onder Instellingen \u2192 Foutenlog.", "code": "%s"}' % (code, code)).encode("utf-8")
+            try:
+                store.errors.record(method, _route_label(path), exc, code)
+            except Exception:  # pragma: no cover - record gooit niet
+                pass
+            return 500, [("Content-Type", "application/json; charset=utf-8"),
+                         ("Content-Length", str(len(body)))], body
+
+        def _handle(self, method, run):
+            """run() geeft een voorbereid antwoord, of None als er niets te
+            versturen valt (verbinding weg tijdens het lezen van de body, of
+            _send_backup verstuurde zelf)."""
+            self._started = False
+            path = ""
+            refused = self._guard(post=method == "POST")
+            if refused:
+                if method == "POST":
+                    self.close_connection = True    # de body blijft ongelezen
+                out = self._prepare(refused[0], refused[1], headers=refused[2])
+            else:
+                try:
+                    path = urlparse(self.path).path
+                    out = run(path)
+                except Exception as e:
+                    self.close_connection = True
+                    if self._started:
+                        store.errors.record(method, _route_label(path), e)
+                        return
+                    out = self._fail(method, path, e)
+            if out is None:
+                return
+            try:
+                self._write(out)
+            except ConnectionError:
+                self.close_connection = True
+            except Exception as e:
+                self.close_connection = True
+                store.errors.record(method, _route_label(path), e)
+
         def _security_headers(self):
-            """Koppen voor elk antwoord: niet bewaren, niet raden naar het type, en de CSP."""
+            """Koppen voor elk antwoord: niet bewaren, niet raden naar het type,
+            en de CSP; frame-ancestors: niet in een frame van een andere site."""
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                             "frame-ancestors 'none'")
 
         def _send_backup(self):
             """GET /api/backup (#17): de database als download. Alleen met precies
@@ -2122,14 +2164,15 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             meesturen). Een GET, geen POST: een POST maakt het bewaarde
             antwoord van /api/data ongeldig."""
             if (self.headers.get_all("X-FinApp") or []) != ["1"]:
-                return self._send(403, {"error": "Ontbrekende header"})
+                return self._prepare(403, {"error": "Ontbrekende header"})
             try:
                 tmp, name = store.backup_download()
             except BackupFout as e:
-                return self._send(500, {"error": str(e)})
+                return self._prepare(500, {"error": str(e)})
             try:
                 with open(str(tmp), "rb") as f:
                     size = os.fstat(f.fileno()).st_size
+                    self._started = True
                     self.send_response(200)
                     self.send_header("Content-Type", "application/octet-stream")
                     self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
@@ -2141,15 +2184,15 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 self.close_connection = True     # de browser brak de download af
             finally:
                 remove_tmp(tmp)
+            return None
 
-        def _guard(self):
+        def _guard(self, post=False):
+            """None, of het antwoord bij een weigering: (status, antwoord, kopteksten)."""
             # Bescherming tegen DNS-rebinding en verzoeken vanaf andere websites
             if lan and not _is_private_ip(self.client_address[0]):
-                self._send(403, {"error": "Alleen bereikbaar vanaf het thuisnetwerk"})
-                return False
+                return 403, {"error": "Alleen bereikbaar vanaf het thuisnetwerk"}, None
             if not host_ok(self.headers.get("Host")):
-                self._send(403, {"error": "Ongeldige host"})
-                return False
+                return 403, {"error": "Ongeldige host"}, None
             if auth:
                 ok = False
                 hdr = self.headers.get("Authorization") or ""
@@ -2161,20 +2204,26 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     except Exception:
                         ok = False
                 if not ok:
-                    self._send(401, {"error": "Inloggen vereist"},
-                               headers={"WWW-Authenticate": 'Basic realm="FinApp", charset="UTF-8"'})
-                    return False
-            return True
+                    return (401, {"error": "Inloggen vereist"},
+                            {"WWW-Authenticate": 'Basic realm="FinApp", charset="UTF-8"'})
+            if post and self.headers.get("X-FinApp") != "1":
+                return 403, {"error": "Ontbrekende header"}, None
+            return None
 
         def do_GET(self):
-            if not self._guard():
-                return
-            path = urlparse(self.path).path
+            self._handle("GET", self._get)
+
+        def _get(self, path):
             if path == "/api/data":
                 raw, gz = cache.get()
-                return self._send(200, raw, compressible=True, gz=gz)
+                return self._prepare(200, raw, compressible=True, gz=gz)
             if path == "/api/backup":
                 return self._send_backup()
+            if path == ERRORS_ROUTE:
+                try:
+                    return self._prepare(200, {"errors": store.errors.list(), "max": ERROR_LOG_MAX})
+                except TerugzettenBezig as e:
+                    return self._prepare(503, {"error": str(e)})
             if path in ("/", "/index.html"):
                 path = "/static/index.html"
             if path.startswith("/static/"):
@@ -2183,30 +2232,23 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     body = f.read_bytes()
                     if f.name == "index.html":
                         body = page(body, dev)
-                    return self._send(200, body, MIME.get(f.suffix, "application/octet-stream"),
-                                      compressible=f.suffix in GZIP_TYPES)
-            self._send(404, {"error": "Niet gevonden"})
+                    return self._prepare(200, body, MIME.get(f.suffix, "application/octet-stream"),
+                                         compressible=f.suffix in GZIP_TYPES)
+            return self._prepare(404, {"error": "Niet gevonden"})
 
         def do_POST(self):
-            # een afgewezen verzoek laat zijn body ongelezen: verbinding dicht
-            if not self._guard():
-                self.close_connection = True
-                return
-            if self.headers.get("X-FinApp") != "1":
-                self.close_connection = True
-                return self._send(403, {"error": "Ontbrekende header"})
-            # Uitvoeren en versturen apart: het bewaarde antwoord van
-            # /api/data vervalt na elk POST dat door de controles komt, ook
-            # bij een fout of als er niets geschreven is, en vóórdat het
-            # antwoord teruggaat. Zo krijgt een GET die de browser daarna
-            # doet altijd de wijziging.
+            self._handle("POST", self._post_prepared)
+
+        def _post_prepared(self, path):
+            # Het bewaarde antwoord van /api/data vervalt na elk POST dat door
+            # de controles komt, ook bij een fout of als er niets geschreven
+            # is, en vóórdat het antwoord teruggaat. Zo krijgt een GET die de
+            # browser daarna doet altijd de wijziging.
             try:
-                res = self._post()
+                res = self._post(path)
             finally:
                 cache.invalidate()
-            if res is None:             # verbinding verbroken tijdens het lezen: geen antwoord
-                return
-            self._send(*res)
+            return None if res is None else self._prepare(*res)
 
         def _read_body(self, path):
             """De body van een POST, met één lengtecontrole voor alle routes
@@ -2231,12 +2273,10 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 return (400, {"error": "Het verzoek is niet volledig ontvangen"}), None
             return None, raw
 
-        def _post(self):
+        def _post(self, path):
             """Voert het POST uit en geeft (status, antwoord) terug, of None als
             de verbinding tijdens het lezen verbrak (niets te antwoorden)."""
-            path = ""
             try:
-                path = urlparse(self.path).path
                 if path not in POST_ROUTES:
                     self.close_connection = True
                     return (404, {"error": "Niet gevonden"})
@@ -2290,13 +2330,18 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     return (200, store.rules_action(body))
                 if path == "/api/delete_import":
                     return (200, store.delete_import(_field(body, "id", int)))
+                if path == ERRORS_ROUTE:
+                    if body.get("action") != "clear":
+                        raise InvoerFout("Onbekende actie")
+                    try:
+                        store.errors.clear()
+                    except TerugzettenBezig as e:
+                        return (503, {"error": str(e)})
+                    return (200, {"ok": True})
                 # een route in POST_ROUTES zonder afhandeling hierboven
                 return (404, {"error": "Niet gevonden"})
             except (InvoerFout, parsers.ImportFout) as e:
                 return (400, {"error": str(e)})
-            except Exception as e:
-                _report_unexpected("POST", path, e)
-                return (500, {"error": UNEXPECTED_ERROR})
 
     return H
 
