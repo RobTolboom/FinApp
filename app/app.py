@@ -18,6 +18,7 @@ import json
 import math
 import re
 import os
+import secrets
 import shlex
 import shutil
 import socketserver
@@ -30,7 +31,7 @@ import time
 import traceback
 import unicodedata
 import webbrowser
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -123,6 +124,9 @@ CREATE TABLE IF NOT EXISTS mortgage_corrections (part_id INTEGER, date TEXT, bal
 CREATE TABLE IF NOT EXISTS own_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL DEFAULT 'contains',
     pattern TEXT NOT NULL, category TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', sign TEXT NOT NULL DEFAULT '',
     sort INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+    code TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, error_type TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '', traceback TEXT NOT NULL, version TEXT NOT NULL DEFAULT '');
 """
 
 
@@ -590,6 +594,10 @@ class Store:
         self.now = datetime.now         # voor namen van back-ups; in de tests te vervangen
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
         self.backup_path = None
+        # #17 zet deze vlag tijdens het terugzetten; het foutenlog schrijft dan
+        # alleen naar stderr (zie ErrorLog)
+        self.restoring = threading.Event()
+        self.errors = ErrorLog(self)
         self._migrate()
 
     def conn(self):
@@ -1656,15 +1664,27 @@ class Store:
 
 # ---------------------------------------------------------------- HTTP
 
-# Routes van POST; op stderr komt alleen een naam uit deze lijst, nooit het
-# pad zoals het binnenkwam.
+# Routes; in het foutenlog en op stderr komt alleen een naam uit deze lijsten
+# (of een vaste naam uit _route_label), nooit het pad zoals het binnenkwam.
+ERRORS_ROUTE = "/api/errors"
 POST_ROUTES = ("/api/import", "/api/categorize", "/api/recurring", "/api/settings", "/api/account",
                "/api/exclude", "/api/vacations", "/api/home", "/api/labels", "/api/tx_labels",
-               "/api/assets", "/api/mortgage", "/api/rules", "/api/delete_import")
+               "/api/assets", "/api/mortgage", "/api/rules", "/api/delete_import", ERRORS_ROUTE)
+GET_ROUTES = ("/api/data", "/api/backup", ERRORS_ROUTE)
 POST_MAX_BODY = 50 * 1024 * 1024
 
 UNEXPECTED_ERROR = ("Er ging iets mis op de server. Probeer het opnieuw; blijft het misgaan, kijk dan "
                     "in de uitvoer van FinApp (in Docker: docker logs).")
+
+
+def _route_label(path):
+    if path in POST_ROUTES or path in GET_ROUTES:
+        return path
+    if path in ("/", "/index.html"):
+        return "/"
+    return "/static/…" if path.startswith("/static/") else "(onbekend pad)"
+
+
 TRACE_MAX_FRAMES = 100
 TRACE_MAX_CHAIN = 5
 
@@ -1697,6 +1717,137 @@ def _report_unexpected(method, route, exc):
         print("FinApp: onverwachte fout bij %s %s\n%s" % (method, label, _safe_trace(exc)), file=sys.stderr)
     except Exception:  # pragma: no cover - stderr is weg; dan niets
         pass
+
+
+# ---------------------------------------------------------------- foutenlog (#65)
+ERROR_LOG_MAX = 200
+ERROR_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+RESTORING_MESSAGE = "Er wordt een back-up teruggezet; probeer het zo opnieuw"
+# Vaste meldingen voor bekende databasefouten. De tekst van een uitzondering
+# zelf komt nooit in het log: FinApp draait ook zonder wachtwoord (optie B).
+DB_MESSAGES = {
+    "database is locked": "De database was bezet",
+    "database or disk is full": "De schijf of de database is vol",
+    "attempt to write a readonly database": "De database is alleen-lezen",
+    "disk I/O error": "Lezen of schrijven op de schijf mislukte",
+    "database disk image is malformed": "De database is beschadigd",
+    "unable to open database file": "De database kon niet worden geopend",
+}
+
+
+class TerugzettenBezig(Exception):
+    """Het foutenlog is even niet te lezen of te wissen: er wordt een back-up teruggezet (#17)."""
+
+
+class FoutenlogBezet(Exception):
+    """Het slot van het foutenlog kwam niet op tijd vrij."""
+
+
+def _error_code():
+    return "".join(secrets.choice(ERROR_CODE_CHARS) for _ in range(6))
+
+
+def _known_message(exc):
+    if isinstance(exc, sqlite3.Error):
+        return DB_MESSAGES.get(str(exc), "")
+    if isinstance(exc, OSError) and exc.errno in errno.errorcode:
+        return errno.errorcode[exc.errno]             # alleen de naam, zoals ENOSPC; nooit een pad
+    return ""
+
+
+class ErrorLog:
+    """De laatste ERROR_LOG_MAX onverwachte fouten, in de tabel error_log
+    (store.errors). Neemt nooit Store.lock: een fout kan komen terwijl een
+    andere thread dat slot heeft. Elke vergrendeling wordt begrensd
+    afgewacht (_db_lock LOCK_TIMEOUT, SQLite SQLITE_TIMEOUT); lukt het niet,
+    of zet #17 een back-up terug (store.restoring), dan staat de fout alleen
+    op stderr."""
+
+    LOCK_TIMEOUT = 2.0
+    SQLITE_TIMEOUT = 1.0
+
+    def __init__(self, store):
+        self.store = store
+        self._db_lock = threading.Lock()
+
+    def _connect(self):
+        c = sqlite3.connect(str(self.store.path), timeout=self.SQLITE_TIMEOUT, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def _run(self, fn):
+        """fn(verbinding) binnen _db_lock; de vlag wordt binnen het slot gelezen."""
+        if not self._db_lock.acquire(timeout=self.LOCK_TIMEOUT):
+            raise FoutenlogBezet()
+        try:
+            if self.store.restoring.is_set():
+                raise TerugzettenBezig(RESTORING_MESSAGE)
+            c = self._connect()
+            try:
+                return fn(c)
+            finally:
+                try:
+                    if c.in_transaction:
+                        c.execute("ROLLBACK")
+                finally:
+                    c.close()
+        finally:
+            self._db_lock.release()
+
+    @staticmethod
+    def _insert(c, row):
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("INSERT INTO error_log (at, code, method, route, error_type, message, traceback, version)"
+                  " VALUES (?,?,?,?,?,?,?,?)", row)
+        # minder dan ERROR_LOG_MAX regels: de subquery is NULL en er gaat niets weg
+        c.execute("DELETE FROM error_log WHERE id < (SELECT id FROM error_log ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                  (ERROR_LOG_MAX - 1,))
+        c.execute("COMMIT")
+
+    def record(self, method, route, exc, code=None):
+        """Legt een onverwachte fout vast: eerst stderr, dan de tabel, elk
+        apart afgeschermd. route is een vaste naam (_route_label). Een fout in
+        /api/errors zelf gaat alleen naar stderr. Gooit nooit; geeft de code."""
+        code = code or _error_code()
+        try:
+            at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            row = (at, code, method, route, type(exc).__name__, _known_message(exc), _safe_trace(exc),
+                   "%s · %s" % (app_version.VERSION, _code_hash()[:12]))
+        except Exception:
+            return code
+        self._stderr("FinApp: onverwachte fout %s bij %s (%s, versie %s)\n%s"
+                     % (code, " ".join(x for x in (method, route) if x), at, row[7], row[6]))
+        if route == ERRORS_ROUTE:
+            return code
+        try:
+            self._run(lambda c: self._insert(c, row))
+            return code
+        except TerugzettenBezig:
+            reason = "er wordt een back-up teruggezet"
+        except Exception as e:
+            reason = type(e).__name__
+        self._stderr("FinApp: fout %s niet in het foutenlog bewaard (%s)" % (code, reason))
+        return code
+
+    @staticmethod
+    def _stderr(text):
+        try:
+            print(text, file=sys.stderr)
+        except Exception:  # pragma: no cover - stderr is weg; dan niets
+            pass
+
+    def list(self):
+        return self._run(lambda c: [dict(r) for r in c.execute("SELECT * FROM error_log ORDER BY id DESC")])
+
+    def clear(self):
+        self._run(lambda c: c.execute("DELETE FROM error_log"))
+
+    def wait_idle(self, timeout):
+        """Voor #17: wacht tot een lopende logactie klaar is. True als dat op tijd lukte."""
+        if not self._db_lock.acquire(timeout=timeout):
+            return False
+        self._db_lock.release()
+        return True
 
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -1762,7 +1913,11 @@ class DataCache:
     rekenslot (_calc) zorgt dat er maar één aanvraag tegelijk rekent. Het
     korte slot wordt altijd losgelaten vóór het wachten op het rekenslot of
     op Store.lock; binnen het rekenslot neemt Store.data() Store.lock alleen
-    voor het verzamelen van de invoer."""
+    voor het verzamelen van de invoer.
+
+    Het foutenlog (Store.errors.record) roept geen invalidate() aan en
+    verhoogt _gen niet; wel verandert het databasebestand, dus na een
+    vastgelegde fout kan er één keer opnieuw worden gerekend."""
 
     def __init__(self, store, extra=None):
         self.store = store
@@ -1843,11 +1998,11 @@ class DataCache:
             return raw, gz
 
     def warm(self):
-        """Vooruit rekenen na het starten. Een fout houdt de server niet tegen."""
+        """Vooruit rekenen na het starten. Een fout houdt de server niet tegen en komt in het foutenlog."""
         try:
             self.get()
-        except Exception as e:  # pragma: no cover - alleen een melding
-            print("FinApp: vooruit rekenen mislukt: %s" % e, file=sys.stderr)
+        except Exception as e:
+            self.store.errors.record("", "achtergrond: opwarmen", e)
 
 
 def page(html, dev):
