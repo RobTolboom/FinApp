@@ -799,6 +799,15 @@ class VermogenVerwijderen(JSTestCase):
         self.assertEqual(out[0].count('data-date="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"'), 3)
         self.assertIn("&lt;img", out[1])
 
+    def test_vakantiedatum_in_labelmenu_wordt_ontsnapt(self):
+        # dezelfde fout in het labelmenu bij Projecten (Codex-review)
+        bad = '"><img src=x onerror=alert(1)>'
+        d = nw_data(vacations=[{"id": 3, "name": "Zonvakantie", "start": bad, "end": bad, "count": 1}])
+        html = self.run_js([{"data": d, "expr": "renderProjects(); __el('#tab-projects')"}])[0]
+        self.assertIn('id="l-vac"', html)
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;img", html)
+
 
 class MaandtermijnSplitsen(JSTestCase):
     """#139: het vinkje slaat meteen op, met de opgeslagen zoektekst; een half

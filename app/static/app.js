@@ -1004,7 +1004,7 @@ function renderProjects() {
             <button class="primary" data-addlabel="1">Aanmaken</button>
           </div>
           ${vacs.length ? `<label class="muted" style="font-size:12.5px;display:block;margin-top:10px">Meteen vullen met de betalingen ter plaatse uit een vakantieperiode (optioneel)</label>
-          <select id="l-vac" style="margin-top:4px"><option value="">Geen</option>${vacs.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${fmtDate(v.start)} t/m ${fmtDate(v.end)})</option>`).join("")}</select>` : ""}
+          <select id="l-vac" style="margin-top:4px"><option value="">Geen</option>${vacs.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(fmtDate(v.start))} t/m ${esc(fmtDate(v.end))})</option>`).join("")}</select>` : ""}
         </div>
         <div class="panel">
           <h2>Zo werkt het</h2>
