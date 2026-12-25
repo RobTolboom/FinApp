@@ -8,6 +8,7 @@ Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
 import importlib.util
+import io
 import os
 import random
 import re
@@ -66,7 +67,7 @@ PLANTED = [
     OWN, SAVINGS, OTHER, IN_TEXT, grouped(IN_TEXT), IN_TEXT.lower(), IN_TEXT_DOTS, grouped(IN_TEXT_DOTS, "."),
     "GRONINGEN", "BAKKERIJ", "Energiebedrijf Fictief", "MANDAAT-778899", "E2E-REF-445566", "SVCREF-990011",
     "NL98ZZZ999999990000", "Pietje Fictief", "Pietje", "Fictief", "factuur 12345678", "12345678",
-    "Verborgen Persoon", "AttribuutWaarde", "CommentaarTekst", "Extensie Naam", "Verzonnenstraat",
+    "Verborgen Persoon", "Persoonsgeheim", "Geheimcontainer", "Extra Naam", "AttribuutWaarde", "CommentaarTekst", "Extensie Naam", "Verzonnenstraat",
     "Fantasiestad", "1234 ZZ", "Zoë Ångström", "Ångström", "VoorbeeldBank", "FICTNL2A", "voorbeeld.nl",
     "Verjaardagscadeau", "STMT-ID-4711", "BERICHT-0815", "Spaarpot",
 ]
@@ -147,7 +148,8 @@ def tricky_camt():
         # onbekende elementen, attributen, een extensie en een adres
         ntry("5.00", "DBIT", "2026-03-13", [txdtls(
             name="Pietje Fictief", rmt="Kort ab cd",
-            extra=('<Onbekend soort="AttribuutWaarde">Verborgen Persoon</Onbekend>'
+            extra=('<Persoonsgeheim soort="AttribuutWaarde">Verborgen Persoon</Persoonsgeheim>'
+                   "<Geheimcontainer><Nm>Extra Naam</Nm></Geheimcontainer>"
                    '<x:Ext xmlns:x="urn:voorbeeld:extensie"><x:Nm>Extensie Naam</x:Nm></x:Ext>'
                    "<Purp><Cd>ZZZZ</Cd></Purp>"))], code="999"),
     ]
@@ -261,10 +263,10 @@ class Basis(unittest.TestCase):
         self.assertEqual(sts.count("BOOK"), len(sts) - 1)
 
     def test_afschriften_sluiten_ketens_en_gaten_blijven(self):
-        rep_in = anon.statement_report(self.camt)
-        rep_out = anon.statement_report(self.out_xml)
-        self.assertEqual([r[1:] for r in rep_in], [(True, None), (False, True), (True, False)])
-        self.assertEqual([r[1:] for r in rep_out], [r[1:] for r in rep_in])
+        rep_in = anon.statement_report([self.camt])
+        rep_out = anon.statement_report([self.out_xml])
+        self.assertEqual(rep_in, [(True, None), (False, True), (True, False)])
+        self.assertEqual(rep_out, rep_in)
 
     def test_verzamelboeking(self):
         idx = [i for i, t in enumerate(self.before) if t["date"] == "2026-03-10"]
@@ -357,10 +359,10 @@ class Basis(unittest.TestCase):
     def test_onbekende_elementen_en_attributen(self):
         text = self.out_xml.decode("utf-8")
         root = ET.fromstring(self.out_xml)
-        onbekend = list(root.iter("{%s}Onbekend" % NS))
-        self.assertEqual(len(onbekend), 1)
-        self.assertFalse(onbekend[0].text)
-        self.assertEqual(onbekend[0].attrib, {})
+        # onbekende elementen vallen helemaal weg, met hun naam en wat erin staat
+        self.assertEqual({e.tag for e in root.iter()} - {"{%s}%s" % (NS, n) for n in anon.CONTAINERS
+                                                         | anon.TEXT_LEAVES | anon.DATE_LEAVES | anon.SEQ_LEAVES
+                                                         | {"IBAN"}}, set())
         self.assertNotIn("urn:voorbeeld:extensie", text)
         self.assertNotIn("schemaLocation", text)
         for el in root.iter():
@@ -414,26 +416,40 @@ class Basis(unittest.TestCase):
         self.assertTrue(out[1]["country"])
         self.assertNotEqual(out[1]["country"], "NETHERLANDS")
         self.assertTrue(out[1]["foreign"])
-        # 1.234,56 houdt duizendtallen; de breedte van de winkelnaam blijft
+        # de breedte van de winkelnaam blijft
         import csv
         import io
         parsed = list(csv.DictReader(io.StringIO(text)))
-        self.assertRegex(parsed[0]["Bedrag"], r"^\d\.\d{3},\d{2}$")
         self.assertEqual(parsed[0]["Omschrijving"][23], " ")
         self.assertEqual(len(parsed[0]["Omschrijving"]), len(amex_csv().decode().splitlines()[1].split(",")[1]))
 
 
 class Afzonderlijk(unittest.TestCase):
-    def test_samenvatting(self):
-        for correct, kept in ((True, 1), (False, 0)):
+    def test_samenvatting_valt_weg(self):
+        for correct in (True, False):
             (out, _, stats), = anon.run_with_retry([summary_camt(correct)], KEY)[0]
-            root = ET.fromstring(out)
-            self.assertEqual(len(list(root.iter("{%s}TxsSummry" % NS))), kept)
-            if kept:
-                txs = parsers.parse_camt053(out)
-                total = sum(abs(t["amount"]) for t in txs)
-                s = root.find(".//{%s}TtlNtries/{%s}Sum" % (NS, NS)).text
-                self.assertEqual(parsers._xml_amount(s), total)
+            self.assertNotIn(b"TxsSummry", out)
+            self.assertEqual(len(parsers.parse_camt053(out)), 2)
+
+    def test_geen_afgeleid_bedrag_gelijk_aan_het_origineel(self):
+        # Sleutels uit de review van #159: met 2865 bleef de som in TxsSummry
+        # gelijk (die valt nu weg), met 7507 het eindsaldo van 65,00.
+        def amounts(data, path):
+            return [e.text for e in ET.fromstring(data).iterfind(path, {"c": NS})]
+        cases = [(summary_camt(True), b"fixture-test-key-2865", None), (summary_camt(True), b"fixture-test-key-7507", None),
+                 (tricky_camt(), KEY, None),
+                 # een verzameling waarvan de nieuwe delen samen precies het oude totaal zijn
+                 (tricky_camt(), KEY, lambda self, a: {1000: 1500, 2000: 1500}.get(a, a + 1 if a else 0))]
+        for data, key, cents in cases:
+            with self.subTest(key=key, verzameling=bool(cents)), \
+                    mock.patch.object(anon.Pseudo, "cents", cents or anon.Pseudo.cents):
+                (out, _, _), = anon.run_with_retry([data], key)[0]
+                for path in (".//c:Ntry/c:Amt", ".//c:Bal/c:Amt"):
+                    pairs = list(zip(amounts(data, path), amounts(out, path)))
+                    self.assertTrue(pairs)
+                    self.assertEqual([a for a, b in pairs if a == b and a != "0.00"], [])
+                if cents:   # de verzameling wordt nog gesplitst
+                    self.assertEqual(len(parsers.parse_camt053(out)), len(parsers.parse_camt053(data)))
 
     def test_amex_cp1252_blijft_cp1252(self):
         rows = [("03/15/2026", "%-23s %s" % ("CAFÉ ZOË", "FANTASIESTAD"), "12,50", "", "NETHERLANDS", "R1"),
@@ -506,21 +522,42 @@ class Afzonderlijk(unittest.TestCase):
         a, b = parsers.parse_camt053(data), parsers.parse_camt053(out)
         self.assertGreater(count(a), 5)
         self.assertEqual(count(a), count(b))
-        for x, y in zip(anon.statement_report(data), anon.statement_report(out)):
-            self.assertEqual(x[1:], y[1:])
+        for x, y in zip(anon.statement_report([data]), anon.statement_report([out])):
+            self.assertEqual(x, y)
 
 
 class Controles(unittest.TestCase):
-    def test_lekcontrole_vindt_een_lek(self):
-        self.assertGreater(anon.leak_check([("naam", "Pietje Fictief", "Pietje Kobaxe")], []), 0)
-        self.assertGreater(anon.leak_check([("tekst", "klant 1234567", "hubo 1234567")], []), 0)
-        # een lang woord uit een vervangen veld mag ook elders niet staan
-        self.assertGreater(anon.leak_check([("naam", "Fantasiestad", "Kobasebutama")], ["in Fantasiestad"]), 0)
+    def test_lekcontrole(self):
+        def csv_out(*cells):
+            return [(("Kol,Datum,Bedrag\n" + ",".join(cells) + "\n").encode(), "csv", {})]
+        lekken = [
+            ([("naam", "Pietje Fictief", "Pietje Kobaxe")], []),
+            ([("tekst", "klant 1234567", "hubo 1234567")], []),
+            # een lang woord of een pasnummer uit een vervangen veld staat elders in de uitvoer
+            ([("naam", "Fantasiestad", "Kobasebutama")], csv_out("in Fantasiestad", "", "")),
+            ([("tekst", "pas XY123456", "kob QW837261")], csv_out("ref 123456", "", "")),
+        ]
+        for fields, results in lekken:
+            with self.subTest(fields=fields):
+                self.assertGreater(anon.leak_check(fields, results), 0)
+        # getallen en datums die toevallig gelijk zijn, en bedragen, geven geen vals alarm
+        fields = [("tekst", "Termijn 2026-03-04 bedrag 12,50 pas 123456 BEA Nr /TRTP/",
+                   "Kobexe 2023-05-06 hubeka 12,50 kob 837261 BEA Nr /TRTP/")]
+        self.assertEqual(anon.leak_check(fields, csv_out("x 2026", "2026-03-04", "123456,00")), 0)
 
-    def test_lekcontrole_zonder_vals_alarm(self):
-        # getallen en datums die toevallig gelijk zijn, laten het script niet afbreken
-        fields = [("tekst", "Termijn 2026-03-04 bedrag 12,50 BEA Nr /TRTP/", "Kobexe 2023-05-06 hubeka 12,50 BEA Nr /TRTP/")]
-        self.assertEqual(anon.leak_check(fields, ["2026", "12,50"]), 0)
+    def test_iban_controle_ook_met_punten_en_streepjes(self):
+        for sep in (" ", ".", "-"):
+            with self.subTest(sep=sep):
+                line = "<Ustrd>naar %s</Ustrd>" % grouped(OTHER, sep)
+                self.assertGreater(anon.iban_check([(line.encode(), "xml", {})]), 0)
+
+    def test_weigert(self):
+        bad_ns = tricky_camt().replace(NS.encode(), b"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02x")
+        bad_time = tricky_camt().replace(b"2026-06-01T09:30:00+01:00", b"2026-06-01T25:99:00")
+        utf16 = tricky_camt().decode("utf-8").replace('encoding="UTF-8"', 'encoding="UTF-16"').encode("utf-16")
+        for name, data in (("namespace", bad_ns), ("tijd", bad_time), ("utf-16", utf16)):
+            with self.subTest(name), self.assertRaises(anon.Weigering):
+                anon.run_with_retry([data], KEY)
 
     def test_nieuwere_camt_versie(self):
         ns = "urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"
@@ -536,9 +573,9 @@ class Controles(unittest.TestCase):
         (out, _, stats), = anon.run_with_retry([doc], KEY)[0]
         self.assertEqual(len(parsers.parse_camt053(out)), 1)
         text = out.decode()
-        for code in ("PMNT", "CCRD", "POSD", "PDNG", "camt.053.001.08", "T10:15:00+01:00"):
+        for code in ("PMNT", "CCRD", "POSD", "PDNG", "camt.053.001.08", "<DtTm>2023-07-15T00:00:00</DtTm>"):
             self.assertIn(code, text)
-        for s in ("Pietje", "Verjaardagscadeau", OWN):
+        for s in ("Pietje", "Verjaardagscadeau", OWN, "10:15", "+01:00"):
             self.assertNotIn(s, text)
         self.assertEqual(stats["leeggemaakt"], 0)
 
@@ -624,6 +661,34 @@ class Opdrachtregel(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("0600", out)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "c")))
+        # een nieuw sleutelbestand, en daarna een fout: de melding zegt dat er wel iets is aangemaakt
+        code, out = self.cli(os.path.join(self.tmp, "bestaat-niet.xml"), "--sleutelbestand",
+                             os.path.join(self.tmp, "nieuwe-sleutel"))
+        self.assertEqual(code, 1)
+        self.assertIn("alleen een nieuw sleutelbestand", out)
+        self.assertNotIn("niets geschreven", out)
+
+    def test_weigert_onveilige_opslag(self):
+        open_map = os.path.join(self.tmp, "open")
+        os.mkdir(open_map)
+        os.chmod(open_map, 0o755)
+        sleutel = os.path.join(self.tmp, "sleutel-met-link")
+        with open(sleutel, "w") as f:
+            f.write("x" * 40)
+        os.chmod(sleutel, 0o600)
+        os.link(sleutel, os.path.join(self.tmp, "tweede-naam"))
+        uit = os.path.join(self.tmp, "uit")
+        cases = [
+            ("map niet 0700", ["--uit", open_map]),
+            ("sleutel met twee namen", ["--uit", uit, "--sleutelbestand", sleutel]),
+            ("sleutel in de uitvoermap", ["--uit", uit, "--sleutelbestand", os.path.join(uit, "sub", "sleutel")]),
+        ]
+        for name, args in cases:
+            with self.subTest(name):
+                code, out = self.cli(self.inp, *args)
+                self.assertEqual(code, 1, out)
+                self.assertFalse(os.path.exists(uit))
+                self.assertEqual(os.listdir(open_map), [])
 
     def test_geen_sleutel_op_de_opdrachtregel(self):
         code, out = self.cli(self.inp, "--sleutel", "Pietje Fictief")
@@ -649,13 +714,49 @@ class Opdrachtregel(unittest.TestCase):
         code, _ = self.cli(rommel)
         self.assertEqual(code, 1)
 
-    def test_lekcontrole_faalt_dan_niets_geschreven(self):
+    def test_eindcontroles_weigeren_en_schrijven_niets(self):
+        # Elke eindcontrole is nodig: laat de uitvoer expres lekken of afwijken,
+        # dan weigert de run en blijft de uitvoermap leeg.
+        def inject(text):
+            return lambda out: out.replace(b"</Document>", ("<!-- %s --></Document>" % text).encode())
+
+        def bump_clbd(out):
+            return re.sub(rb"(<Cd>CLBD</Cd>.*?<Amt Ccy=\"EUR\">\d+\.)(\d)(\d)",
+                          lambda m: m.group(1) + m.group(2) + str((int(m.group(3)) + 1) % 10).encode(),
+                          out, count=1, flags=re.S)
+
+        nieuw = make_iban("NL", "MUTA0123456789")
+        mutaties = {
+            "iban": (inject(nieuw), "IBAN"),
+            "iban met punten": (inject(grouped(nieuw, ".")), "IBAN"),
+            "groepering": (lambda out: re.sub(rb"<MndtId>[^<]*</MndtId>", b"<MndtId>Zuxa9999</MndtId>", out, count=1),
+                           "groepering"),
+            "afschrift": (bump_clbd, "afschriften"),
+            "lek": (inject("Energiebedrijf Fictief"), "lekcontrole"),
+        }
+        echt = anon.transform_camt
+        for name, (mutate, melding) in mutaties.items():
+            uit = os.path.join(self.tmp, "uit-" + name.replace(" ", "-"))
+            err = io.StringIO()
+            with self.subTest(name), mock.patch.object(anon, "transform_camt", lambda *a: mutate(echt(*a))), \
+                    mock.patch("sys.stderr", err), mock.patch("sys.stdout"):
+                self.assertEqual(anon.main([self.inp, "--uit", uit]), 1)
+                self.assertIn(melding, err.getvalue())
+                self.assertFalse(os.path.exists(uit))
+
+    def test_onderbreking_ruimt_op(self):
         uit = os.path.join(self.tmp, "uit")
-        with mock.patch.object(anon, "leak_check", return_value=1), \
-                mock.patch("sys.stderr"), mock.patch("sys.stdout"):
-            code = anon.main([self.inp, "--uit", uit])
-        self.assertEqual(code, 1)
-        self.assertFalse(os.path.exists(uit))
+        echt = anon.write_new
+        calls = []
+
+        def write(path, data):
+            calls.append(path)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            echt(path, data)
+        with mock.patch.object(anon, "write_new", write), mock.patch("sys.stderr"), mock.patch("sys.stdout"):
+            self.assertEqual(anon.main([self.inp, self.inp, "--uit", uit]), 1)
+        self.assertEqual(os.listdir(uit), [])
 
 
 if __name__ == "__main__":
