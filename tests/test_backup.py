@@ -832,11 +832,13 @@ class Controle(RestoreBase):
             calls.append(1)
             return True
 
-        skip = mock.patch.object(app, "apply_migrations", lambda c, v: None)    # dan eerst de verse database
+        # voor de verse database: de werkkopie zonder termijn, zodat alleen die verbinding hem heeft
+        real = app.open_untrusted
+        work_unguarded = mock.patch.object(app, "open_untrusted", lambda uri, phase, guard=None: real(uri, phase))
         for label, run, extra in (("lezen", lambda: app.inspect_upload(work, guard), contextlib.nullcontext()),
                                   ("werkkopie", lambda: app.build_fresh(work, new, 2, 4096, guard),
                                    contextlib.nullcontext()),
-                                  ("verse database", lambda: app.build_fresh(work, new, 2, 4096, guard), skip)):
+                                  ("verse database", lambda: app.build_fresh(work, new, 2, 4096, guard), work_unguarded)):
             with self.subTest(label):
                 del calls[:]
                 with mock.patch.object(app, "PROGRESS_STEPS", 1), extra, \
@@ -1064,32 +1066,48 @@ class Bevestigen(RestoreBase):
                 self.assertUnchanged()
 
     def test_wachtende_schrijfactie_na_het_vervangen_geweigerd(self):
-        token = self.checked()
-        replacing, waiting, got = threading.Event(), threading.Event(), []
-        real_copy, real_begin = app.copy_db, self.store.begin_write
+        real_copy, real_after, real_begin = app.copy_db, app.Restorer._after_check, self.store.begin_write
 
-        def copy(src, dst, *a, **k):
-            if str(dst) == self.db:             # de terugzetting heeft Store.lock
-                replacing.set()
+        def hold(during, waiting):
+            # de terugzetting heeft Store.lock; een schrijver begint en wacht op het slot
+            def copy(src, dst, *a, **k):
+                if str(dst) == self.db and during == "vervangen":
+                    hook()
+                return real_copy(src, dst, *a, **k)
+
+            def after(restorer):
+                if during == "nacontrole":      # de generatie is dan al de nieuwe
+                    hook()
+                return real_after(restorer)
+
+            def hook():
+                started.set()
                 self.assertTrue(waiting.wait(WAIT))
-            return real_copy(src, dst, *a, **k)
+            return copy, after
 
-        def begin():
-            real_begin()
-            waiting.set()                       # de schrijfactie is begonnen en wacht op het slot
+        for during in ("vervangen", "nacontrole"):
+            with self.subTest(during):
+                token = self.checked()
+                started, waiting, got = threading.Event(), threading.Event(), []
+                copy, after = hold(during, waiting)
 
-        def writer():
-            if replacing.wait(WAIT):
-                got.append(self.post("/api/delete_import", json.dumps({"id": 1}).encode()))
+                def begin():
+                    real_begin()
+                    waiting.set()
 
-        with mock.patch.object(app, "copy_db", copy), mock.patch.object(self.store, "begin_write", begin):
-            t = threading.Thread(target=writer, daemon=True)
-            t.start()
-            status, res = self.confirm(token)
-            t.join(WAIT)
-        self.assertEqual(status, 200, res)
-        self.assertEqual(got, [(409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})])
-        self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
+                def writer():
+                    if started.wait(WAIT):
+                        got.append(self.post("/api/delete_import", json.dumps({"id": 1}).encode()))
+
+                with mock.patch.object(app, "copy_db", copy), mock.patch.object(app.Restorer, "_after_check", after), \
+                        mock.patch.object(self.store, "begin_write", begin):
+                    t = threading.Thread(target=writer, daemon=True)
+                    t.start()
+                    status, res = self.confirm(token)
+                    t.join(WAIT)
+                self.assertEqual(status, 200, res)
+                self.assertEqual(got, [(409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})])
+                self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
         self.assertEqual(self.post("/api/delete_import", json.dumps({"id": 1}).encode())[0], 200)   # daarna gewoon
 
     def test_foutenlog_niet_op_tijd_vrij(self):

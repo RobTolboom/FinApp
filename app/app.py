@@ -643,7 +643,8 @@ class StoreLock:
         self._lock.acquire()
         st = self._store
         gen = getattr(st._writer, "generation", None)
-        if gen is not None and (gen != st.generation or st.restoring.is_set()):
+        # begonnen tijdens een terugzetting telt ook: dan kan de generatie al de nieuwe zijn
+        if gen is not None and (gen != st.generation or st.restoring.is_set() or st._writer.restoring):
             self._lock.release()
             raise RestoreFout(R_RESTORED_MEANWHILE, 409, reason="restored_meanwhile")
         return self
@@ -680,7 +681,7 @@ class Store:
     def begin_write(self):
         with self._rev_lock:
             self.writes_in_flight += 1
-            self._writer.generation = self.generation
+            self._writer.generation, self._writer.restoring = self.generation, self.restoring.is_set()
 
     def end_write(self):
         self._writer.generation = None
