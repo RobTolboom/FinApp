@@ -237,6 +237,16 @@ class LogTest(Base):
         self.assertEqual(self.json_req("POST", "/api/errors", body=clear), (200, {"ok": True}))
         self.assertEqual(self.json_req("GET", "/api/errors"), (200, {"errors": [], "max": 200}))
 
+    def test_vanished_database(self):
+        """Het log maakt een verdwenen database nooit als leeg bestand opnieuw aan."""
+        os.unlink(self.db)
+        _, err = self.stderr_of(lambda: self.store.errors.record("GET", "/api/data", RuntimeError(), "WEG234"))
+        self.assertIn("FinApp: fout WEG234 niet in het foutenlog bewaard (OperationalError)", err)
+        for method, body in (("GET", b""), ("POST", b'{"action": "clear"}')):
+            with self.subTest(method):
+                self.assert_500(*self.quiet(lambda: self.json_req(method, "/api/errors", body=body)))
+        self.assertEqual(os.listdir(self.dir.name), [])
+
     def test_errors_in_the_log_route_only_on_stderr(self):
         with mock.patch.object(self.store.errors, "list", boom(RuntimeError())):
             (st, res), err = self.stderr_of(lambda: self.json_req("GET", "/api/errors"))

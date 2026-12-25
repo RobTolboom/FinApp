@@ -1759,7 +1759,9 @@ class ErrorLog:
         self._db_lock = threading.Lock()
 
     def _connect(self):
-        c = sqlite3.connect(str(self.store.path), timeout=self.SQLITE_TIMEOUT, isolation_level=None)
+        # mode=rw: een verdwenen database wordt niet als leeg bestand aangemaakt
+        c = sqlite3.connect(_db_uri(self.store.path, "rw"), uri=True, timeout=self.SQLITE_TIMEOUT,
+                            isolation_level=None)
         c.row_factory = sqlite3.Row
         return c
 
