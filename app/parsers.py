@@ -374,8 +374,25 @@ def parse_amex_csv(data):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
 
 
+def _decode_csv(data):
+    """Strikt UTF-8, anders Windows-1252: Excel bewaart een CSV vaak zo (#130).
+    Lukt geen van beide, dan een melding in plaats van stil vervangen tekens."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ImportFout("Dit CSV-bestand heeft een onbekende tekencodering; bewaar het als UTF-8 "
+                         "en probeer het opnieuw. Het bestand is niet geïmporteerd.")
+    if "\ufffd" in text:
+        raise ImportFout("Dit CSV-bestand bevat beschadigde tekens (�); het bestand is niet geïmporteerd.")
+    return text
+
+
 def _parse_amex_csv(data):
-    text = data.decode("utf-8-sig", errors="replace")
+    text = _decode_csv(data)
     reader = csv.DictReader(io.StringIO(text))
     fields = [f.strip() for f in (reader.fieldnames or [])]
     reader.fieldnames = fields
@@ -383,11 +400,23 @@ def _parse_amex_csv(data):
     if not need.issubset(fields):
         raise ImportFout("Onbekend CSV-formaat; verwacht een American Express-export "
                          "met de kolommen Datum, Omschrijving en Bedrag.")
-    rows = [row for row in reader if row.get("Datum")]
-    slash_format = _amex_date_format(row["Datum"].strip() for row in rows)
+    # De uid komt uit de tekst zoals FinApp die vóór #130 las, zodat bestaande
+    # uid's niet veranderen; opgeslagen wordt de strikt gelezen tekst. De
+    # scheidingstekens zijn ASCII, dus beide geven dezelfde rijen en kolommen.
+    legacy = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="replace")), fieldnames=fields)
+    next(legacy, None)  # de kopregel
+    rows, old_rows = list(reader), list(legacy)
+    if len(rows) != len(old_rows):
+        raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
+    pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
+    slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
+    refs = {}
+    for _, old in pairs:
+        r = (old.get("Referentie") or "").strip().strip("'\"")
+        refs[r] = refs.get(r, 0) + 1
     txs = []
     seen = {}
-    for row in rows:
+    for row, old in pairs:
         datum = row["Datum"].strip()
         try:
             date = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date().isoformat()
@@ -397,18 +426,32 @@ def _parse_amex_csv(data):
         cents = -_amount(row.get("Bedrag"))
         desc = (row.get("Omschrijving") or "").strip()
         merchant, city = _split_amex_desc(desc)
-        ref = (row.get("Referentie") or "").strip().strip("'\"")
         extra = (row.get("Aanvullende informatie") or "").strip()
         foreign = ""
         fm = re.search(r"Foreign Spend Amount:\s*([\d.,]+)\s+([A-Za-z ]+?)\s+Commission", extra)
         if fm:
             foreign = "%s %s" % (fm.group(1), fm.group(2).strip())
-        if ref:
-            uid = "amex:" + ref
+        old_ref = (old.get("Referentie") or "").strip().strip("'\"")
+        old_desc = (old.get("Omschrijving") or "").strip()
+        # Een uid uit de inhoud, met een volgnummer bij een helemaal gelijke
+        # regel. Met een referentie geldt die als content_uid; welke uid de
+        # regel krijgt, beslist Store.import_file aan de hand van de database
+        # (#130). Hier: amex:REF als de referentie in dit bestand uniek is.
+        if old_ref:
+            # content_uid is nieuw en hoeft niet bij oude uid's te passen: uit
+            # de strikt gelezen tekst, zodat hetzelfde bestand als cp1252 en
+            # als UTF-8 dezelfde uid geeft
+            k = _hash((row.get("Referentie") or "").strip().strip("'\""), date, cents, desc,
+                      row.get("Kaartlid"))
         else:
-            k = _hash(date, cents, desc, row.get("Kaartlid"))
-            seen[k] = seen.get(k, 0) + 1
-            uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
+            k = _hash(date, cents, old_desc, old.get("Kaartlid"))
+        seen[k] = seen.get(k, 0) + 1
+        uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
+        extra_keys = {}
+        if old_ref:
+            extra_keys = {"ref_uid": "amex:" + old_ref, "content_uid": uid}
+            if refs[old_ref] == 1:
+                uid = "amex:" + old_ref
         txs.append(_tx(
             uid=uid, source="amex", account=(row.get("Rekening #") or "").strip(),
             date=date, amount=cents, counterparty=(normalize_name(merchant) or merchant).title(),
@@ -417,6 +460,7 @@ def _parse_amex_csv(data):
             foreign=foreign, merchant_key=normalize_name(merchant) or "ONBEKEND",
             country=(row.get("Land") or "").strip().upper(),
         ))
+        txs[-1].update(extra_keys)
     if not txs:
         raise ImportFout("Geen transacties gevonden in dit CSV-bestand.")
     return txs
