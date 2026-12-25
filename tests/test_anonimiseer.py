@@ -355,6 +355,28 @@ class Basis(unittest.TestCase):
         for w in ("a", "B", "de", "Jo", "van", "BV", "1", "42"):
             self.assertNotEqual(p.word(w).casefold(), w.casefold(), w)
             self.assertEqual(len(p.word(w)), len(w))
+        self.assertEqual((p.word("a"), p.word("A")), (p.word("A").lower(), p.word("a").upper()))
+        # elke tabel is een permutatie zonder vaste punten
+        tables = {"letter": [chr(65 + n) for n in range(26)]}
+        tables.update({"cijfers %d" % n: ["%0*d" % (n, i) for i in range(10 ** n)] for n in (1, 2, 3)})
+        for name, vals in tables.items():
+            with self.subTest(name):
+                new = [p.word(v) for v in vals]
+                self.assertEqual(sorted(new), vals)
+                self.assertEqual([v for v, n in zip(vals, new) if v == n], [])
+
+    def test_telefoonnummer_in_groepjes(self):
+        # Een verschuiving bewaart de afstanden: wie één groepje kent, rekent de rest terug.
+        data = tricky_camt().replace(b"Verjaardagscadeau", b"Verjaardagscadeau bel 06-12-34-56-78")
+        outs = [anon.run_with_retry([data], KEY)[0][0][0] for _ in range(2)]
+        self.assertEqual(outs[0], outs[1])
+        found = re.findall(rb"(?<![\d-])(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)(?![\d-])", outs[0])
+        self.assertEqual(len(set(found)), 1)
+        m = re.search(rb"(?<![\d-])(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)(?![\d-])", outs[0])
+        orig, new = [6, 12, 34, 56, 78], [int(g) for g in m.groups()]
+        self.assertEqual([a for a, b in zip(orig, new) if a == b], [])
+        diffs = {b - a for a, b in zip(orig, new)}
+        self.assertGreater(len(diffs), 1)
 
     def test_onbekende_elementen_en_attributen(self):
         text = self.out_xml.decode("utf-8")
@@ -544,6 +566,8 @@ class Controles(unittest.TestCase):
         fields = [("tekst", "Termijn 2026-03-04 bedrag 12,50 pas 123456 BEA Nr /TRTP/",
                    "Kobexe 2023-05-06 hubeka 12,50 kob 837261 BEA Nr /TRTP/")]
         self.assertEqual(anon.leak_check(fields, csv_out("x 2026", "2026-03-04", "123456,00")), 0)
+        # een veld met alleen bewaarde markeringen blijft gelijk, en dat is geen lek
+        self.assertEqual(anon.leak_check([("tekst", "BEA Nr", "BEA Nr"), ("tekst", "/TRTP/", "/TRTP/")], []), 0)
 
     def test_iban_controle_ook_met_punten_en_streepjes(self):
         for sep in (" ", ".", "-"):
@@ -678,17 +702,33 @@ class Opdrachtregel(unittest.TestCase):
         os.chmod(sleutel, 0o600)
         os.link(sleutel, os.path.join(self.tmp, "tweede-naam"))
         uit = os.path.join(self.tmp, "uit")
+        eigen = os.path.join(self.tmp, "eigen")
+        os.mkdir(eigen, 0o700)
+        os.chmod(eigen, 0o700)
         cases = [
-            ("map niet 0700", ["--uit", open_map]),
-            ("sleutel met twee namen", ["--uit", uit, "--sleutelbestand", sleutel]),
-            ("sleutel in de uitvoermap", ["--uit", uit, "--sleutelbestand", os.path.join(uit, "sub", "sleutel")]),
+            ("map niet 0700", ["--uit", open_map], "0700"),
+            ("sleutel met twee namen", ["--uit", uit, "--sleutelbestand", sleutel], "geen link"),
+            ("sleutel in de uitvoermap", ["--uit", eigen, "--sleutelbestand", os.path.join(eigen, "sleutel")],
+             "niet in de uitvoermap"),
         ]
-        for name, args in cases:
+        for name, args, melding in cases:
             with self.subTest(name):
                 code, out = self.cli(self.inp, *args)
                 self.assertEqual(code, 1, out)
+                self.assertIn(melding, out)
+                self.assertIn("niets geschreven", out)
                 self.assertFalse(os.path.exists(uit))
                 self.assertEqual(os.listdir(open_map), [])
+                self.assertEqual(os.listdir(eigen), [])
+
+    def test_fout_na_het_schrijven(self):
+        uit = os.path.join(self.tmp, "uit")
+        err = io.StringIO()
+        with mock.patch("builtins.print", side_effect=BrokenPipeError), mock.patch("sys.stderr", err):
+            self.assertEqual(anon.main([self.inp, "--uit", uit]), 1)
+        self.assertEqual(os.listdir(uit), ["anoniem-1.xml"])
+        self.assertIn("al geschreven", err.getvalue())
+        self.assertNotIn("niets geschreven", err.getvalue())
 
     def test_geen_sleutel_op_de_opdrachtregel(self):
         code, out = self.cli(self.inp, "--sleutel", "Pietje Fictief")

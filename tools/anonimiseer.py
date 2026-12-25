@@ -176,6 +176,7 @@ class Pseudo:
         self.ibans = {}
         self.used_ibans = set()
         self.amounts = {}
+        self.perms = {}          # (soort, lengte) -> vaste permutatie zonder vaste punten
 
     # -- bouwstenen
 
@@ -217,19 +218,17 @@ class Pseudo:
         """Vast nepwoord voor w, met dezelfde hoofd- en kleine letters. Nooit
         gelijk aan het origineel of aan een bewaard woord, injectief, en vanaf
         3 tekens nooit een ander oorspronkelijk woord. Losse letters en
-        getallen tot 3 cijfers schuiven een vast aantal plaatsen op: zo raakt
-        die kleine ruimte nooit op."""
+        getallen tot 3 cijfers gaan door een vaste permutatie: zo raakt die
+        kleine ruimte nooit op."""
         if not w:
             return w
         upper = w.upper()
         if len(upper) != len(w):    # zoals ß -> SS: dan op het woord zelf
             upper = w
-        if domain == "woord" and upper.isascii() and upper.isdigit() and len(upper) <= 3:
-            size = 10 ** len(upper)
-            return "%0*d" % (len(upper), (int(upper) + 1 + self._int("cijfers", str(size), size - 1)) % size)
-        if domain == "woord" and upper.isascii() and upper.isalpha() and len(upper) == 1:
-            c = chr((ord(upper) - 65 + 1 + self._int("letter", "", 25)) % 26 + 65)
-            return c if w.isupper() else c.lower()
+        if domain == "woord" and upper.isascii() and (upper.isdigit() and len(upper) <= 3
+                                                       or upper.isalpha() and len(upper) == 1):
+            new = self._perm(upper)
+            return new.lower() if w.islower() else new
         base = self.words.get((domain, upper))
         if base is None:
             exclude = RESERVED if domain == "code" else RESERVED_TEXT
@@ -247,6 +246,23 @@ class Pseudo:
             self.words[(domain, upper)] = base
             self.used.add((domain, base.casefold()))
         return "".join(b.upper() if c.isupper() else b for c, b in zip(w, base))
+
+    def _perm(self, v):
+        """v door de vaste permutatie van alle waarden van dezelfde soort en
+        lengte: gesorteerd op HMAC, daarna elk vast punt geruild met het
+        volgende. Een verschuiving zou de afstanden tussen getallen bewaren."""
+        kind = ("cijfers" if v.isdigit() else "letter", len(v))
+        if kind not in self.perms:
+            vals = (["%0*d" % (len(v), n) for n in range(10 ** len(v))] if v.isdigit()
+                    else [chr(65 + n) for n in range(26)])
+            order = sorted(vals, key=lambda x: hmac.new(self.key, ("perm\x1f%s\x1f%d\x1f%s" % (kind + (x,))).encode(),
+                                                        hashlib.sha256).digest())
+            for i in range(len(vals)):
+                if order[i] == vals[i]:
+                    j = (i + 1) % len(vals)
+                    order[i], order[j] = order[j], order[i]
+            self.perms[kind] = dict(zip(vals, order))
+        return self.perms[kind][v]
 
     # -- datums
 
@@ -825,8 +841,8 @@ def leak_check(fields, results):
         ws = {w.casefold() for w in _words(o) if w.upper() not in MARKER_WORDS}
         nw = {w.casefold() for w in _words(new)}
         long_words = {w for w in ws if len(w) >= 4 and not w.isdigit()}
-        if ((len(o) >= 4 and o.casefold() in (new or "").casefold()) or long_words & nw
-                or {w for w in ws if w.isdigit() and len(w) >= 5} & nw):
+        if ws and ((len(o) >= 4 and o.casefold() in (new or "").casefold()) or long_words & nw
+                   or {w for w in ws if w.isdigit() and len(w) >= 5} & nw):
             problems += 1
         words |= long_words
         digits.update(re.findall(r"[0-9]{6,}", o))
@@ -1029,7 +1045,12 @@ def main(argv=None):
     state = {}
 
     def stop(reden):
-        rest = "Er is alleen een nieuw sleutelbestand aangemaakt." if state.get("sleutel") else "Er is niets geschreven."
+        if state.get("uitvoer"):
+            rest = "De uitvoer was al geschreven."
+        elif state.get("sleutel"):
+            rest = "Er is alleen een nieuw sleutelbestand aangemaakt."
+        else:
+            rest = "Er is niets geschreven."
         sys.stderr.write("%s %s\n" % (reden, rest))
         return 1
     try:
@@ -1072,6 +1093,7 @@ def _main(a, state):
         if isinstance(e, OSError):
             raise Weigering("de uitvoer kon niet worden geschreven (%s)" % _errname(e))
         raise
+    state["uitvoer"] = True
     for i, ((data, ext, stats), path) in enumerate(zip(results, written), 1):
         print("Invoer %d (%s) -> %s" % (i, "CAMT.053" if ext == "xml" else "Amex-CSV", path))
         print("  " + ", ".join("%s: %d" % (k, v) for k, v in sorted(stats.items())))
