@@ -194,7 +194,7 @@ class Referentie(unittest.TestCase):
 
     def test_content_uid_hangt_niet_af_van_de_codering(self):
         # ook bij tekens die de oude lezing samenvoegt: é€ wordt daar één
-        # vervangteken, en Ã© in een cp1252-bestand wordt é
+        # vervangteken, en Ã© naast een É in een cp1252-bestand wordt é
         for naam in ("CAFÉ", "Café", "Brücke", "€ BAR", "é€ WINKEL", "Ã© CAFÉ", "ÉÉN"):
             tekst = ("Datum,Omschrijving,Bedrag,Referentie\n01/05/2026,%s,\"10,00\",'REF1'\n"
                      "01/05/2026,%s,\"25,00\",'REF1'\n") % (naam, naam)
@@ -202,6 +202,21 @@ class Referentie(unittest.TestCase):
                 a = [t["content_uid"] for t in parsers.parse_amex_csv(tekst.encode("cp1252"))]
                 b = [t["content_uid"] for t in parsers.parse_amex_csv(tekst.encode("utf-8"))]
                 self.assertEqual(a, b)
+
+    def test_cp1252_dat_ook_geldige_utf8_is_wordt_als_utf8_gelezen(self):
+        # bekende beperking: Ã© als cp1252 is precies de UTF-8 van é
+        data = "Datum,Omschrijving,Bedrag,Referentie\n01/05/2026,Ã© WINKEL,\"10,00\",'REF1'\n"
+        (t,) = parsers.parse_amex_csv(data.encode("cp1252"))
+        self.assertEqual(t["description"], "é WINKEL")
+
+    def test_verschillende_niet_ascii_tekens_blijven_verschillend(self):
+        def export(*regels):
+            return ("Datum,Omschrijving,Bedrag,Referentie\n" + "".join(
+                "01/05/2026,%s,\"%s\",'REF1'\n" % r for r in regels)).encode("utf-8")
+        self.importeer(export(("WINKEL VOORBEELD", "10,00"), ("ÜBER VOORBEELD", "25,00")))
+        self.assertEqual(self.importeer(export(("ØBER VOORBEELD", "25,00"), ("WINKEL VOORBEELD", "10,00"))),
+                         (1, 1))
+        self.assertEqual(sum(self.database().values()), -6000)
 
     def test_herimport_van_windows_1252_bestand(self):
         import sqlite3

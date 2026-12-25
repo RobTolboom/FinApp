@@ -439,10 +439,10 @@ def _parse_amex_csv(data):
         # (#130). Hier: amex:REF als de referentie in dit bestand uniek is.
         if old_ref:
             # content_uid is nieuw en hoeft niet bij oude uid's te passen: uit
-            # de strikt gelezen tekst, met elk niet-ASCII-teken als '?', zodat
-            # hetzelfde bestand als cp1252 en als UTF-8 dezelfde uid geeft
-            k = _hash(*[re.sub(r"[^\x00-\x7f]", "?", str(p)) for p in (
-                (row.get("Referentie") or "").strip().strip("'\""), date, cents, desc, row.get("Kaartlid"))])
+            # de strikt gelezen tekst, zodat hetzelfde bestand als cp1252 en
+            # als UTF-8 dezelfde uid geeft
+            k = _hash((row.get("Referentie") or "").strip().strip("'\""), date, cents, desc,
+                      row.get("Kaartlid"))
         else:
             k = _hash(date, cents, old_desc, old.get("Kaartlid"))
         seen[k] = seen.get(k, 0) + 1
