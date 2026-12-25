@@ -42,7 +42,9 @@ class Basis(unittest.TestCase):
 
     def test_zonder_referentie_krijgt_elke_regel_een_uid(self):
         a, b = parse([("03/15/2026", "12,50"), ("03/15/2026", "12,50")], ref=False)
-        self.assertNotEqual(a["uid"], b["uid"])
+        # letterlijk vastgelegd met de parser van vóór #130: deze uid's mogen
+        # nooit veranderen, anders komen bestaande transacties opnieuw binnen
+        self.assertEqual([a["uid"], b["uid"]], ["amex:42beb42c0076ee04a561", "amex:88d2ea8b64d94b39cba7"])
 
     def test_onbekend_formaat(self):
         with self.assertRaises(parsers.ImportFout):
@@ -81,13 +83,6 @@ class Referentie(unittest.TestCase):
         txs = parse([("03/15/2026", "12,50"), ("03/16/2026", "7,00"), ("03/17/2026", "1,00")])
         self.assertEqual([t["uid"] for t in txs], ["amex:REF0000", "amex:REF0001", "amex:REF0002"])
 
-    def test_regels_zonder_referentie_houden_hun_uid(self):
-        # vastgelegd met de code van vóór #130
-        a, b = parse([("03/15/2026", "12,50"), ("03/15/2026", "12,50")], ref=False)
-        self.assertEqual(a["uid"], "amex:" + parsers._hash(
-            "2026-03-15", -1250, "WINKEL VOORBEELD        UTRECHT", "DEMO GEBRUIKER"))
-        self.assertEqual(b["uid"], "amex:" + parsers._hash(a["uid"][5:], 2))
-
     def test_opnieuw_importeren_voegt_niets_toe(self):
         import tempfile
         import app as finapp
@@ -118,6 +113,23 @@ class Codering(unittest.TestCase):
         (t,) = parsers.parse_amex_csv(self.bestand("CAFÉ VOORBEELD").encode("cp1252"))
         self.assertEqual(t["description"], "CAFÉ VOORBEELD")
         self.assertEqual(t["counterparty"], "Café Voorbeeld")
+
+    def test_windows_1252_houdt_de_oude_uid(self):
+        # letterlijk vastgelegd met de parser van vóór #130, die É als
+        # vervangteken las: de uid blijft gelijk, de opgeslagen tekst klopt nu
+        data = ("Datum,Omschrijving,Kaartlid,Bedrag\n"
+                "01/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"10,00\"\n").encode("cp1252")
+        (t,) = parsers.parse_amex_csv(data)
+        self.assertEqual(t["uid"], "amex:bac977afe7209c66efaa")
+        self.assertEqual((t["description"], t["cardholder"]), ("CAFÉ VOORBEELD", "Démo Gebruiker"))
+
+    def test_windows_1252_referentie_houdt_de_oude_uid(self):
+        # een referentie met een niet-ASCII-teken (bij Amex niet gezien) houdt
+        # om dezelfde reden de uid die de oude parser gaf, met het vervangteken
+        data = self.bestand("CAFÉ VOORBEELD").replace("REF1", "RÉF1").encode("cp1252")
+        (t,) = parsers.parse_amex_csv(data)
+        self.assertEqual(t["uid"], "amex:R\ufffdF1")
+        self.assertEqual(t["description"], "CAFÉ VOORBEELD")
 
     def test_onleesbare_bytes_geven_importfout(self):
         # 0x81 bestaat niet in Windows-1252 en is geen geldige UTF-8

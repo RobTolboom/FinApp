@@ -395,12 +395,20 @@ def _parse_amex_csv(data):
     if not need.issubset(fields):
         raise ImportFout("Onbekend CSV-formaat; verwacht een American Express-export "
                          "met de kolommen Datum, Omschrijving en Bedrag.")
-    rows = [row for row in reader if row.get("Datum")]
-    slash_format = _amex_date_format(row["Datum"].strip() for row in rows)
+    # De uid komt uit de tekst zoals FinApp die vóór #130 las, zodat bestaande
+    # uid's niet veranderen; opgeslagen wordt de strikt gelezen tekst. De
+    # scheidingstekens zijn ASCII, dus beide geven dezelfde rijen en kolommen.
+    legacy = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="replace")), fieldnames=fields)
+    next(legacy, None)  # de kopregel
+    rows, old_rows = list(reader), list(legacy)
+    if len(rows) != len(old_rows):
+        raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
+    pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
+    slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
     txs = []
     seen = {}
     refs = set()
-    for row in rows:
+    for row, old in pairs:
         datum = row["Datum"].strip()
         try:
             date = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date().isoformat()
@@ -410,25 +418,26 @@ def _parse_amex_csv(data):
         cents = -_amount(row.get("Bedrag"))
         desc = (row.get("Omschrijving") or "").strip()
         merchant, city = _split_amex_desc(desc)
-        ref = (row.get("Referentie") or "").strip().strip("'\"")
         extra = (row.get("Aanvullende informatie") or "").strip()
         foreign = ""
         fm = re.search(r"Foreign Spend Amount:\s*([\d.,]+)\s+([A-Za-z ]+?)\s+Commission", extra)
         if fm:
             foreign = "%s %s" % (fm.group(1), fm.group(2).strip())
-        if ref and ref not in refs:
+        old_ref = (old.get("Referentie") or "").strip().strip("'\"")
+        old_desc = (old.get("Omschrijving") or "").strip()
+        if old_ref and old_ref not in refs:
             # de eerste regel met deze referentie: de uid van altijd
-            refs.add(ref)
-            uid = "amex:" + ref
-        elif ref:
+            refs.add(old_ref)
+            uid = "amex:" + old_ref
+        elif old_ref:
             # #130: dezelfde referentie nog eens. Een eigen uid uit de inhoud,
             # en bij een helemaal gelijke regel een volgnummer, zodat er geen
             # bedrag wegvalt en opnieuw inlezen dezelfde uid's geeft.
-            k = _hash(ref, date, cents, desc, row.get("Kaartlid"))
+            k = _hash(old_ref, date, cents, old_desc, old.get("Kaartlid"))
             seen[k] = seen.get(k, 0) + 1
             uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         else:
-            k = _hash(date, cents, desc, row.get("Kaartlid"))
+            k = _hash(date, cents, old_desc, old.get("Kaartlid"))
             seen[k] = seen.get(k, 0) + 1
             uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         txs.append(_tx(
