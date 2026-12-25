@@ -2482,7 +2482,7 @@ function backupPanelHtml(state) {
     </div>`;
 }
 
-/* Terugzetten (#17, deel 2). r: { busy: "check" | "confirm", summary, error, done, reloadFailed }. */
+/* Terugzetten (#17, deel 2). r: { busy: "check" | "confirm", summary, error, done, reloading, reloadFailed }. */
 function restorePanelHtml(r) {
   r = r || {};
   return `
@@ -2630,8 +2630,9 @@ async function confirmRestore() {
     setTimeout(() => { if (S.restore && S.restore.summary === next) setRestore({ summary: next }); }, 1000);
     return;
   }
-  const valid = res && res.ok === true && typeof res.filename === "string" && typeof res.backup_path === "string"
-    && Number.isFinite(res.backup_size);
+  const text = (v) => typeof v === "string" && v !== "";
+  const valid = res && res.ok === true && text(res.filename) && text(res.backup_path)
+    && Number.isFinite(res.backup_size) && res.backup_size > 0;
   if (err || !valid) {
     // geen, een onleesbaar of een onvolledig antwoord: de uitkomst is onbekend
     const unknown = !err || !err.status || typeof (err.data || {}).error !== "string";
@@ -2646,11 +2647,13 @@ async function confirmRestore() {
     return;
   }
   // de pagina die terugzette, laadt zelf alles opnieuw, met het nieuwe generatietoken
-  S.restore = { done: Object.assign({ latest: sum.latest }, res) };
+  // het antwoord blijft hier bewaard: een ander tabblad wist de melding pas na een gelukte reload
+  const done = Object.assign({ latest: sum.latest }, res), mine = { done, reloading: true };
+  S.restore = mine;
   toast("Back-up teruggezet");
   let ok = false;
   try { ok = await reload(); } catch (err) { /* hieronder gemeld */ }
-  if (!ok) setRestore(Object.assign({}, S.restore, { reloadFailed: true }));
+  if (S.restore === mine) setRestore(ok ? { done } : { done, reloadFailed: true });
 }
 
 // de pagina niet zonder waarschuwing sluiten terwijl een bevestiging loopt
@@ -2814,7 +2817,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.settab) {
       S.settingsTab = b.dataset.settab; S.backupError = null;
       // na succes staat de melding tot een ander tabblad; een fout of onzekere uitkomst blijft staan
-      if (S.restore && S.restore.done && !S.restore.reloadFailed) S.restore = null;
+      if (S.restore && S.restore.done && !S.restore.reloading && !S.restore.reloadFailed) S.restore = null;
       S.errorLogSeq = (S.errorLogSeq || 0) + 1;        // een lopend antwoord hoort bij het vorige subtabblad
       renderSettings();
       if (S.settingsTab === "errors") await loadErrorLog();

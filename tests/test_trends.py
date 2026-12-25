@@ -647,6 +647,20 @@ class BackupUITests(JSTestCase):
                              "restoreUnloadGuard(after);"
                              "return [guard.prevented, S.restore, __el('#tab-settings').includes('Mogelijk gelukt.'),"
                              " after.prevented];",
+            # een ander tabblad terwijl de reload loopt (stap A, punt 6): de melding blijft
+            "tabblad tijdens de reload": "let release; reload = () => { reloads++; return new Promise((r) => { release = r; }); };"
+                                         "__replies['/api/restore'] = [ok(%s)];"
+                                         "const first = __fire('click', { dataset: { backup: 'restore' } });"
+                                         "for (let i = 0; i < 200 && !release; i++) await Promise.resolve();"
+                                         "await __fire('click', { dataset: { settab: 'accounts' } });"
+                                         "const during = !!(S.restore && S.restore.done);"
+                                         "release(reloadOk); await first;"
+                                         "await __fire('click', { dataset: { settab: 'storage' } });"
+                                         "const html = __el('#tab-settings'), kept = [during, S.restore && S.restore.done.backup_path,"
+                                         " !!(S.restore && S.restore.reloadFailed), html.includes('Ververs de pagina om de teruggezette'),"
+                                         " html.includes('/data/k.db')];"
+                                         "await __fire('click', { dataset: { settab: 'accounts' } });"
+                                         "return kept.concat([S.restore === null]);" % json.dumps(done),
             "niets veranderd": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Mislukt', code: 'ABC234' } }];"
                                "await __fire('click', { dataset: { backup: 'restore' } });"
                                "return [S.restore, reloads];",
@@ -657,8 +671,16 @@ class BackupUITests(JSTestCase):
                  "__replies['/api/restore/check'] = [ok(sum)];"
                  "await __fire('change', { id: 'restore-file', files: [file] });"
                  "return [sent(), S.restore.summary.token, __el('#tab-settings').includes('Dit bestand terugzetten?')];})()"]
+        # een leeg of ongeldig antwoord: de uitkomst is onbekend
+        for name, extra in (("lege bestandsnaam", {"filename": ""}), ("leeg pad", {"backup_path": ""}),
+                            ("grootte 0", {"backup_size": 0}), ("grootte negatief", {"backup_size": -1})):
+            cases[name] = ("__replies['/api/restore'] = [ok(%s)];"
+                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                           "return [S.restore, reloads];" % json.dumps(dict(done, **extra)))
         exprs += ["(async () => {" + setup + "S.restore = { summary: sum };" + c + "})()" for c in cases.values()]
-        out = dict(zip(["kiezen"] + list(cases), self.js(*exprs)))
+        failed = ("(async () => {" + setup + "S.restore = { summary: sum }; reloadOk = false;"
+                  + cases["tabblad tijdens de reload"] + "})()")
+        out = dict(zip(["kiezen"] + list(cases) + ["tabblad, reload mislukt"], self.js(*(exprs + [failed]))))
         self.assertEqual(out["kiezen"], [[["/api/restore/check", "(bestand)", "mijn%20back-up.db"]], "t0", True])
         self.assertEqual(out["gelukt"], [[["/api/restore", {"action": "confirm", "token": "t0"}, None]], 1,
                                          "Back-up teruggezet", 2, False])
@@ -677,6 +699,12 @@ class BackupUITests(JSTestCase):
         self.assertEqual(out["tweede klik"], [1, 1, True])
         # een onzekere uitkomst blijft staan, ook na een ander tabblad; tijdens het bevestigen waarschuwt sluiten
         self.assertEqual(out["ander tabblad"], [True, {"error": "Mogelijk gelukt."}, True, False])
+        # tijdens de reload blijft de melding staan; is die gelukt, dan wist het volgende tabblad
+        # (terug naar Opslag) haar; is die mislukt, dan blijven waarschuwing en pad staan
+        self.assertEqual(out["tabblad tijdens de reload"], [True, None, False, False, False, True])
+        self.assertEqual(out["tabblad, reload mislukt"], [True, "/data/k.db", True, True, True, False])
+        for name in ("lege bestandsnaam", "leeg pad", "grootte 0", "grootte negatief"):
+            self.assertEqual(out[name], [{"error": unknown}, 1], name)
         self.assertEqual(out["annuleren"], [[["/api/restore", {"action": "cancel", "token": "t0"}, None]], {}])
 
 if __name__ == "__main__":
