@@ -5,7 +5,8 @@ vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
 Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
-En de melding bij het hypotheekpatroon op het tabblad Vermogen (#104).
+En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
+uitleg en namen bij de posten (#137).
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -16,6 +17,7 @@ Draaien vanuit de hoofdmap:
 """
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -661,6 +663,64 @@ class Hypotheekpatroon(JSTestCase):
             html = self.render(st)
             self.assertIn('id="m-match"', html)
             self.assertNotIn(self.NOTE, html, st)
+
+
+# Begintoestand voor de klikken op Vermogen (#138, #139): geen verzoeken of
+# antwoorden van eerdere gevallen, een vaste datum, en hulpjes om confirm te
+# beantwoorden en lopende beloften af te handelen. reload() wacht op
+# /api/data; zonder antwoord daarop blijft hij wachten, dus flush() wacht
+# alleen tot de stappen ervóór klaar zijn.
+NW_RESET = ("__fetches.length = 0; for (const k in __replies) delete __replies[k];"
+            "document.querySelector('#toast').textContent = '';"
+            "localToday = () => '2026-11-20'; S.tab = 'networth'; S.mMatchDraft = undefined;"
+            "const asked = []; const answer = (a) => { confirm = (m) => { asked.push(m); return a; }; };"
+            "const ok = (body) => ({ status: 200, body });"
+            "const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };"
+            "const toastText = () => document.querySelector('#toast').textContent;"
+            "const sent = () => __fetches.map((f) => [f.path, f.body]);")
+
+PART = {"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 4.1,
+        "rates": [{"date": "2027-06-01", "rate": 4.1}], "corrections": [{"date": "2025-01-01", "balance": 20000000}],
+        "kind": "annuitair", "start": "2023-06-01", "term_months": 360, "end_month": "2053-05", "balance_now": 19500000}
+ASSET = {"id": 7, "name": "Beleggingsrekening", "side": "bezit",
+         "valuations": [{"date": "2026-01-01", "value": 1250000}, {"date": "2026-06-30", "value": 1300000}]}
+ACCOUNT = {"account": "NL00DEMO0000000001", "anchor_date": "2026-11-15", "anchor": 150000,
+           "monthly": {"2026-10": 140000, "2026-11": 150000}}
+
+
+def nw_data(settings=None, **extra):
+    mort = {"parts": [dict(PART)], "monthly_balance": {"2026-11": 19500000}, "interest_by_month": {},
+            "repaid_by_month": {}}
+    st = dict({"own_ibans": [], "mortgage_split": True, "mortgage_match": "HYPOTHE"}, **(settings or {}))
+    d = data(base(), end="2026-11-30", mortgage=mort, settings=st,
+             networth={"accounts": [dict(ACCOUNT)], "assets": [dict(ASSET)]},
+             vacations=[{"id": 3, "name": "Zonvakantie", "start": "2026-07-01", "end": "2026-07-14", "count": 5}])
+    d.update(extra)
+    return d
+
+
+class VermogenPosten(JSTestCase):
+    """#137: de uitleg bij Post toevoegen leidt niet tot dubbel tellen, en
+    een ingelezen rekening heet zoals bij Instellingen (accountLabel)."""
+
+    def render(self):
+        return self.run_js([{"data": nw_data(), "expr": "localToday = () => '2026-11-20'; S.editAsset = null;"
+                             " S.partDetail = null; renderNetworth(); __el('#tab-networth')"}])[0]
+
+    def test_naam_van_ingelezen_rekening(self):
+        html = self.render()
+        self.assertIn("Bankrekening eindigend op 0001", html)
+        self.assertNotIn("Betaalrekening", html)
+
+    def test_voorbeeld_zonder_dubbel_tellen(self):
+        html = self.render()
+        start = html.index("<h2>Post toevoegen</h2>")
+        panel = html[start:html.index("</div>\n      </div>", start)]
+        self.assertNotIn("spaarrekening", panel.lower())
+        self.assertIn("beleggingsrekening", panel)
+        self.assertIn("de woning tegen de WOZ- of taxatiewaarde", panel)
+        self.assertIn("Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.", panel)
+        self.assertIn('placeholder="Bijv. Beleggingsrekening"', panel)
 
 
 if __name__ == "__main__":

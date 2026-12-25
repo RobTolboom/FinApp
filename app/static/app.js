@@ -1073,7 +1073,7 @@ function renderNetworth() {
   const last = series[series.length - 1];
   const yearAgo = series.find((s) => s.k === addMonths(today.slice(0, 7), -12));
   const nowRows = [
-    ...accts.map((a) => ({ name: "Betaalrekening " + a.account.slice(-4), side: "bezit", value: a.monthly[today.slice(0, 7)] ?? Object.values(a.monthly).pop(), date: a.anchor_date, auto: true })),
+    ...accts.map((a) => ({ name: accountLabel(a), side: "bezit", value: a.monthly[today.slice(0, 7)] ?? Object.values(a.monthly).pop(), date: a.anchor_date, auto: true })),
     ...(hasMort ? [{ name: "Hypotheek (berekend)", side: "schuld", value: mbal[today.slice(0, 7)] ?? Object.values(mbal).pop(), date: today, auto: true }] : []),
     ...assets.map((a) => ({ id: a.id, name: a.name, side: a.side, value: valueAt(a.valuations, today), date: (a.valuations[a.valuations.length - 1] || {}).date, vals: a.valuations })),
   ];
@@ -1121,7 +1121,7 @@ function renderNetworth() {
         <div class="panel">
           <h2>Post toevoegen</h2>
           <div class="row">
-            <input type="text" id="n-name" placeholder="Bijv. Evi beleggingen" style="flex:1;min-width:150px">
+            <input type="text" id="n-name" placeholder="Bijv. Beleggingsrekening" style="flex:1;min-width:150px">
             <select id="n-side"><option value="bezit">Bezit</option><option value="schuld">Schuld</option></select>
           </div>
           <div class="row" style="margin-top:8px">
@@ -1129,7 +1129,8 @@ function renderNetworth() {
             <input type="date" id="n-date" value="${today}">
             <button class="primary" data-addasset="1">Toevoegen</button>
           </div>
-          <p class="muted" style="font-size:12.5px;margin-bottom:0">Bijvoorbeeld: spaarrekening en Evi-rekening (bezit), de woning tegen de WOZ- of taxatiewaarde (bezit). De hypotheek voer je hieronder in per leningdeel.
+          <p class="muted" style="font-size:12.5px;margin-bottom:0">Bijvoorbeeld: een beleggingsrekening (bezit), de woning tegen de WOZ- of taxatiewaarde (bezit). De hypotheek voer je hieronder in per leningdeel.
+            Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.
             Oudere waarden kun je ook invoeren met een eerdere datum, dan loopt de grafiek verder terug.</p>
         </div>
       </div>
