@@ -285,6 +285,12 @@ class FoutenlogTest(JSTestCase):
         self.assertEqual(third, [True, False, ""])      # bij het toepassen stond de melding nog
         self.assertTrue(applied)
 
+    def test_driver_fails_on_unhandled_rejection(self):
+        # een afgewezen belofte die niemand afwacht, mag niet stil voorbijgaan
+        with self.assertRaises(AssertionError) as cm:
+            self.run_js([{"data": None, "expr": "Promise.reject(new Error('niet afgewacht')); 42"}])
+        self.assertIn("niet afgewacht", str(cm.exception))
+
     def test_import_results_stay(self):
         out = self.run1("""
           S.tab = "import";

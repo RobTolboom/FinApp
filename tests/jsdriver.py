@@ -48,7 +48,10 @@ const ctx = vm.createContext({
     return Promise.resolve(next).then((r) => ({ ok: r.status < 400, status: r.status, json: async () => r.body,
                                                headers: { get() { return null; } } }));
   },
-  setTimeout, clearTimeout,
+  // timers van de app (zoals een melding van 10 seconden) houden het proces
+  // niet op; een onafgehandelde fout laat node nog steeds falen
+  setTimeout: (fn, ms, ...a) => { const t = setTimeout(fn, ms, ...a); if (t.unref) t.unref(); return t; },
+  clearTimeout,
 });
 vm.runInContext(fs.readFileSync(process.env.FINAPP_APP_JS, "utf8"), ctx, { filename: "app.js" });
 const cases = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -68,9 +71,8 @@ const cases = JSON.parse(fs.readFileSync(0, "utf8"));
     if (res && typeof res.then === "function") res = await res;
     out.push(res);
   }
-  // niet wachten op timers van de app (zoals een melding van 10 seconden)
-  process.stdout.write(JSON.stringify(out), () => process.exit(0));
-})();
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exitCode = 1; });
 """
 
 
