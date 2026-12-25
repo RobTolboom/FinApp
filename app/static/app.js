@@ -1114,7 +1114,7 @@ function renderNetworth() {
                   <button class="link small" data-delasset="${r.id}">post verwijderen</button>
                 </div>
                 ${r.vals.length ? `<div class="muted" style="font-size:12px;margin-top:8px">Eerdere waarden: ${r.vals.slice().reverse().map((v) =>
-                  `${fmtDate(v.date)} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${v.date}" title="Verwijderen">×</button>`).join(" · ")}</div>` : ""}
+                  `${fmtDate(v.date)} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${v.date}" title="Verwijderen" aria-label="Waarde van ${fmtDate(v.date)} verwijderen">×</button>`).join(" · ")}</div>` : ""}
               </td></tr>` : ""}`).join("")}
           </table>
         </div>
@@ -1186,13 +1186,13 @@ function mortgagePanel() {
           <div class="grid2" style="gap:18px">
             <div>
               <h3 style="margin-top:4px">Renteherzieningen</h3>
-              ${p.rates.length ? p.rates.map((r) => `<div>${fmtDate(r.date)}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${r.date}">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
+              ${p.rates.length ? p.rates.map((r) => `<div>${fmtDate(r.date)}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${r.date}" title="Verwijderen" aria-label="Renteherziening van ${fmtDate(r.date)} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="r-date-${p.id}" aria-label="Ingangsdatum nieuwe rente">
                 <input type="text" id="r-rate-${p.id}" placeholder="Nieuwe rente %" style="width:120px"><button data-addrate="${p.id}">Toevoegen</button></div>
             </div>
             <div>
               <h3 style="margin-top:4px">Correcties restschuld</h3>
-              ${p.corrections.length ? p.corrections.map((c) => `<div>${fmtDate(c.date)}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${c.date}">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
+              ${p.corrections.length ? p.corrections.map((c) => `<div>${fmtDate(c.date)}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${c.date}" title="Verwijderen" aria-label="Correctie van ${fmtDate(c.date)} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="c-date-${p.id}" value="${today}" aria-label="Datum">
                 <input type="text" id="c-bal-${p.id}" placeholder="Restschuld" style="width:120px"><button data-addcorr="${p.id}">Toevoegen</button></div>
             </div>
@@ -1223,6 +1223,33 @@ function mortgagePanel() {
 // (of) en gewone tekens zoals - geven geen melding.
 function mortgageMatchNote(pattern) {
   return /[.*+?^${}()[\]\\]/.test(pattern || "");
+}
+
+/* De vraag vooraf en de melding achteraf bij het verwijderen van een waarde
+   van een post, een renteherziening, een correctie of een vakantie (#138),
+   voor de dataset van de knop. Beide noemen wat er weggaat. */
+function removalText(ds) {
+  const d = fmtDate(ds.date);
+  if (ds.delvalue) {
+    const a = ((S.data.networth || {}).assets || []).find((x) => x.id === +ds.delvalue) || { name: "", valuations: [] };
+    const v = a.valuations.find((x) => x.date === ds.date);
+    return [`De waarde van ${a.name} op ${d}${v ? ` (${eur(v.value, 1)})` : ""} verwijderen?`,
+      `Waarde van ${a.name} op ${d} verwijderd`];
+  }
+  if (ds.delrate || ds.delcorr) {
+    const p = ((S.data.mortgage || {}).parts || []).find((x) => x.id === +(ds.delrate || ds.delcorr)) || { name: "", rates: [], corrections: [] };
+    if (ds.delrate) {
+      const r = p.rates.find((x) => x.date === ds.date);
+      return [`De renteherziening van ${p.name} per ${d}${r ? ` (${pctFmt(r.rate)})` : ""} verwijderen?`,
+        `Renteherziening van ${p.name} per ${d} verwijderd`];
+    }
+    const c = p.corrections.find((x) => x.date === ds.date);
+    return [`De correctie van ${p.name} op ${d}${c ? ` (restschuld ${eur(c.balance, 1)})` : ""} verwijderen?`,
+      `Correctie van ${p.name} op ${d} verwijderd`];
+  }
+  const v = (S.data.vacations || []).find((x) => x.id === +ds.delvacation) || { name: "" };
+  return [`De vakantieperiode ${v.name}${v.start ? ` (${fmtDate(v.start)} t/m ${fmtDate(v.end)})` : ""} verwijderen?`,
+    `Vakantieperiode ${v.name} verwijderd`];
 }
 
 function lineChart(series) {
@@ -2676,8 +2703,10 @@ document.addEventListener("click", async (e) => {
       await reload();
     }
     else if (b.dataset.delvacation) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
       await api("/api/vacations", { action: "delete", id: +b.dataset.delvacation });
-      toast("Vakantieperiode verwijderd"); await reload();
+      toast(done); await reload();
     }
     else if (b.dataset.labelfilter) {
       Object.assign(S.txFilter, { cat: "", q: "", source: "", flow: "", fixedOnly: false, limit: 300, label: b.dataset.labelfilter });
@@ -2725,7 +2754,10 @@ document.addEventListener("click", async (e) => {
       S.editAsset = null; toast("Waarde opgeslagen"); await reload();
     }
     else if (b.dataset.delvalue) {
-      await api("/api/assets", { action: "delvalue", id: +b.dataset.delvalue, date: b.dataset.date }); await reload();
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/assets", { action: "delvalue", id: +b.dataset.delvalue, date: b.dataset.date });
+      toast(done); await reload();
     }
     else if (b.dataset.delasset) {
       if (!confirm("Deze post en alle waarden verwijderen?")) return;
@@ -2754,13 +2786,23 @@ document.addEventListener("click", async (e) => {
       await api("/api/mortgage", { action: "add_rate", id: +id, date: $("#r-date-" + id).value, rate: $("#r-rate-" + id).value });
       toast("Renteherziening toegevoegd"); await reload();
     }
-    else if (b.dataset.delrate) { await api("/api/mortgage", { action: "del_rate", id: +b.dataset.delrate, date: b.dataset.date }); await reload(); }
+    else if (b.dataset.delrate) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/mortgage", { action: "del_rate", id: +b.dataset.delrate, date: b.dataset.date });
+      toast(done); await reload();
+    }
     else if (b.dataset.addcorr) {
       const id = b.dataset.addcorr;
       await api("/api/mortgage", { action: "add_corr", id: +id, date: $("#c-date-" + id).value, balance: $("#c-bal-" + id).value });
       toast("Correctie toegevoegd"); await reload();
     }
-    else if (b.dataset.delcorr) { await api("/api/mortgage", { action: "del_corr", id: +b.dataset.delcorr, date: b.dataset.date }); await reload(); }
+    else if (b.dataset.delcorr) {
+      const [ask, done] = removalText(b.dataset);
+      if (!confirm(ask)) return;
+      await api("/api/mortgage", { action: "del_corr", id: +b.dataset.delcorr, date: b.dataset.date });
+      toast(done); await reload();
+    }
     else if (b.dataset.savemsettings) {
       await api("/api/mortgage", { action: "settings", split: $("#m-split").checked, match: $("#m-match").value });
       toast("Instelling opgeslagen"); await reload();

@@ -6,7 +6,8 @@ Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
 En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
-uitleg en namen bij de posten (#137).
+uitleg en namen bij de posten (#137) en bevestigen en melden bij
+verwijderen (#138; ook voor een vakantie onder Instellingen).
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -721,6 +722,60 @@ class VermogenPosten(JSTestCase):
         self.assertIn("de woning tegen de WOZ- of taxatiewaarde", panel)
         self.assertIn("Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.", panel)
         self.assertIn('placeholder="Bijv. Beleggingsrekening"', panel)
+
+
+class VermogenVerwijderen(JSTestCase):
+    """#138: een waarde, renteherziening, correctie of vakantie verwijder je
+    pas na een vraag die noemt wat er weggaat; daarna volgt een melding."""
+
+    # knop, pad, verzoek, wat er in de vraag moet staan, de melding
+    CASES = [
+        ({"delvalue": "7", "date": "2026-01-01"}, "/api/assets", {"action": "delvalue", "id": 7, "date": "2026-01-01"},
+         ["Beleggingsrekening", "1 jan 2026", "eur(1250000, 1)"], "Waarde van Beleggingsrekening op 1 jan 2026 verwijderd"),
+        ({"delrate": "1", "date": "2027-06-01"}, "/api/mortgage", {"action": "del_rate", "id": 1, "date": "2027-06-01"},
+         ["Deel 1", "1 jun 2027", "4,1%"], "Renteherziening van Deel 1 per 1 jun 2027 verwijderd"),
+        ({"delcorr": "1", "date": "2025-01-01"}, "/api/mortgage", {"action": "del_corr", "id": 1, "date": "2025-01-01"},
+         ["Deel 1", "1 jan 2025", "eur(20000000, 1)"], "Correctie van Deel 1 op 1 jan 2025 verwijderd"),
+        ({"delvacation": "3"}, "/api/vacations", {"action": "delete", "id": 3},
+         ["Zonvakantie", "1 jul 2026", "14 jul 2026"], "Vakantieperiode Zonvakantie verwijderd"),
+    ]
+
+    def run_case(self, dataset, path, answer):
+        expr = ("(async () => {" + NW_RESET + "answer(%s);"
+                "__replies[%s] = [ok({ ok: true })];"
+                "__fire('click', { dataset: %s }); await flush();"
+                "return [asked, sent(), toastText(), eur(1250000, 1), eur(20000000, 1)]; })()"
+                % (json.dumps(answer), json.dumps(path), json.dumps(dataset)))
+        return self.run_js([{"data": nw_data(), "expr": expr}])[0]
+
+    def test_nee_verwijdert_niets(self):
+        for dataset, path, _body, words, _done in self.CASES:
+            asked, sent, toast_text, e1, e2 = self.run_case(dataset, path, False)
+            self.assertEqual(len(asked), 1, dataset)
+            for w in words:
+                self.assertIn({"eur(1250000, 1)": e1, "eur(20000000, 1)": e2}.get(w, w), asked[0], dataset)
+            self.assertTrue(asked[0].endswith("verwijderen?"), asked[0])
+            self.assertEqual(sent, [], dataset)
+            self.assertEqual(toast_text, "", dataset)
+
+    def test_ja_verwijdert_en_meldt(self):
+        for dataset, path, body, _words, done in self.CASES:
+            asked, sent, toast_text, _e1, _e2 = self.run_case(dataset, path, True)
+            self.assertEqual(len(asked), 1, dataset)
+            self.assertEqual(sent, [[path, body], ["/api/data", None]], dataset)
+            self.assertEqual(toast_text, done, dataset)
+
+    def test_naam_voor_schermlezers(self):
+        expr = ("localToday = () => '2026-11-20'; S.editAsset = 7; S.partDetail = 1; renderNetworth();"
+                " __el('#tab-networth')")
+        html = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        buttons = re.findall(r"<button[^>]*data-del(?:value|rate|corr)=[^>]*>", html)
+        self.assertEqual(len(buttons), 4, buttons)          # twee waarden, een renteherziening, een correctie
+        for b in buttons:
+            self.assertIn("aria-label=", b)
+        self.assertIn('aria-label="Waarde van 1 jan 2026 verwijderen"', html)
+        self.assertIn('aria-label="Renteherziening van 1 jun 2027 verwijderen"', html)
+        self.assertIn('aria-label="Correctie van 1 jan 2025 verwijderen"', html)
 
 
 if __name__ == "__main__":
