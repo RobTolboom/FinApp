@@ -346,7 +346,7 @@ class RestoreTest(Base):
             idle = []
             t2 = threading.Thread(target=lambda: idle.append(log.wait_idle(WAIT)))
             for t in (t1, t2):
-                self.addCleanup(t.join, WAIT)
+                self.addCleanup(lambda t=t: t.ident and t.join(WAIT))   # alleen een gestarte thread
             self.addCleanup(go.set)                        # loopt vóór de joins
             t1.start()
             self.assertTrue(entered.wait(WAIT))
