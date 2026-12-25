@@ -65,12 +65,36 @@ een kopie naast de database, bijvoorbeeld
 staat. Gaat het omzetten mis, dan blijft je database zoals hij was en
 start de app niet.
 
-Zet je zelf een back-up terug of bewerk je de database met een ander
-programma, stop FinApp dan eerst. De app bewaart het laatst berekende
-overzicht en merkt een wijziging buiten de app om niet altijd op.
+Een back-up terugzetten doe je ook onder *Instellingen → Opslag*, met
+*Bestand kiezen…*. De app controleert het bestand eerst en toont wat erin
+staat naast wat er nu in FinApp staat; pas na *Terugzetten* worden alle
+gegevens vervangen. Alles in de database komt uit de back-up: transacties,
+imports, categorieën en keuzes, regels, labels, vakanties, vermogen,
+hypotheek, het foutenlog en de instellingen in de app, zoals eigen
+rekeningen en het woongebied. Je wachtwoord, de gebruikersnaam en de
+manier waarop de app bereikbaar is (de omgevingsvariabelen) veranderen
+niet. Een back-up van een oudere versie wordt daarbij omgezet; een back-up
+van een nieuwere versie zet je pas terug na het bijwerken van FinApp.
 
-De app gooit deze kopieën niet weg; dat doe je zelf als alles goed werkt.
-Ze bevatten al je gegevens, dus behandel ze net als de database zelf.
+Vlak voor het terugzetten bewaart de app een kopie van de huidige gegevens
+naast de database, bijvoorbeeld
+`finapp.backup-v2-20261224-140512-voor-terugzetten.db`, en toont waar die
+staat. Heb je FinApp nog in een ander venster of op een ander apparaat
+open, ververs dat dan; een wijziging vanuit een pagina van vóór het
+terugzetten voert de app niet uit. Dat geldt ook na een herstart van de
+app, bijvoorbeeld na het bijwerken.
+
+Met de hand terugzetten (bij een bestand groter dan 200 MiB, of als de app
+niet start): stop FinApp; zet `finapp.db` samen met een eventuele
+`finapp.db-wal`, `finapp.db-shm` en `finapp.db-journal` opzij; geef de
+back-up de naam `finapp.db`; start FinApp. Bewerk je de database met een
+ander programma, stop FinApp dan ook eerst. De app bewaart het laatst
+berekende overzicht en merkt een wijziging buiten de app om niet altijd op.
+
+De app gooit deze kopieën niet weg, ook die van vóór het terugzetten niet;
+verwijder ze zelf uit de map van de database (bij Docker `data/`) als
+alles goed werkt. Ze bevatten al je gegevens, dus behandel ze net als de
+database zelf.
 
 Een database die al is omgezet, werkt niet meer met een oudere versie van
 de code. De app meldt dat bij het starten; werk dan de code bij.
