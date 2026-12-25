@@ -620,11 +620,34 @@ def _in_container():
     return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
 
 
+class StoreLock:
+    """Store.lock: een gewoon slot, plus voor een schrijfactie uit de handler
+    (Store.begin_write) de controle van #17: is er na het begin een back-up
+    teruggezet (of wordt dat gedaan), dan een 409 en wordt er niets uitgevoerd."""
+
+    def __init__(self, store):
+        self._lock = threading.Lock()
+        self._store = store
+        self.acquire, self.release, self.locked = self._lock.acquire, self._lock.release, self._lock.locked
+
+    def __enter__(self):
+        self._lock.acquire()
+        st = self._store
+        gen = getattr(st._writer, "generation", None)
+        if gen is not None and (gen != st.generation or st.restoring.is_set()):
+            self._lock.release()
+            raise RestoreFout(R_RESTORED_MEANWHILE, 409, reason="restored_meanwhile")
+        return self
+
+    def __exit__(self, *exc):
+        self._lock.release()
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
         self._check_writable()
-        self.lock = threading.Lock()
+        self.lock = StoreLock(self)
         self.clock = time.monotonic     # voor deadlines; in de tests te vervangen
         self.now = datetime.now         # voor namen van back-ups; in de tests te vervangen
         self.migrated_from = None       # versie van voor het omzetten, als er bij deze start is omgezet
@@ -633,11 +656,10 @@ class Store:
         # alleen naar stderr (zie ErrorLog)
         self.restoring = threading.Event()
         self.errors = ErrorLog(self)
-        # revisie van de gegevens (#17, §5 van het plan): telt elk POST dat
-        # iets kan wijzigen; zo merkt het terugzetten een wijziging na de controle
+        # #17: revisie (§5 van het plan) en generatie (+1 bij elke vervanging)
         self._rev_lock = threading.Lock()
-        self.revision = 0
-        self.writes_in_flight = 0
+        self._writer = threading.local()
+        self.revision = self.writes_in_flight = self.generation = 0
         self.restore = Restorer(self)
         self._migrate()
 
@@ -649,8 +671,10 @@ class Store:
     def begin_write(self):
         with self._rev_lock:
             self.writes_in_flight += 1
+            self._writer.generation = self.generation
 
     def end_write(self):
+        self._writer.generation = None
         with self._rev_lock:
             self.revision += 1
             self.writes_in_flight -= 1
@@ -1732,6 +1756,8 @@ RESTORE_READ_TIMEOUT = 30.0         # seconden dat de upload mag stilvallen
 RESTORE_TOKEN_TTL = 15 * 60.0       # seconden dat een controle geldig blijft
 RESTORE_WAIT_IDLE = 5.0             # seconden wachten op een lopende schrijfactie van het foutenlog
 RESTORE_BLOCK = 1000                # rijen per executemany
+RESTORE_CHECK_DEADLINE = 300.0      # seconden voor de hele controle van een bestand
+PROGRESS_STEPS = 10000              # SQLite-instructies tussen twee blikken op de klok
 SPACE_MARGIN = 50 * 1024 * 1024     # bovenop 10% van wat er nodig is
 SQLITE_HEADER = b"SQLite format 3\x00"
 
@@ -1787,6 +1813,7 @@ R_MIGRATE = "De back-up kon niet worden omgezet naar databaseversie %d (%s)." + 
 R_OLD_SQLITE = ("Deze FinApp kan het bestand niet veilig controleren: SQLite %s is te oud."
                 + NOTHING_CHANGED)
 R_CHECK_FAILED = "De controle van het bestand is mislukt (%s)." + NOTHING_CHANGED
+R_TOO_SLOW = "De controle van het bestand duurde te lang en is afgebroken." + NOTHING_CHANGED
 R_TOO_BIG = ("Het bestand is groter dan 200 MiB; zo'n groot bestand kan FinApp niet terugzetten. In de README "
              "staat hoe het met de hand kan.")
 R_INCOMPLETE = "Het bestand is niet helemaal aangekomen. Probeer het opnieuw."
@@ -1806,6 +1833,8 @@ R_REPLACED = ("De back-up is teruggezet, maar de controle daarna is mislukt (%s)
 R_UNCERTAIN = ("Het terugzetten is mogelijk gelukt, maar dat kon niet worden vastgesteld (%s). De gegevens van "
                "vóór het terugzetten staan in %s (%s).")
 R_AGAIN = " Die kopie kun je hier op dezelfde manier terugzetten."
+R_RESTORED_MEANWHILE = ("Er is intussen een back-up teruggezet; deze wijziging is niet uitgevoerd. Ververs de "
+                        "pagina en probeer het opnieuw.")
 
 
 class RestoreFout(Exception):
@@ -1877,10 +1906,12 @@ def _authorizer(phase):
     return auth
 
 
-def open_untrusted(uri, phase):
+def open_untrusted(uri, phase, guard=None):
     """Een verbinding op een geüpload bestand of de werkkopie: trusted_schema
-    uit (en nagelezen) en de authorizer van de fase."""
+    uit (en nagelezen), de authorizer van de fase en de termijn (guard)."""
     c = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=COPY_BUSY_TIMEOUT)
+    if guard is not None:
+        c.set_progress_handler(guard, PROGRESS_STEPS)
     try:
         c.execute("PRAGMA trusted_schema=OFF")
         row = c.execute("PRAGMA trusted_schema").fetchone()
@@ -1893,14 +1924,14 @@ def open_untrusted(uri, phase):
     return c
 
 
-def inspect_upload(path):
+def inspect_upload(path, guard=None):
     """Controleert het geüploade bestand zonder het te wijzigen (§3, het
     bestand lezen) en geeft de user_version. Gooit RestoreFout."""
     with open(str(path), "rb") as f:
         if f.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
             raise RestoreFout(R_NOT_DB)
     try:
-        c = open_untrusted(_db_uri(path, "ro", immutable=True), AUTH_READ)
+        c = open_untrusted(_db_uri(path, "ro", immutable=True), AUTH_READ, guard)
     except sqlite3.DatabaseError as e:
         raise RestoreFout(R_CORRUPT) from e
     try:
@@ -1972,7 +2003,7 @@ def _columns(new, work, table):
 
 def _check_values(c, table, cols):
     """Waarden in de verse database, dus na de typeconversie van SQLite."""
-    nn = set(NOT_NULL_COLUMNS.get(table, ())) | {n for n, _, pk in cols if pk}
+    nn = set(NOT_NULL_COLUMNS.get(table, ()))
     conds = []
     for name, aff, _ in cols:
         allowed = _ALLOWED_TYPES.get(aff)
@@ -2017,9 +2048,9 @@ def _check_settings(c):
             raise RestoreFout(R_UNREADABLE % ("instelling %s heeft een ongeldig type" % k))
 
 
-def build_fresh(work, new, version, page_size):
+def build_fresh(work, new, version, page_size, guard=None):
     """Zet de werkkopie om en vult daarmee de verse database (§3)."""
-    w = open_untrusted(_db_uri(work, "rw"), AUTH_WORK)
+    w = open_untrusted(_db_uri(work, "rw"), AUTH_WORK, guard)
     w.row_factory = sqlite3.Row         # zoals in _migrate: omzettingen lezen kolommen op naam
     try:
         try:
@@ -2027,6 +2058,8 @@ def build_fresh(work, new, version, page_size):
         except (MigratieFout, sqlite3.Error) as e:
             raise RestoreFout(R_MIGRATE % (len(MIGRATIONS), _cause(e))) from e
         n = sqlite3.connect(_db_uri(new, "rw"), uri=True, isolation_level=None)
+        if guard is not None:
+            n.set_progress_handler(guard, PROGRESS_STEPS)
         try:
             n.execute("PRAGMA page_size=%d" % page_size)
             n.execute("PRAGMA journal_mode=DELETE")
@@ -2038,6 +2071,10 @@ def build_fresh(work, new, version, page_size):
                 n.execute("BEGIN")
                 for t in tables:
                     cols = _columns(n, w, t)
+                    for name, _, pk in cols:
+                        # vóór het invoegen: anders deelt SQLite voor een NULL-id een nieuw id uit
+                        if pk and w.execute('SELECT count(*) FROM "%s" WHERE "%s" IS NULL' % (t, name)).fetchone()[0]:
+                            raise RestoreFout(R_UNREADABLE % ("ongeldige waarde in %s.%s" % (t, name)))
                     names = ", ".join('"%s"' % x[0] for x in cols)
                     insert = 'INSERT INTO "%s" (%s) VALUES (%s)' % (t, names, ",".join("?" * len(cols)))
                     cur = w.execute('SELECT %s FROM "%s"' % (names, t))
@@ -2179,22 +2216,26 @@ class Restorer:
     def check(self, upload, filename, size):
         """POST /api/restore/check, na het ontvangen: controle, werkkopie,
         verse database, leesproef en samenvatting. Gooit RestoreFout."""
-        db = self.store.path
+        db, clock = self.store.path, self.store.clock
+        deadline = clock() + RESTORE_CHECK_DEADLINE
+        guard = lambda: clock() > deadline         # noqa: E731 - progress-handler: True breekt af
         work = new = None
         try:
-            version = inspect_upload(upload)
+            version = inspect_upload(upload, guard)
             work = tmp_file(db, "work")
-            copy_db(upload, work, self.store.clock() + COPY_DEADLINE, clock=self.store.clock, immutable=True)
+            copy_db(upload, work, deadline, clock=clock, immutable=True)
             new = tmp_file(db, "new")
             c = sqlite3.connect(_db_uri(db, "ro"), uri=True)
             try:
                 page_size = c.execute("PRAGMA page_size").fetchone()[0]
             finally:
                 c.close()
-            build_fresh(work, new, version, page_size)
+            build_fresh(work, new, version, page_size, guard)
             remove_tmp(work)
             work = None
             read_probe(new)
+            if guard():         # ook de leesproef telt mee, al breekt die niet tussentijds af
+                raise RestoreFout(R_TOO_SLOW, 500)
             c = sqlite3.connect(_db_uri(new, "ro"), uri=True)
             try:
                 found = dict(summary(c), version=version)
@@ -2207,6 +2248,8 @@ class Restorer:
         except BaseException as e:
             if new is not None:
                 remove_tmp(new)
+            if isinstance(e, (RestoreFout, CopyFout, sqlite3.Error)) and clock() > deadline:
+                raise RestoreFout(R_TOO_SLOW, 500) from e      # afgebroken door de termijn
             if isinstance(e, (CopyFout, sqlite3.Error, OSError)):
                 raise RestoreFout(R_CHECK_FAILED % _cause(e), 500) from e
             raise
@@ -2261,9 +2304,11 @@ class Restorer:
         except CopyFout as e:
             if e.outcome == COPY_NOT:
                 raise RestoreFout(R_FAILED % _cause(e), 500) from e
+            store.generation += 1           # misschien vervangen: wachtende schrijfacties weigeren
             self._log(R_UNCERTAIN % (_cause(e), backup, _mb(size)))
             raise RestoreFout(R_UNCERTAIN % (_cause(e), backup, _mb(size)) + again, 500,
                               reason="restore_uncertain", **where) from e
+        store.generation += 1               # vervangen: wachtende schrijfacties weigeren
         try:
             self._after_check()
         except Exception as e:
@@ -2318,7 +2363,10 @@ class Restorer:
 
     @staticmethod
     def _log(text):
-        print("FinApp: %s" % text, flush=True)
+        try:
+            print("FinApp: %s" % text, flush=True)
+        except Exception:       # een kapotte uitvoer verdringt nooit de uitkomst
+            pass
 
 
 # ---------------------------------------------------------------- HTTP
@@ -3090,6 +3138,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                 return (404, {"error": "Niet gevonden"})
             except (InvoerFout, parsers.ImportFout) as e:
                 return (400, {"error": str(e)})
+            except RestoreFout as e:            # na een terugzetting (StoreLock)
+                return (e.status, e.body())
 
     return H
 

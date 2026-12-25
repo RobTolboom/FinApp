@@ -629,7 +629,7 @@ class RestoreBase(Base):
         self.srv, self.port = self.server()
         self.before = dump(self.db)
         quiet = mock.patch("builtins.print")      # de regel "Back-up teruggezet uit ..."
-        quiet.start()
+        self.print = quiet.start()
         self.addCleanup(quiet.stop)
 
     def backup(self, *sql, **kw):
@@ -672,11 +672,13 @@ class RestoreBase(Base):
         self.assertEqual(self.copies(), [])
         self.wait_no_leftovers()
 
-    def raw(self, request):
+    def raw(self, request, shutdown=False):
         """Een eigen verzoek over een ruwe socket; leest tot de server de verbinding sluit."""
         s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
         try:
             s.sendall(request)
+            if shutdown:
+                s.shutdown(socket.SHUT_WR)
             data = b""
             chunk = s.recv(65536)
             while chunk:
@@ -756,6 +758,10 @@ class Controle(RestoreBase):
              not_finapp % "de primaire sleutel van tx_flags wijkt af"),
             ("ontbrekend id", lambda: b("INSERT INTO valuations VALUES (NULL, '2026-01-01', 100)"),
              unreadable % "ongeldige waarde in valuations.asset_id"),
+            # INT (geen INTEGER) PRIMARY KEY laat NULL toe; ingevoegd kreeg die een nieuw id
+            ("id NULL", lambda: b("ALTER TABLE labels RENAME TO oud; CREATE TABLE labels (id INT PRIMARY KEY, "
+                                  "name TEXT UNIQUE, color TEXT); INSERT INTO labels VALUES (NULL, 'Los', '#000000')"),
+             unreadable % "ongeldige waarde in labels.id"),
             ("verplicht veld NULL", lambda: b("UPDATE transactions SET date=NULL WHERE uid='b1'"),
              unreadable % "ongeldige waarde in transactions.date"),
             ("bedrag als tekst", lambda: b("UPDATE transactions SET amount='twaalf' WHERE uid='b1'"),
@@ -810,6 +816,33 @@ class Controle(RestoreBase):
             status, res = self.check(self.backup(version=1))
         self.assertEqual((status, res["error"]), (400, app.R_MIGRATE % (2, "IntegrityError: verzonnen fout")))
         self.assertUnchanged()
+
+    def test_termijn_van_de_controle(self):
+        with mock.patch.object(app, "RESTORE_CHECK_DEADLINE", -1):
+            status, res = self.check(self.backup())
+        self.assertEqual((status, res["error"]), (500, app.R_TOO_SLOW))
+        self.assertUnchanged()
+        # de termijn zit op de leesverbinding, de werkkopie en de verse database
+        work = make_db(os.path.join(self.other, "werk.db"))
+        new = os.path.join(self.other, "vers.db")
+        open(new, "w").close()
+        calls = []
+
+        def guard():
+            calls.append(1)
+            return True
+
+        skip = mock.patch.object(app, "apply_migrations", lambda c, v: None)    # dan eerst de verse database
+        for label, run, extra in (("lezen", lambda: app.inspect_upload(work, guard), contextlib.nullcontext()),
+                                  ("werkkopie", lambda: app.build_fresh(work, new, 2, 4096, guard),
+                                   contextlib.nullcontext()),
+                                  ("verse database", lambda: app.build_fresh(work, new, 2, 4096, guard), skip)):
+            with self.subTest(label):
+                del calls[:]
+                with mock.patch.object(app, "PROGRESS_STEPS", 1), extra, \
+                        self.assertRaises((app.RestoreFout, sqlite3.OperationalError)):
+                    run()
+                self.assertTrue(calls)
 
     def test_upload_krijgt_geen_wal_of_shm(self):
         up = self.backup(wal=True)
@@ -912,34 +945,20 @@ class Ontvangen(RestoreBase):
         data = open(self.backup(), "rb").read()
         req = self.head("/api/restore/check", "Content-Length: %d" % len(data))
 
-        def stalled():
+        def stalled():         # de enige echte time-out: de socket valt stil
             with mock.patch.object(app, "RESTORE_READ_TIMEOUT", 0.2):
                 return self.raw(req + data[:1000])
 
-        def slow():
-            with mock.patch.object(app, "RESTORE_UPLOAD_DEADLINE", 0.3):
-                s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
-                try:
-                    s.sendall(req)
-                    for i in range(0, len(data), 1000):
-                        try:
-                            s.sendall(data[i:i + 1000])
-                        except OSError:
-                            break
-                        time.sleep(0.05)
-                    return 400, {"error": json.loads(s.recv(65536).partition(b"\r\n\r\n")[2])["error"]}
-                finally:
-                    s.close()
+        def slow():            # de klok staat na het begin voorbij de totale deadline
+            ticks = iter([0.0])
+            self.store.clock = lambda: next(ticks, 10.0 ** 9)
+            try:
+                return self.raw(req + data[:1000])
+            finally:
+                self.store.clock = time.monotonic
 
         def cut():
-            s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
-            try:
-                s.sendall(req + data[:1000])
-                s.shutdown(socket.SHUT_WR)
-                head, _, body = s.recv(65536).partition(b"\r\n\r\n")
-                return int(head.split()[1]), json.loads(body)
-            finally:
-                s.close()
+            return self.raw(req + data[:1000], shutdown=True)
 
         for label, run in (("stilgevallen", stalled), ("te traag", slow), ("afgebroken", cut)):
             with self.subTest(label):
@@ -980,6 +999,8 @@ class Bevestigen(RestoreBase):
         srv, self.port = self.server(auth=("finapp", "geheim-wachtwoord"))
         self.auth = "Basic " + base64.b64encode(b"finapp:geheim-wachtwoord").decode()
         os.chmod(self.db, 0o640)
+        status, _, body = self.get(self.port, "/api/data", headers=[("Authorization", self.auth)])
+        self.assertEqual(sorted(t["uid"] for t in json.loads(body)["transactions"]), ["t1", "t2"])   # in de cache
         status, res = self.restore(self.backup())
         self.assertEqual(status, 200, res)
         self.assertEqual(res["migrated_from"], None)
@@ -1020,11 +1041,17 @@ class Bevestigen(RestoreBase):
                 raise app.CopyFout(app.COPY_NOT, OSError(errno.ENOSPC, "No space left on device"))
             return real(src, dst, *a, **k)
 
+        real_open = os.open
+
+        def no_reservation(path, *a, **k):          # alleen de definitieve naam, niet mkstemp
+            if "-voor-terugzetten" in str(path):
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_open(path, *a, **k)
+
         no_link = OSError(errno.EPERM, "Operation not permitted")
         cases = [("schijf vol", [mock.patch.object(app, "copy_db", full)], "OSError: [Errno 28] No space left on device"),
                  ("geen link en geen reservering", [mock.patch.object(app.os, "link", side_effect=no_link),
-                                                    mock.patch.object(app.os, "open", side_effect=PermissionError(
-                                                        errno.EACCES, "Permission denied"))],
+                                                    mock.patch.object(app.os, "open", no_reservation)],
                   "PermissionError: [Errno 13] Permission denied")]
         for label, patches, cause in cases:
             with self.subTest(label):
@@ -1036,11 +1063,40 @@ class Bevestigen(RestoreBase):
                 self.assertEqual((status, res), (500, {"error": app.R_COPY_FAILED % (cause, self.dir.name)}))
                 self.assertUnchanged()
 
+    def test_wachtende_schrijfactie_na_het_vervangen_geweigerd(self):
+        token = self.checked()
+        replacing, waiting, got = threading.Event(), threading.Event(), []
+        real_copy, real_begin = app.copy_db, self.store.begin_write
+
+        def copy(src, dst, *a, **k):
+            if str(dst) == self.db:             # de terugzetting heeft Store.lock
+                replacing.set()
+                self.assertTrue(waiting.wait(WAIT))
+            return real_copy(src, dst, *a, **k)
+
+        def begin():
+            real_begin()
+            waiting.set()                       # de schrijfactie is begonnen en wacht op het slot
+
+        def writer():
+            if replacing.wait(WAIT):
+                got.append(self.post("/api/delete_import", json.dumps({"id": 1}).encode()))
+
+        with mock.patch.object(app, "copy_db", copy), mock.patch.object(self.store, "begin_write", begin):
+            t = threading.Thread(target=writer, daemon=True)
+            t.start()
+            status, res = self.confirm(token)
+            t.join(WAIT)
+        self.assertEqual(status, 200, res)
+        self.assertEqual(got, [(409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})])
+        self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
+        self.assertEqual(self.post("/api/delete_import", json.dumps({"id": 1}).encode())[0], 200)   # daarna gewoon
+
     def test_foutenlog_niet_op_tijd_vrij(self):
         token = self.checked()
         self.assertTrue(self.store.errors._db_lock.acquire(timeout=WAIT))
         try:
-            with mock.patch.object(app, "RESTORE_WAIT_IDLE", 0.1):
+            with mock.patch.object(app, "RESTORE_WAIT_IDLE", 0):
                 status, res = self.confirm(token)
         finally:
             self.store.errors._db_lock.release()
@@ -1079,7 +1135,7 @@ class Bevestigen(RestoreBase):
             hold = sqlite3.connect(self.db, isolation_level=None)
             hold.execute("BEGIN IMMEDIATE")
             try:
-                return real(src, dst, time.monotonic() + 0.3, busy_timeout=0.05)
+                return real(src, dst, 0, clock=late, busy_timeout=0)
             finally:
                 hold.execute("ROLLBACK")
                 hold.close()
@@ -1094,6 +1150,7 @@ class Bevestigen(RestoreBase):
             ("onzeker", on_live(uncertain), None, 500, "restore_uncertain"),
             ("nacontrole mislukt", real, sqlite3.OperationalError("verzonnen"), 500, "restore_replaced_check_failed"),
         ]
+        self.print.side_effect = OSError(errno.EIO, "I/O error")     # een kapotte uitvoer verandert niets
         for label, copy, after, status, reason in cases:
             with self.subTest(label):
                 for n in self.copies():
@@ -1143,8 +1200,8 @@ class Bevestigen(RestoreBase):
                     hold.close()
                 self.assertEqual(rows(self.db, "PRAGMA journal_mode"), [("wal" if live_wal else "delete",)])
                 self.assertEqual(rows(self.db, "SELECT count(*) FROM transactions"), [(3,)])
-                if live_wal and not reader:
-                    self.assertEqual(os.path.getsize(self.db + "-wal"), 0)     # wal_checkpoint(TRUNCATE)
+                if live_wal and not reader:             # wal_checkpoint(TRUNCATE), of al weg
+                    self.assertEqual(os.path.getsize(self.db + "-wal") if os.path.exists(self.db + "-wal") else 0, 0)
 
     def test_verouderd(self):
         def categorize():
