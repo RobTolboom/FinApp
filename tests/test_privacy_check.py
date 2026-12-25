@@ -139,9 +139,16 @@ class PrivacyCheckRepo(unittest.TestCase):
         self.assertEqual(missed, [])
 
     def test_iban_met_letter_of_cijfer_erachter_telt_niet(self):
-        # Langer dan de lengte van het land: geen IBAN, maar een ander nummer.
+        # Langer dan de lengte van het land, en het controlegetal klopt niet
+        # meer: een ander nummer.
         self.add("notitie.txt", "%s7 en %sx\n" % (self.iban, self.iban.lower()))
         self.assertEqual(self.problems(), [])
+
+    def test_extra_nul_na_het_controlegetal(self):
+        # Het controlegetal klopt nog en het rekeningnummer staat er nog in.
+        extra = self.iban[:4] + "0" + self.iban[4:]
+        self.add("notitie.txt", "rekening %s\n" % extra)
+        self.assertReported("notitie.txt")
 
     def test_melding_toont_de_iban_niet(self):
         self.add("notitie.txt", "rekening %s\n" % self.iban)
@@ -243,10 +250,18 @@ class PrivacyCheckFuncties(unittest.TestCase):
                     self.assertEqual(found, [iban], line)
 
     def test_verkeerde_lengte_bij_bekende_landcode(self):
-        iban = make_iban("NL", "DEMO01234567890")    # 19 tekens, NL heeft er 18
+        good = make_iban("NL", "DEMO0123456789")
+        iban = good[:4] + "0" + good[4:]    # extra nul: 19 tekens, NL heeft er 18
         self.assertTrue(privacy_check.valid_iban(iban))
-        self.assertEqual(privacy_check.find_ibans(iban), [])
-        self.assertEqual(privacy_check.find_ibans(iban.lower()), [])
+        # In hoofdletters vindt het patroon van vroeger hem, zoals op main.
+        self.assertEqual(privacy_check.find_ibans("x %s y" % iban), [iban])
+        # In kleine letters niet: zo blijven hex-hashes buiten de meldingen.
+        self.assertEqual(privacy_check.find_ibans("x %s y" % iban.lower()), [])
+
+    def test_exacte_en_oude_treffer_tellen_een_keer(self):
+        iban = make_iban("NL", "DEMO0123456789")
+        self.assertEqual(privacy_check.find_ibans(iban), [iban])
+        self.assertEqual(privacy_check.find_ibans(grouped(iban)), [iban])
 
     def test_onbekende_landcode_zoals_vroeger(self):
         # Alleen in hoofdletters, met het oude patroon.

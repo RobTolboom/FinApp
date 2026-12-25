@@ -61,8 +61,12 @@ IBAN_LENGTHS = {
 IBAN_START_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2})\d{2}")
 _ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 
-# Een onbekende landcode werkt zoals vroeger, alleen in hoofdletters: landcode,
-# controlegetal en 11 tot 30 tekens, aaneen of in groepjes van vier.
+# Het patroon van vroeger, alleen in hoofdletters: landcode, controlegetal en
+# 11 tot 30 tekens, aaneen of in groepjes van vier. Het draait altijd mee,
+# zodat de controle nooit minder vindt dan voorheen: ook een onbekende
+# landcode, en een IBAN met een afwijkende lengte, zoals een extra nul na het
+# controlegetal (dan klopt het controlegetal nog en staat het rekeningnummer
+# er nog in).
 LEGACY_IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])")
 
 
@@ -99,8 +103,13 @@ def _take_iban(line, start, length):
 
 
 def find_ibans(line):
-    """De geldige IBAN's in een regel, zonder spaties."""
-    found = []
+    """De geldige IBAN's in een regel, zonder spaties.
+
+    Twee manieren, en een treffer van een van beide telt: precies de lengte
+    van het land (alle schrijfwijzen), en het patroon van vroeger (alleen
+    hoofdletters). Vinden ze dezelfde IBAN, dan telt die één keer.
+    """
+    found = []      # (begin, einde, iban)
     end = 0
     for m in IBAN_START_RE.finditer(line):
         if m.start() < end:
@@ -110,12 +119,15 @@ def find_ibans(line):
             continue
         taken = _take_iban(line, m.start(), length)
         if taken and valid_iban(taken[0]):
-            found.append(taken[0])
+            found.append((m.start(), taken[1], taken[0]))
             end = taken[1]
+    exact = list(found)
     for m in LEGACY_IBAN_RE.finditer(line):
-        if m.group(0)[:2] not in IBAN_LENGTHS and valid_iban(m.group(0)):
-            found.append(m.group(0).replace(" ", ""))
-    return found
+        if any(m.start() < e and b < m.end() for b, e, _ in exact):
+            continue    # zelfde plek als een exacte treffer
+        if valid_iban(m.group(0)):
+            found.append((m.start(), m.end(), m.group(0).replace(" ", "")))
+    return [iban for _, _, iban in sorted(found)]
 
 
 def forbidden_name(name):
