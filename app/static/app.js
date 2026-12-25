@@ -313,6 +313,25 @@ function staleNotices() {
 
 /* ------------------------------------------------------------ render */
 
+// Mislukt het tekenen van een scherm (#17), dan vervangt een melding de
+// inhoud: er blijven geen oude knoppen met id's van vóór een terugzetting staan.
+function guarded(tab, draw) {
+  return function () {
+    try {
+      return draw.apply(this, arguments);
+    } catch (err) {
+      console.error(err);
+      $("#tab-" + tab).innerHTML = `<div class="panel"><div class="notice" role="alert">Dit scherm kon niet
+        worden getoond. Ververs de pagina.</div></div>`;
+    }
+  };
+}
+renderOverview = guarded("overview", renderOverview); renderTrends = guarded("trends", renderTrends);
+renderYear = guarded("year", renderYear); renderProjects = guarded("projects", renderProjects);
+renderNetworth = guarded("networth", renderNetworth); renderFixed = guarded("fixed", renderFixed);
+renderTx = guarded("tx", renderTx); renderImport = guarded("import", renderImport);
+renderSettings = guarded("settings", renderSettings);
+
 function render() {
   $("#coverage").textContent = coverageText();
   // tot de eerste gegevens er zijn, staat de navigatie uit (index.html)
@@ -2011,7 +2030,7 @@ function renderImport() {
       ${imps.length ? `<table><tr><th>Bestand</th><th>Bron</th><th>Periode</th><th class="num">Nieuw</th><th class="num">Dubbel</th><th>Geïmporteerd</th><th></th></tr>
         ${imps.map((i) => `<tr><td class="mono">${esc(i.filename)}</td><td>${i.source === "amex" ? "Amex" : "Bank"}</td>
           <td>${fmtDate(i.date_from)} t/m ${fmtDate(i.date_to)}</td><td class="num">${i.added}</td><td class="num">${i.duplicates}</td>
-          <td>${esc(i.imported_at.replace("T", " "))}</td>
+          <td>${i.imported_at ? esc(i.imported_at.replace("T", " ")) : "onbekend"}</td>
           <td class="num"><button class="link small" data-delimport="${i.id}" title="Verwijdert de transacties die met deze import zijn toegevoegd">verwijderen</button></td></tr>`).join("")}
         </table>` : '<p class="muted">Nog niets geïmporteerd.</p>'}
     </div>`;

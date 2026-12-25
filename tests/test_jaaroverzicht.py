@@ -646,6 +646,34 @@ class Ontsnappen(JSTestCase):
         self.assertNotIn("<b>bezit", out[3])
 
 
+class Schermfout(JSTestCase):
+    """#17: een teruggezette back-up kan NULL bevatten waar de app dat zelf
+    nooit opslaat. Mislukt het tekenen van een scherm toch, dan vervangt een
+    melding de inhoud en blijven er geen oude knoppen met oude id's staan."""
+
+    IMP = {"id": 12, "filename": "demo.xml", "source": "bank", "imported_at": "2026-11-29T10:00:00", "added": 3,
+           "duplicates": 0, "date_from": "2026-11-01", "date_to": "2026-11-28"}
+
+    # het nep-element van de driver kent geen addEventListener
+    STUB = "for (const s of ['#drop', '#file']) document.querySelector(s).addEventListener = () => {};"
+
+    def test_import_zonder_tijdstip(self):
+        d = data(base(), end="2026-11-30", imports=[dict(self.IMP, imported_at=None)])
+        html = self.run_js([{"data": d, "expr": self.STUB + " renderImport(); __el('#tab-import')"}])[0]
+        self.assertIn("<td>onbekend</td>", html)
+        self.assertIn('data-delimport="12"', html)
+
+    def test_scherm_dat_gooit(self):
+        expr = ("(() => { " + self.STUB + " const errors = []; console.error = (e) => errors.push(String(e));"
+                " S.tab = 'import'; render(); const before = __el('#tab-import');"
+                " S.data.imports = [Object.assign({}, S.data.imports[0], { imported_at: 5 })];"
+                " render(); const after = __el('#tab-import');"
+                " return [before.includes('data-delimport=\"12\"'), after.includes('data-delimport'),"
+                " after.includes('Dit scherm kon niet'), errors.length]; })()")
+        out = self.run_js([{"data": data(base(), end="2026-11-30", imports=[dict(self.IMP)]), "expr": expr}])[0]
+        self.assertEqual(out, [True, False, True, 1])
+
+
 class Hypotheekpatroon(JSTestCase):
     """#104: het hypotheekpatroon zoekt letterlijk. Bevat het opgeslagen
     patroon tekens die in een regex iets betekenden, dan staat er onder het
