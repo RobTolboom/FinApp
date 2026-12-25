@@ -1157,7 +1157,7 @@ function mortgagePanel() {
       <input type="text" id="m-principal" placeholder="Hoofdsom, bijv. 250.000" value="${p ? (p.principal / 100).toLocaleString("nl-NL") : ""}">
       <input type="text" id="m-rate" placeholder="Rente %, bijv. 3,85" value="${p ? String(p.rate).replace(".", ",") : ""}">
       <input type="text" id="m-years" placeholder="Looptijd (jaren)" value="${p ? p.term_months / 12 : "30"}">
-      <label class="muted" style="font-size:12px">Ingangsdatum <input type="date" id="m-start" value="${p ? p.start : ""}"></label>
+      <label class="muted" style="font-size:12px">Ingangsdatum <input type="date" id="m-start" value="${p ? esc(p.start) : ""}"></label>
       <select id="m-kind">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${p && p.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <button class="primary" data-savepart="${p ? p.id : "new"}">${p ? "Opslaan" : "Leningdeel toevoegen"}</button>
       ${p ? `<button class="link small" data-canceledit="1">annuleren</button>` : ""}
@@ -1180,7 +1180,7 @@ function mortgagePanel() {
       ${parts.map((p) => `<tr>
         <td><strong>${esc(p.name)}</strong></td><td>${KIND_LABEL[p.kind]}</td>
         <td class="num">${pctFmt(p.rate_now)}</td><td class="num">${eur(p.principal, 1)}</td><td class="num">${eur(p.balance_now ?? p.principal, 1)}</td>
-        <td class="muted" style="font-size:12.5px">${fmtDate(p.start)} t/m ${p.end_month ? monthLabel(p.end_month) : "–"}</td>
+        <td class="muted" style="font-size:12.5px">${esc(fmtDate(p.start))} t/m ${p.end_month ? esc(monthLabel(p.end_month)) : "–"}</td>
         <td class="num"><button class="link small" data-partdetail="${p.id}">${S.partDetail === p.id ? "sluiten" : "details"}</button></td></tr>
         ${S.partDetail === p.id ? `<tr class="editrow"><td colspan="7">
           <div class="grid2" style="gap:18px">
