@@ -2409,7 +2409,6 @@ function backupPanelHtml(state) {
 /* Terugzetten (#17, deel 2). r: { busy: "check" | "confirm", summary, error, done, reloadFailed }. */
 function restorePanelHtml(r) {
   r = r || {};
-  if (r.summary) return restoreSummaryHtml(r.summary, r.busy === "confirm");
   return `
       <h3>Back-up terugzetten</h3>
       ${r.done ? restoreDoneHtml(r.done, r.reloadFailed) : ""}
@@ -2417,22 +2416,28 @@ function restorePanelHtml(r) {
       <p class="muted" style="font-size:13px;margin-top:0">Vervangt alle gegevens in FinApp door die uit een eerder
         gedownloade back-up. Vlak daarvoor bewaart de app zelf een kopie van de huidige gegevens naast de database.
         Je wachtwoord en de manier waarop de app bereikbaar is, veranderen niet.</p>
+      ${r.summary ? restoreSummaryHtml(r.summary, r.busy === "confirm", r.hold) : `
       <input type="file" id="restore-file" accept=".db,.sqlite,.sqlite3" hidden>
-      <button data-backup="choose"${r.busy ? " disabled" : ""}>${r.busy ? "Bestand controleren…" : "Bestand kiezen…"}</button>`;
+      <button data-backup="choose"${r.busy ? " disabled" : ""}>${r.busy ? "Bestand controleren…" : "Bestand kiezen…"}</button>`}`;
 }
 
 const fmtMB = (n) => `${NUM1.format(n / 1e6)} MB`;
-const fmtLong = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${+d} ${MONTHS_FULL[+m - 1]} ${y}`; };
+// imported_at controleert de server niet als datum: dan "onbekend"
+const fmtLong = (iso) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(typeof iso === "string" ? iso : "");
+  return m && MONTHS_FULL[+m[2] - 1] ? `${+m[3]} ${MONTHS_FULL[+m[2] - 1]} ${m[1]}` : "onbekend";
+};
 
-// s: het antwoord van /api/restore/check, met changed na restore_changed
-function restoreSummaryHtml(s, busy) {
+// s: het antwoord van /api/restore/check, met changed na restore_changed;
+// hold: Terugzetten even uit, na een bijgewerkte samenvatting
+function restoreSummaryHtml(s, busy, hold) {
   const n = (x) => new Intl.NumberFormat("nl-NL").format(x);
   const period = (x) => (x.transactions ? `${fmtLong(x.from)} – ${fmtLong(x.to)}` : "–");
   const imports = (x) => (x.imports && x.last_import ? `${n(x.imports)}, laatste op ${fmtLong(x.last_import)}` : n(x.imports));
   const version = (x, live) => (live || x.version === s.latest ? String(x.version)
     : `${x.version}, wordt bij terugzetten omgezet naar versie ${s.latest}`);
   const rows = [
-    ["Bestandsnaam", `${esc(s.filename)} (${fmtMB(s.size)})`, ""],
+    ["Bestandsnaam", `${s.filename} (${fmtMB(s.size)})`, ""],
     ["Transacties", n(s.file.transactions), n(s.live.transactions)],
     ["Periode", period(s.file), period(s.live)],
     ["Imports", imports(s.file), imports(s.live)],
@@ -2446,7 +2451,7 @@ function restoreSummaryHtml(s, busy) {
           samenvatting opnieuw na en bevestig nog een keer.</div>` : ""}
         <table class="compact">
           <tr><th></th><th>In het bestand</th><th>Nu in FinApp</th></tr>
-          ${rows.map(([k, a, b]) => `<tr><td class="muted">${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}
+          ${rows.map(([k, a, b]) => `<tr><td class="muted">${k}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}
         </table>
         <div class="notice" style="margin:14px 0 8px">Alle gegevens die nu in FinApp staan, worden vervangen. Wat je na
           het maken van deze back-up hebt ingevoerd of geïmporteerd, staat daarna alleen nog in de kopie die de app vlak
@@ -2454,16 +2459,16 @@ function restoreSummaryHtml(s, busy) {
         <p class="muted" style="font-size:13px">Eigen rekeningen, het woongebied en de andere instellingen in de app
           komen uit de back-up. Deze controle blijft 15 minuten geldig.</p>
         <div class="row">
-          <button class="danger" data-backup="restore"${busy ? " disabled" : ""}>${busy ? "Terugzetten…" : "Terugzetten"}</button>
+          <button class="danger" data-backup="restore"${busy || hold ? " disabled" : ""}>${busy ? "Terugzetten…" : "Terugzetten"}</button>
           <button data-backup="cancel"${busy ? " disabled" : ""}>Annuleren</button>
         </div>
       </div>`;
 }
 
 function restoreDoneHtml(d, reloadFailed) {
-  return `<div class="notice info" role="status"><strong>Back-up teruggezet</strong>${reloadFailed
-    ? ", maar het verversen van deze pagina is mislukt. Ververs de pagina." : "."}
-    FinApp toont nu de gegevens uit ${esc(d.filename)}. De gegevens van daarvoor staan in
+  return `<div class="notice info" role="status"><strong>Back-up teruggezet.</strong> ${reloadFailed
+    ? `Ververs de pagina om de teruggezette gegevens te zien (${esc(d.filename)}).`
+    : `FinApp toont nu de gegevens uit ${esc(d.filename)}.`} De gegevens van daarvoor staan in
     <span class="mono">${esc(d.backup_path)}</span> (${fmtMB(d.backup_size)}); de app gooit die kopie niet weg.
     Heb je FinApp nog in een ander venster of op een ander apparaat open, ververs dat dan.
     ${d.migrated_from != null ? `De back-up is omgezet naar databaseversie ${esc(d.latest)}.` : ""}</div>`;
@@ -2526,17 +2531,26 @@ async function checkRestoreFile(file) {
 
 async function confirmRestore() {
   const sum = S.restore && S.restore.summary;
-  if (!sum || S.restore.busy) return;
+  if (!sum || S.restore.busy || S.restore.hold) return;
   setRestore({ summary: sum, busy: "confirm" });
   let res;
   try {
     res = await api("/api/restore", { action: "confirm", token: sum.token });
   } catch (err) {
     const reason = (err.data || {}).reason;
-    if (reason === "restore_changed") return setRestore({ summary: Object.assign({}, err.data, { changed: true }) });
+    if (reason === "restore_changed") {
+      // een tweede klik bevestigt niet meteen de bijgewerkte samenvatting
+      const next = Object.assign({}, err.data, { changed: true });
+      setRestore({ summary: next, hold: true });
+      setTimeout(() => { if (S.restore && S.restore.summary === next) setRestore({ summary: next }); }, 1000);
+      return;
+    }
     setRestore({ error: restoreErrorText(err) });
     // misschien wel vervangen: dan hoort deze pagina de gegevens van nu te tonen
-    if (reason === "restore_replaced_check_failed" || reason === "restore_uncertain") await reload().catch(() => {});
+    if ((reason === "restore_replaced_check_failed" || reason === "restore_uncertain")
+        && !(await reload().catch(() => false))) {
+      setRestore({ error: restoreErrorText(err) + " Ververs de pagina om de teruggezette gegevens te zien." });
+    }
     return;
   }
   // de pagina die terugzette, laadt zelf alles opnieuw, met het nieuwe generatietoken

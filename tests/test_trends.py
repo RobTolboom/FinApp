@@ -506,10 +506,12 @@ class BackupUITests(JSTestCase):
     def test_samenvatting(self):
         empty = dict(self.SUMMARY, file={"transactions": 0, "from": None, "to": None, "imports": 0,
                                          "last_import": None, "own_rules": 0, "version": 2})
-        html, leeg, verouderd, bezig = self.js(
+        rare = dict(self.SUMMARY, file=dict(self.SUMMARY["file"], last_import="<img src=x onerror=alert(1)>"),
+                    live=dict(self.SUMMARY["live"], last_import="2026-12-<b>"))
+        html, leeg, verouderd, bezig, raar = self.js(
             "restoreSummaryHtml(%s)" % json.dumps(self.SUMMARY), "restoreSummaryHtml(%s)" % json.dumps(empty),
             "restoreSummaryHtml(%s)" % json.dumps(dict(self.SUMMARY, changed=True)),
-            "restoreSummaryHtml(%s, true)" % json.dumps(self.SUMMARY))
+            "restoreSummaryHtml(%s, true)" % json.dumps(self.SUMMARY), "restoreSummaryHtml(%s)" % json.dumps(rare))
         for part in ("<h3>Dit bestand terugzetten?</h3>", "<td>finapp-&lt;b&gt;.db (9,0 MB)</td>",
                      "<td>4.812</td><td>5.032</td>", "<td>3 januari 2017 – 28 november 2026</td>",
                      "<td>118, laatste op 29 november 2026</td><td>121, laatste op 23 december 2026</td>",
@@ -526,6 +528,9 @@ class BackupUITests(JSTestCase):
         self.assertIn("De gegevens in FinApp zijn intussen veranderd.", verouderd)
         self.assertIn('data-backup="restore" disabled>Terugzetten…</button>', bezig)
         self.assertIn('data-backup="cancel" disabled>Annuleren</button>', bezig)
+        self.assertIn("<td>118, laatste op onbekend</td><td>121, laatste op onbekend</td>", raar)
+        self.assertNotIn("<img", raar)
+        self.assertNotIn("<b>", raar)
 
     def test_terugzetten_in_het_paneel(self):
         done = {"ok": True, "filename": "a<b>.db", "backup_path": "/data/finapp.backup-v2-x-voor-terugzetten.db",
@@ -542,14 +547,18 @@ class BackupUITests(JSTestCase):
         self.assertIn('data-backup="choose">Bestand kiezen…</button>', begin)
         self.assertIn('data-backup="choose" disabled>Bestand controleren…</button>', bezig)
         self.assertIn('role="alert">Kapot &lt;i&gt;bestand&lt;/i&gt;</div>', fout)
-        self.assertIn("<strong>Back-up teruggezet</strong>.", gelukt)
+        self.assertIn("<strong>Back-up teruggezet.</strong>", gelukt)
         self.assertIn("FinApp toont nu de gegevens uit a&lt;b&gt;.db.", gelukt)
         self.assertIn('<span class="mono">/data/finapp.backup-v2-x-voor-terugzetten.db</span> (12,3 MB)', gelukt)
         self.assertIn("ververs dat dan", gelukt)
         self.assertNotIn("omgezet naar databaseversie", gelukt)
         self.assertIn("De back-up is omgezet naar databaseversie 2.", omgezet)
-        self.assertIn("maar het verversen van deze pagina is mislukt. Ververs de pagina.", niet_ververst)
-        self.assertIn("Dit bestand terugzetten?", vak)
+        self.assertIn("Ververs de pagina om de teruggezette gegevens te zien (a&lt;b&gt;.db).", niet_ververst)
+        self.assertNotIn("FinApp toont nu", niet_ververst)
+        self.assertIn("/data/finapp.backup-v2-x-voor-terugzetten.db", niet_ververst)
+        # kop en uitleg blijven boven het vak, zoals op het canvas
+        self.assertLess(vak.index("<h3>Back-up terugzetten</h3>"), vak.index("Vervangt alle gegevens"))
+        self.assertLess(vak.index("Vervangt alle gegevens"), vak.index("Dit bestand terugzetten?"))
         self.assertNotIn("Bestand kiezen", vak)
 
     def test_verloop(self):
@@ -571,16 +580,26 @@ class BackupUITests(JSTestCase):
             "niet ververst": "reloadOk = false; __replies['/api/restore'] = [ok(%s)];"
                              "await __fire('click', { dataset: { backup: 'restore' } });"
                              "return [reloads, S.restore.reloadFailed];" % json.dumps(done),
-            "verouderd": "__replies['/api/restore'] = [{ status: 409, body: Object.assign({}, sum, { token: 't1',"
+            "verouderd": "const timers = []; setTimeout = (fn, ms) => { timers.push([fn, ms]); return 0; };"
+                         "__replies['/api/restore'] = [{ status: 409, body: Object.assign({}, sum, { token: 't1',"
                          " error: 'Veranderd', reason: 'restore_changed', live: Object.assign({}, sum.live,"
                          " { transactions: 5033 }) }) }];"
                          "await __fire('click', { dataset: { backup: 'restore' } });"
+                         "const n = __fetches.length, held = __el('#tab-settings').includes('data-backup=\"restore\" disabled');"
+                         "await __fire('click', { dataset: { backup: 'restore' } });"
+                         "const second = __fetches.length - n;"
+                         "const [fn, ms] = timers.find((t) => t[1] === 1000); fn();"
                          "return [S.restore.summary.changed, S.restore.summary.token, S.restore.summary.live.transactions,"
-                         " reloads, __el('#tab-settings').includes('intussen veranderd')];",
+                         " reloads, __el('#tab-settings').includes('intussen veranderd'), held, second,"
+                         " !!S.restore.hold, __el('#tab-settings').includes('data-backup=\"restore\">Terugzetten')];",
             "vervangen, controle mislukt": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Teruggezet <b>maar</b>',"
                                            " reason: 'restore_replaced_check_failed' } }];"
                                            "await __fire('click', { dataset: { backup: 'restore' } });"
                                            "return [S.restore, reloads];",
+            "onzeker, verversen mislukt": "reloadOk = false; __replies['/api/restore'] = [{ status: 500, body: {"
+                                          " error: 'Mogelijk gelukt.', reason: 'restore_uncertain' } }];"
+                                          "await __fire('click', { dataset: { backup: 'restore' } });"
+                                          "return [S.restore, reloads];",
             "niets veranderd": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Mislukt', code: 'ABC234' } }];"
                                "await __fire('click', { dataset: { backup: 'restore' } });"
                                "return [S.restore, reloads];",
@@ -597,8 +616,10 @@ class BackupUITests(JSTestCase):
         self.assertEqual(out["gelukt"], [[["/api/restore", {"action": "confirm", "token": "t0"}, None]], 1,
                                          "Back-up teruggezet", 2, False])
         self.assertEqual(out["niet ververst"], [1, True])
-        self.assertEqual(out["verouderd"], [True, "t1", 5033, 0, True])
+        self.assertEqual(out["verouderd"], [True, "t1", 5033, 0, True, True, 0, False, True])
         self.assertEqual(out["vervangen, controle mislukt"], [{"error": "Teruggezet <b>maar</b>"}, 1])
+        self.assertEqual(out["onzeker, verversen mislukt"],
+                         [{"error": "Mogelijk gelukt. Ververs de pagina om de teruggezette gegevens te zien."}, 1])
         self.assertEqual(out["niets veranderd"], [{"error": "Mislukt"}, 0])
         self.assertEqual(out["annuleren"], [[["/api/restore", {"action": "cancel", "token": "t0"}, None]], {}])
 
