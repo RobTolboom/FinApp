@@ -79,6 +79,44 @@ class Schema(unittest.TestCase):
         self.assertEqual(mortgage.balance_at(p, s, "2060-01"), 0)          # na de looptijd
 
 
+class KleineRente(unittest.TestCase):
+    """Een heel kleine rente in de annuïteitenberekening (#65): onder een maandrente
+    van 1e-9 telt hij als nulrente, daarboven geldt de gewone formule."""
+
+    def test_net_boven_de_grens_van_een_deling_door_nul(self):
+        # vlak boven 1 + i == 1 gaf de formule een restschuld van 2.430,82
+        p = part(principal=10000000, rate=1.4e-13, term=360)
+        self.assertEqual(mortgage.schedule(p)[-1]["balance"], 0)
+        self.assertEqual(mortgage.schedule(p), mortgage.schedule(dict(p, rate=0.0)))
+        s = mortgage.schedule(part(principal=10000000, rate=3.85, term=360), [{"date": "2026-01-01", "rate": 1.4e-13}])
+        self.assertEqual(len(s), 360)
+        self.assertEqual(s[-1]["balance"], 0)
+
+    def test_kleinste_invoerbare_rente_volgt_de_formule(self):
+        p = part(principal=10000000, rate=0.0001, term=360)
+        self.assertGreater(0.0001 / 100 / 12, 1e-9)
+        s = mortgage.schedule(p)
+        self.assertEqual(len(s), 360)
+        self.assertEqual(s[-1]["balance"], 0)
+        self.assertEqual(mortgage.schedule(p, [{"date": "2026-01-01", "rate": 0.0001}])[-1]["balance"], 0)
+
+    def test_gewone_rente_ongewijzigd(self):
+        # vaste waarden van vóór de drempel
+        s = mortgage.schedule(part(principal=10000000, rate=3.85, term=360))
+        self.assertEqual(len(s), 360)
+        expected = {
+            0: {"month": "2024-02", "interest": 32083, "repayment": 14797, "extra": 0, "balance": 9985203},
+            1: {"month": "2024-03", "interest": 32036, "repayment": 14845, "extra": 0, "balance": 9970358},
+            59: {"month": "2029-01", "interest": 29005, "repayment": 17876, "extra": 0, "balance": 9022660},
+            179: {"month": "2039-01", "interest": 20627, "repayment": 26254, "extra": 0, "balance": 6402791},
+            358: {"month": "2053-12", "interest": 299, "repayment": 46581, "extra": 0, "balance": 46731},
+            359: {"month": "2054-01", "interest": 150, "repayment": 46731, "extra": 0, "balance": 0},
+        }
+        for k, row in expected.items():
+            self.assertEqual(s[k], row)
+        self.assertEqual(sum(r["interest"] for r in s), 6877102)
+
+
 class Correctie(unittest.TestCase):
     def test_correctie_halverwege(self):
         p = part()
@@ -206,7 +244,7 @@ class CorrectieInvoer(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             self.store.mortgage_action({"action": "add_corr", "id": self.id + 1, "date": "2024-06-30",
                                         "balance": "5000"})
-        self.assertEqual(str(ctx.exception), "Onbekend leningdeel")
+        self.assertEqual(str(ctx.exception), "Dit leningdeel bestaat niet meer; ververs de pagina")
 
     def test_einddatum_na_correctie_na_de_looptijd(self):
         self.add("2026-06-30")
