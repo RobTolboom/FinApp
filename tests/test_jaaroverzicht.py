@@ -624,6 +624,28 @@ class Projecttotalen(JSTestCase):
         self.assertEqual(out, [[True, False, True], [True, False, False], [True, False, False], [True, False, True]])
 
 
+class Ontsnappen(JSTestCase):
+    """#17: de kleur van een label en de soort van een post komen uit de
+    database, ook uit een teruggezette back-up, en gaan dus door esc()."""
+
+    def test_labelkleur_en_soort(self):
+        bad = '#000" onclick="x'
+        labels = [dict(LABELS[0], color=bad)]
+        d = data(base() + [tx("2026-03-02", -2000, "Boodschappen", labels=[7])], end="2026-11-30", labels=labels)
+        nw = nw_data(networth={"accounts": [], "assets": [dict(ASSET, side="<b>bezit</b>")]})
+        out = self.run_js([
+            {"data": d, "expr": "labelChips(S.data.transactions.find((t) => t.labels.length))"},
+            {"data": d, "expr": "renderProjects(); __el('#tab-projects')"},
+            {"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"},
+            {"data": nw, "expr": "localToday = () => '2026-11-20'; S.editAsset = null; S.partDetail = null;"
+                                 " renderNetworth(); __el('#tab-networth')"}])
+        for html in out[:3]:
+            self.assertIn("#000&quot; onclick=&quot;x", html)
+            self.assertNotIn('onclick="x', html)
+        self.assertIn("&lt;b&gt;bezit&lt;/b&gt;", out[3])
+        self.assertNotIn("<b>bezit", out[3])
+
+
 class Hypotheekpatroon(JSTestCase):
     """#104: het hypotheekpatroon zoekt letterlijk. Bevat het opgeslagen
     patroon tekens die in een regex iets betekenden, dan staat er onder het

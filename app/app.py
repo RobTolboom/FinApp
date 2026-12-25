@@ -2933,7 +2933,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                             "frame-ancestors 'none'")
+                             "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 
         def _send_backup(self):
             """GET /api/backup (#17): de database als download. Alleen met precies

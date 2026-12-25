@@ -950,7 +950,7 @@ function labelMap() {
 function labelChips(t) {
   const m = labelMap();
   return (t.labels || []).filter((id) => m[id]).map((id) =>
-    `<span class="tag label" style="--lc:${m[id].color}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
+    `<span class="tag label" style="--lc:${esc(m[id].color)}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
 }
 
 /* Het bedrag waarmee een transactie in een project telt (#81). Een
@@ -996,7 +996,7 @@ function renderProjects() {
           const secColor = (g) => ((S.data.sections || []).find((x) => x.name === g) || {}).color || "#999";
           return `<div class="panel project">
             <div class="row" style="justify-content:space-between;align-items:baseline">
-              <h2 style="margin:0"><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</h2>
+              <h2 style="margin:0"><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</h2>
               <div class="v num" style="font-size:20px;font-weight:650">${eur(s.net, 1)}</div>
             </div>
             <p class="muted" style="font-size:12.5px;margin:4px 0 10px">${s.txs.length} transacties${s.from ? ` · ${fmtDate(s.from)} t/m ${fmtDate(s.to)}` : ""}${s.refunds ? ` · ${eur(s.refunds)} terugontvangen` : ""}</p>
@@ -1116,7 +1116,7 @@ function renderNetworth() {
           <table class="nw">
             <tr><th>Post</th><th class="num">Waarde</th><th>Bijgewerkt</th><th></th></tr>
             ${nowRows.map((r) => `<tr>
-              <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${r.side}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
+              <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${esc(r.side)}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
               <td class="num">${r.value != null ? (r.side === "schuld" ? "−" : "") + eur(r.value, 1) : "–"}</td>
               <td class="muted" style="font-size:12.5px">${r.date ? esc(fmtDate(r.date)) : ""}</td>
               <td class="num">${r.auto ? "" : `<button class="link small" data-editasset="${r.id}">bijwerken</button>`}</td></tr>
@@ -1782,7 +1782,7 @@ function renderYear() {
           ${topTx.length ? `<table class="compact">${topTx.map((t) => `<tr><td class="muted" style="font-size:12.5px;white-space:nowrap">${fmtDate(t.date)}</td>
             <td>${esc(t.counterparty)}</td><td class="num">${eur(-t.amount, 1)}</td></tr>`).join("")}</table>` : '<p class="muted">Geen eenmalige uitgaven.</p>'}</div>
         <div><h3 style="margin-top:0">Projecten</h3>
-          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
+          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
             <p class="muted" style="font-size:12px">Netto in deze maanden; uitgesloten posten tellen hier mee, zoals bij Projecten.</p>` : '<p class="muted">Geen projecten in deze maanden.</p>'}</div>
       </div>
     </div>`;

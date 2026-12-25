@@ -360,7 +360,9 @@ class Download(Base):
         self.assertEqual(int(headers["Content-Length"]), len(body))
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
-        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+        csp = [x.strip() for x in headers["Content-Security-Policy"].split(";")]
+        for part in ("default-src 'self'", "frame-ancestors 'none'", "form-action 'self'", "base-uri 'none'"):
+            self.assertIn(part, csp)
         self.assertTrue(body.startswith(b"SQLite format 3\x00"))
         path = self.saved(body)
         self.assertEqual(dump(path), dump(self.db))
