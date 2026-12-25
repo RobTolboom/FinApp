@@ -432,8 +432,14 @@ def _parse_amex_csv(data):
         # regel. Met een referentie geldt die als content_uid; welke uid de
         # regel krijgt, beslist Store.import_file aan de hand van de database
         # (#130). Hier: amex:REF als de referentie in dit bestand uniek is.
-        parts = (date, cents, old_desc, old.get("Kaartlid"))
-        k = _hash(old_ref, *parts) if old_ref else _hash(*parts)
+        if old_ref:
+            # content_uid is nieuw en hoeft niet bij oude uid's te passen: uit
+            # de strikt gelezen tekst, met elk niet-ASCII-teken als '?', zodat
+            # hetzelfde bestand als cp1252 en als UTF-8 dezelfde uid geeft
+            k = _hash(*[re.sub(r"[^\x00-\x7f]", "?", str(p)) for p in (
+                (row.get("Referentie") or "").strip().strip("'\""), date, cents, desc, row.get("Kaartlid"))])
+        else:
+            k = _hash(date, cents, old_desc, old.get("Kaartlid"))
         seen[k] = seen.get(k, 0) + 1
         uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         extra_keys = {}

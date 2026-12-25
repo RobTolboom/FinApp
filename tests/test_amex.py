@@ -184,6 +184,25 @@ class Referentie(unittest.TestCase):
         self.assertEqual(self.importeer(regels(("40,00", "REF1"))), (1, 0))
         self.assertEqual(sorted(self.database().values()), [-4000, -1000])
 
+    def test_zelfde_bestand_als_windows_1252_en_als_utf8(self):
+        tekst = ("Datum,Omschrijving,Kaartlid,Bedrag,Referentie\n"
+                 "01/05/2026,WINKEL VOORBEELD,DEMO GEBRUIKER,\"10,00\",'REF1'\n"
+                 "01/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"25,00\",'REF1'\n")
+        self.assertEqual(self.importeer(tekst.encode("cp1252")), (2, 0))
+        self.assertEqual(self.importeer(tekst.encode("utf-8")), (0, 2))
+        self.assertEqual(sorted(self.database().values()), [-2500, -1000])
+
+    def test_content_uid_hangt_niet_af_van_de_codering(self):
+        # ook bij tekens die de oude lezing samenvoegt: é€ wordt daar één
+        # vervangteken, en Ã© in een cp1252-bestand wordt é
+        for naam in ("CAFÉ", "Café", "Brücke", "€ BAR", "é€ WINKEL", "Ã© CAFÉ", "ÉÉN"):
+            tekst = ("Datum,Omschrijving,Bedrag,Referentie\n01/05/2026,%s,\"10,00\",'REF1'\n"
+                     "01/05/2026,%s,\"25,00\",'REF1'\n") % (naam, naam)
+            with self.subTest(naam=naam):
+                a = [t["content_uid"] for t in parsers.parse_amex_csv(tekst.encode("cp1252"))]
+                b = [t["content_uid"] for t in parsers.parse_amex_csv(tekst.encode("utf-8"))]
+                self.assertEqual(a, b)
+
     def test_herimport_van_windows_1252_bestand(self):
         import sqlite3
         data = ("Datum,Omschrijving,Kaartlid,Bedrag,Referentie\n"
