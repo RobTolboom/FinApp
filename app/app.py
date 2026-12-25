@@ -12,6 +12,7 @@ import argparse
 import base64
 import contextlib
 import errno
+import functools
 import gzip
 import hmac
 import io
@@ -1831,8 +1832,8 @@ SETTING_CHECKS = {"own_ibans": _texts, "own_names": _texts, "home_places": _text
 
 # Authorizer per fase: (handelingen, PRAGMA's, functies); al het andere,
 # zoals ATTACH, triggers, views en virtuele tabellen, wordt geweigerd.
-_READ_PRAGMAS = frozenset(("table_list", "table_info", "index_list", "integrity_check", "user_version",
-                           "trusted_schema"))
+_READ_PRAGMAS = frozenset(("table_list", "table_info", "table_xinfo", "index_list", "integrity_check",
+                           "user_version", "trusted_schema"))
 _READ_FUNCTIONS = frozenset(("count", "min", "max", "typeof", "length"))
 AUTH_READ = (frozenset((sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ)), _READ_PRAGMAS, _READ_FUNCTIONS)
 # wat SCHEMA en MIGRATIONS doen; printf en substr roept SQLite zelf aan bij ALTER TABLE ADD COLUMN
@@ -1971,6 +1972,31 @@ def open_untrusted(uri, phase, guard=None):
     return c
 
 
+# Expressies in het schema rekent SQLite uit bij integrity_check en bij de
+# omzettingen, ondanks authorizer en trusted_schema. FinApp maakt zelf nooit
+# CHECK, COLLATE, gegenereerde kolommen (AS) of een DEFAULT die geen letterlijke
+# waarde is, en alleen de indexen uit SCHEMA (in elke versie in git dezelfde).
+_EXPRESSION_RE = re.compile(r"\b(?:CHECK|COLLATE|GENERATED|AS)\b", re.I)
+_LITERAL_RE = re.compile(r"NULL|[-+]?[0-9]+(?:\.[0-9]+)?|'(?:[^']|'')*'", re.I)
+
+
+@functools.lru_cache(maxsize=1)
+def _own_indexes():
+    with contextlib.closing(sqlite3.connect(":memory:")) as c:
+        c.executescript(SCHEMA)
+        return {n.lower(): " ".join(q.split()) for n, q in c.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")}
+
+
+def _has_expressions(c, kind, name, sql):
+    """Of een tabel of index uit het bestand iets bevat dat SQLite zou uitrekenen."""
+    if kind == "index":     # zonder sql: een autoindex bij UNIQUE of PRIMARY KEY
+        return sql is not None and " ".join(sql.split()) != _own_indexes().get(name.lower())
+    cols = c.execute('PRAGMA table_xinfo("%s")' % name.replace('"', '""')).fetchall()
+    return bool(_EXPRESSION_RE.search(sql or "")) or any(
+        r[6] or (r[4] is not None and not _LITERAL_RE.fullmatch(r[4])) for r in cols)
+
+
 def inspect_upload(path, guard=None):
     """Het geüploade bestand lezen zonder het te wijzigen (§3); geeft de user_version."""
     with open(str(path), "rb") as f:
@@ -1981,7 +2007,8 @@ def inspect_upload(path, guard=None):
             objects = c.execute("SELECT type, name, sql FROM sqlite_master").fetchall()
             listed = c.execute("PRAGMA table_list").fetchall()       # leeg vóór SQLite 3.37
             if any(t not in ("table", "index") or (sql or "").lstrip().upper().startswith("CREATE VIRTUAL")
-                   for t, _, sql in objects) or any(r[2] != "table" for r in listed):
+                   for t, _, sql in objects) or any(r[2] != "table" for r in listed) \
+                    or any(_has_expressions(c, *o) for o in objects):
                 raise RestoreFout(R_FOREIGN)
             ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             version = c.execute("PRAGMA user_version").fetchone()[0]

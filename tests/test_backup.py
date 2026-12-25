@@ -795,6 +795,38 @@ class Controle(RestoreBase):
                 self.assertEqual((status, res["error"]), (400, message))
                 self.assertUnchanged()
 
+    def test_expressies_in_het_schema(self):
+        # SQLite rekent expressies in het schema uit bij integrity_check en
+        # bij de omzettingen; zulke bestanden worden vóór die controle
+        # geweigerd. De CHECK faalt op een bestaande rij: kwam het bestand
+        # bij integrity_check, dan was het antwoord R_CORRUPT geweest.
+        b, big = self.backup, "printf('%.*c', 10, 'x')"
+        recreate = ("ALTER TABLE tx_flags RENAME TO oud; CREATE TABLE tx_flags (uid TEXT PRIMARY KEY, exclude "
+                    "INTEGER %s); PRAGMA ignore_check_constraints=ON; INSERT INTO tx_flags (uid, exclude) VALUES ('b1', 1)")
+        cases = [
+            ("gegenereerde kolom", lambda: b("ALTER TABLE transactions ADD COLUMN g TEXT AS (%s)" % big)),
+            ("opgeslagen gegenereerde kolom", lambda: b(recreate % (", g TEXT GENERATED ALWAYS AS (%s) STORED" % big))),
+            ("CHECK", lambda: b(recreate % "CHECK (exclude < 0)")),
+            ("CHECK op de tabel", lambda: b(recreate % ", CHECK (exclude < 0)")),
+            ("COLLATE", lambda: b("ALTER TABLE transactions ADD COLUMN k TEXT COLLATE NOCASE")),
+            ("DEFAULT met een expressie", lambda: b(recreate % ("DEFAULT (%s)" % big))),
+            ("index op een expressie", lambda: b("CREATE INDEX e ON transactions(%s)" % big)),
+            ("gedeeltelijke index", lambda: b("CREATE INDEX p ON transactions(uid) WHERE amount > 0")),
+            ("eigen index, andere definitie",
+             lambda: b("DROP INDEX ix_tx_date; CREATE INDEX ix_tx_date ON transactions(lower(date))")),
+            ("vreemde index", lambda: b("CREATE INDEX extra ON transactions(account)")),
+            ("versie 0 met CHECK", lambda: make_db(os.path.join(self.other, "v0.db"), version=0, sql=(
+                "ALTER TABLE transactions RENAME TO oud; " + V0_TRANSACTIONS[:-1] + ", CHECK (amount > 0)); "
+                "PRAGMA ignore_check_constraints=ON; INSERT INTO transactions SELECT * FROM oud",))),
+        ]
+        for label, make, in cases:
+            with self.subTest(label):
+                status, res = self.check(make())
+                self.assertEqual((status, res["error"]), (400, app.R_FOREIGN))
+                self.assertUnchanged()
+        # wat FinApp zelf maakt blijft geldig: letterlijke DEFAULT's, de eigen index, autoindexen
+        self.assertEqual(self.check(self.backup())[0], 200)
+
     def test_trigger_wordt_niet_uitgevoerd(self):
         # versie 1: _migrate_1 werkt transacties bij, wat de trigger zou
         # afvuren; het bestand wordt al bij het lezen geweigerd, vóór er een
