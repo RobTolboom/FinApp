@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
 
 import app  # noqa: E402
-from test_invoer import SECRET, TRACE_LINE, HttpBase  # noqa: E402
+from test_invoer import SECRET, HttpBase  # noqa: E402
 
 WAIT = 10                      # bovengrens voor elke join, wait en verbinding
 
@@ -151,10 +151,9 @@ class RecordTest(Base):
         self.assertEqual([st for st, _, _ in out], [500, 500])
         self.assertEqual([(r["route"], r["error_type"]) for r in self.rows()],
                          [("/api/exclude", "KeyError"), ("(onbekend pad)", "RuntimeError")])
-        self.assertNotIn(SECRET, json.dumps(self.rows()) + repr(out) + err)
+        self.assertNotIn(SECRET, json.dumps(self.rows()) + repr(out))
+        self.assert_safe(err)
         self.assertLess(err.index("ValueError\n"), err.index("Daarvoor:\nKeyError\n"))
-        for line in err.rstrip("\n").split("\n"):
-            self.assertRegex(line, TRACE_LINE)
 
 
 
@@ -209,18 +208,26 @@ class LogTest(Base):
 
     def test_cap_with_threads(self):
         barrier = threading.Barrier(8, timeout=WAIT)
+        failed = []
 
         def work():
-            barrier.wait()
-            for _ in range(30):
-                self.store.errors.record("POST", "/api/exclude", RuntimeError())
+            try:
+                barrier.wait()
+                for _ in range(30):
+                    self.store.errors.record("POST", "/api/exclude", RuntimeError())
+            except BaseException as e:
+                failed.append(e)
         threads = [threading.Thread(target=work) for _ in range(8)]
-        with contextlib.redirect_stderr(io.StringIO()):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
             for t in threads:
                 t.start()
             for t in threads:
                 t.join(WAIT)
         self.assertFalse(any(t.is_alive() for t in threads))
+        self.assertEqual(failed, [])
+        self.assertNotIn("niet in het foutenlog bewaard", err.getvalue())
+        self.assertEqual(err.getvalue().count("FinApp: onverwachte fout "), 240)
         self.assertEqual(len(self.rows()), 200)
 
     def test_list_and_clear(self):
@@ -305,30 +312,40 @@ class RestoreTest(Base):
     """Het koppelvlak voor het terugzetten van een back-up (#17)."""
 
     def test_restoring(self):
-        entered, go = threading.Event(), threading.Event()
-        connect = self.store.errors._connect
+        entered, go, waiting = threading.Event(), threading.Event(), threading.Event()
+        log = self.store.errors
+        connect, acquire = log._connect, log._db_lock.acquire
 
         def slow_connect():
             entered.set()
             go.wait(WAIT)
             return connect()
-        self.addCleanup(go.set)
+
+        class Lock:
+            """_db_lock dat meldt wanneer wait_idle erop gaat wachten."""
+            def acquire(self, timeout=-1):
+                waiting.set()
+                return acquire(timeout=timeout)
+            release = log._db_lock.release
         self.addCleanup(self.store.restoring.clear)
         err = io.StringIO()
-        with mock.patch.object(self.store.errors, "_connect", slow_connect), contextlib.redirect_stderr(err):
-            t1 = threading.Thread(target=self.store.errors.record, args=("POST", "/api/exclude", RuntimeError(),
-                                                                         "EERST2"))
+        with mock.patch.object(log, "_connect", slow_connect), contextlib.redirect_stderr(err):
+            t1 = threading.Thread(target=log.record, args=("POST", "/api/exclude", RuntimeError(), "EERST2"))
+            idle = []
+            t2 = threading.Thread(target=lambda: idle.append(log.wait_idle(WAIT)))
+            for t in (t1, t2):
+                self.addCleanup(t.join, WAIT)
+            self.addCleanup(go.set)                        # loopt vóór de joins
             t1.start()
             self.assertTrue(entered.wait(WAIT))
             self.store.restoring.set()
-            idle = []
-            t2 = threading.Thread(target=lambda: idle.append(self.store.errors.wait_idle(WAIT)))
-            t2.start()
-            t2.join(0.2)
-            self.assertTrue(t2.is_alive())                 # wacht op de lopende logactie
-            go.set()
-            t1.join(WAIT)
-            t2.join(WAIT)
+            with mock.patch.object(log, "_db_lock", Lock()):
+                t2.start()
+                self.assertTrue(waiting.wait(WAIT))        # thread 2 zit in wait_idle
+                self.assertEqual(idle, [])                 # en wacht op de lopende logactie
+                go.set()
+                t1.join(WAIT)
+                t2.join(WAIT)
         self.assertEqual(idle, [True])
         self.assertEqual([r["code"] for r in self.rows()], ["EERST2"])
         _, out = self.stderr_of(lambda: self.store.errors.record("POST", "/api/exclude", RuntimeError(), "TWEE23"))

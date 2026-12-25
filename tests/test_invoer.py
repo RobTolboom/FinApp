@@ -126,12 +126,17 @@ class HttpBase(unittest.TestCase):
             c.close()
 
     def stderr_of(self, fn):
-        """Het resultaat van fn() en wat FinApp op stderr zette, zonder de
-        regels van een ResourceWarning (#126)."""
+        """Het resultaat van fn() en alles wat op stderr kwam, ongefilterd."""
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             res = fn()
-        return res, own_lines(err.getvalue())
+        return res, err.getvalue()
+
+    def assert_safe(self, err):
+        """Het geheim nergens op stderr; de regels van FinApp alleen type en plekken."""
+        self.assertNotIn(SECRET, err)
+        for line in own_lines(err).rstrip("\n").split("\n"):
+            self.assertRegex(line, TRACE_LINE)
 
     def assert_500(self, st, res):
         """Het noodantwoord; geeft de foutcode."""
@@ -378,11 +383,6 @@ class InvalidRequestsTest(HttpBase):
 class UnexpectedErrorTest(HttpBase):
     """Een interne fout is een 500; op stderr alleen type en plekken. De
     privacy van antwoord, stderr en foutenlog staat in test_foutenlog.py."""
-
-    def assert_safe(self, err):
-        self.assertNotIn(SECRET, err)
-        for line in err.rstrip("\n").split("\n"):
-            self.assertRegex(line, TRACE_LINE)
 
     def test_safe_trace(self):
         def chained(*a):
