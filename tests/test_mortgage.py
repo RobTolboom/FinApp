@@ -4,8 +4,11 @@ Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
 import itertools
+import json
 import os
 import random
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -74,6 +77,44 @@ class Schema(unittest.TestCase):
         self.assertEqual(mortgage.balance_at(p, s, "2024-01"), 20000000)   # startmaand: de hoofdsom
         self.assertEqual(mortgage.balance_at(p, s, "2024-02"), s[0]["balance"])
         self.assertEqual(mortgage.balance_at(p, s, "2060-01"), 0)          # na de looptijd
+
+
+class KleineRente(unittest.TestCase):
+    """Een heel kleine rente in de annuïteitenberekening (#65): onder een maandrente
+    van 1e-9 telt hij als nulrente, daarboven geldt de gewone formule."""
+
+    def test_net_boven_de_grens_van_een_deling_door_nul(self):
+        # vlak boven 1 + i == 1 gaf de formule een restschuld van 2.430,82
+        p = part(principal=10000000, rate=1.4e-13, term=360)
+        self.assertEqual(mortgage.schedule(p)[-1]["balance"], 0)
+        self.assertEqual(mortgage.schedule(p), mortgage.schedule(dict(p, rate=0.0)))
+        s = mortgage.schedule(part(principal=10000000, rate=3.85, term=360), [{"date": "2026-01-01", "rate": 1.4e-13}])
+        self.assertEqual(len(s), 360)
+        self.assertEqual(s[-1]["balance"], 0)
+
+    def test_kleinste_invoerbare_rente_volgt_de_formule(self):
+        p = part(principal=10000000, rate=0.0001, term=360)
+        self.assertGreater(0.0001 / 100 / 12, 1e-9)
+        s = mortgage.schedule(p)
+        self.assertEqual(len(s), 360)
+        self.assertEqual(s[-1]["balance"], 0)
+        self.assertEqual(mortgage.schedule(p, [{"date": "2026-01-01", "rate": 0.0001}])[-1]["balance"], 0)
+
+    def test_gewone_rente_ongewijzigd(self):
+        # vaste waarden van vóór de drempel
+        s = mortgage.schedule(part(principal=10000000, rate=3.85, term=360))
+        self.assertEqual(len(s), 360)
+        expected = {
+            0: {"month": "2024-02", "interest": 32083, "repayment": 14797, "extra": 0, "balance": 9985203},
+            1: {"month": "2024-03", "interest": 32036, "repayment": 14845, "extra": 0, "balance": 9970358},
+            59: {"month": "2029-01", "interest": 29005, "repayment": 17876, "extra": 0, "balance": 9022660},
+            179: {"month": "2039-01", "interest": 20627, "repayment": 26254, "extra": 0, "balance": 6402791},
+            358: {"month": "2053-12", "interest": 299, "repayment": 46581, "extra": 0, "balance": 46731},
+            359: {"month": "2054-01", "interest": 150, "repayment": 46731, "extra": 0, "balance": 0},
+        }
+        for k, row in expected.items():
+            self.assertEqual(s[k], row)
+        self.assertEqual(sum(r["interest"] for r in s), 6877102)
 
 
 class Correctie(unittest.TestCase):
@@ -203,7 +244,7 @@ class CorrectieInvoer(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             self.store.mortgage_action({"action": "add_corr", "id": self.id + 1, "date": "2024-06-30",
                                         "balance": "5000"})
-        self.assertEqual(str(ctx.exception), "Onbekend leningdeel")
+        self.assertEqual(str(ctx.exception), "Dit leningdeel bestaat niet meer; ververs de pagina")
 
     def test_einddatum_na_correctie_na_de_looptijd(self):
         self.add("2026-06-30")
@@ -520,6 +561,224 @@ class Snelheid(unittest.TestCase):
         self.assertLess(time.time() - start, 2.0)          # was ruim tien seconden
         for month, ts in terms.items():
             self.assertEqual(r[month], [sum(t[1] for t in ts[0::2]), sum(t[1] for t in ts[1::2]), 0])
+
+
+def add_tx(db, uid, date, amount, counterparty, description, source="bank"):
+    """Een verzonnen transactie rechtstreeks in de database."""
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO transactions (uid, source, account, date, amount, counterparty, counterparty_iban, "
+              "description, tx_type, creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id) "
+              "VALUES (?,?,?,?,?,?,'',?,'overboeking','','','','',?,1)",
+              (uid, source, "NL00DEMO0000000001", date, amount, counterparty, description,
+               (counterparty or "").upper()))
+    c.commit()
+    c.close()
+
+
+PART = {"action": "add_part", "name": "Deel 1", "principal": "250000", "rate": "3,5", "years": "30",
+        "start": "2025-12-01", "kind": "annuitair"}
+# de eerste termijn (januari 2026) van PART: rente en aflossing
+JAN = mortgage.schedule({"principal": 25000000, "rate": 3.5, "term_months": 360, "start": "2025-12-01",
+                         "kind": "annuitair"})[0]
+TERM = JAN["interest"] + JAN["repayment"]
+
+
+class HypotheekpatroonLetterlijk(unittest.TestCase):
+    """#104: het hypotheekpatroon zoekt letterlijk en zonder verschil tussen
+    hoofd- en kleine letters in tegenpartij en omschrijving; | betekent 'of'.
+    Geen regex meer, dus een patroon kan de server niet laten vastlopen."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.db = os.path.join(self.dir.name, "finapp.db")
+        self.store = app.Store(self.db)
+        self.store.mortgage_action(dict(PART))
+
+    def tx(self, uid, counterparty, description, amount=-TERM, source="bank", date="2026-01-02"):
+        add_tx(self.db, uid, date, amount, counterparty, description, source)
+
+    def sql(self, q, args=()):
+        c = sqlite3.connect(self.db)
+        try:
+            r = c.execute(q, args).fetchall()
+            c.commit()
+            return r
+        finally:
+            c.close()
+
+    def save(self, match, split=True):
+        return self.store.mortgage_action({"action": "settings", "split": split, "match": match})
+
+    def stored(self):
+        return self.store.settings()["mortgage_match"]
+
+    def split(self, match):
+        """De uids van de transacties die met dit patroon gesplitst worden."""
+        self.save(match)
+        return {t["uid"][:-len("#aflossing")] for t in self.store.data()["transactions"]
+                if t["uid"].endswith("#aflossing")}
+
+    # -- de zoekteksten
+
+    def test_mortgage_terms(self):
+        self.assertEqual(app.mortgage_terms("HYPOTHE"), ["hypothe"])
+        self.assertEqual(app.mortgage_terms(" A||B "), ["a", "b"])
+        self.assertEqual(app.mortgage_terms(" Hypotheek   termijn | Lening "), ["hypotheek termijn", "lening"])
+        self.assertEqual(app.mortgage_terms("(a+)+$"), ["(a+)+$"])
+        for leeg in ("", " ", "|", " | ", "||", None):
+            self.assertEqual(app.mortgage_terms(leeg), [], repr(leeg))
+
+    # -- opslaan
+
+    def test_opslaan(self):
+        for typed, want in (("", "HYPOTHE"), (" | ", "HYPOTHE"), ("Hypothe", "Hypothe"),
+                            (" A||B ", "A||B"), ("(a+", "(a+"), (None, "HYPOTHE")):
+            self.save(typed)
+            self.assertEqual(self.stored(), want, repr(typed))
+
+    def test_lengtegrens(self):
+        self.save("x" * app.MORTGAGE_MATCH_MAX)
+        self.assertEqual(self.stored(), "x" * app.MORTGAGE_MATCH_MAX)
+        self.save(" Hypothe ", split=False)
+        with self.assertRaises(ValueError) as e:
+            self.save("x" * (app.MORTGAGE_MATCH_MAX + 1), split=True)
+        self.assertIn(str(app.MORTGAGE_MATCH_MAX), str(e.exception))
+        # niets opgeslagen, ook de splitsing niet
+        st = self.store.settings()
+        self.assertEqual((st["mortgage_match"], st["mortgage_split"]), ("Hypothe", False))
+
+    def test_opgeslagen_waarde_blijft_staan(self):
+        # een oud regexpatroon of een losse | staat al in de database: bij het
+        # lezen geen omzetting en niets ingekort; | valt terug op hypothe
+        self.tx("h1", "Woonbank Voorbeeld", "hypotheek termijn")
+        for old in ("HYPOTHE.*BANK", "|", "x" * (app.MORTGAGE_MATCH_MAX + 10)):
+            self.sql("INSERT OR REPLACE INTO settings VALUES ('mortgage_match', ?)", (json.dumps(old),))
+            self.sql("INSERT OR REPLACE INTO settings VALUES ('mortgage_split', 'true')")
+            got = {t["uid"] for t in self.store.data()["transactions"] if t["uid"].endswith("#aflossing")}
+            self.assertEqual(got, {"h1#aflossing"} if old == "|" else set(), old[:20])
+            self.assertEqual(self.stored(), old)
+
+    # -- herkennen
+
+    def test_standaard_hypothe(self):
+        self.tx("h1", "Woonbank Voorbeeld", "HYPOTHEEK TERMIJN")
+        self.assertEqual(self.split("HYPOTHE"), {"h1"})
+        self.assertEqual(self.split(""), {"h1"})
+
+    def test_juiste_splitsing(self):
+        self.tx("h1", "Woonbank Voorbeeld", "hypotheek termijn")
+        self.save("woonbank")
+        d = self.store.data()
+        orig = next(t for t in d["transactions"] if t["uid"] == "h1")
+        rep = next(t for t in d["transactions"] if t["uid"] == "h1#aflossing")
+        self.assertEqual(orig["orig_amount"], -TERM)
+        self.assertEqual(orig["split_repayment"], JAN["repayment"])
+        self.assertEqual(orig["amount"], -JAN["interest"])
+        self.assertEqual(orig["category"], "Huur & hypotheek")
+        self.assertEqual((rep["amount"], rep["category"], rep["kind"], rep["synthetic"]),
+                         (-JAN["repayment"], "Aflossing hypotheek", "transfer", True))
+
+    def test_of(self):
+        self.tx("a", "Geldverstrekker Alfa", "hypotheek termijn")
+        self.tx("b", "Geldverstrekker Beta", "hypotheek termijn", date="2026-01-03")
+        self.tx("c", "Geldverstrekker Gamma", "hypotheek termijn", date="2026-01-04")
+        self.assertEqual(self.split("ALFA|BETA"), {"a", "b"})
+        self.assertEqual(self.split("alfa | beta"), {"a", "b"})
+        self.assertEqual(self.split("ALFA||BETA"), {"a", "b"})      # lege term vangt niet alles
+        self.assertEqual(self.split("DELTA|BETA"), {"b"})
+
+    def test_of_tegen_iets_anders(self):
+        self.tx("c", "Geldverstrekker Gamma", "hypotheek termijn")
+        self.assertEqual(self.split("ALFA||BETA"), set())
+
+    def test_hoofdletters_en_unicode(self):
+        self.tx("h1", "Straße Hypotheken", "termijn")
+        self.assertEqual(self.split("strasse"), {"h1"})
+        self.assertEqual(self.split("STRASSE HYPOTHEKEN"), {"h1"})
+
+    def test_witruimte(self):
+        self.tx("h1", "Woonbank Voorbeeld", "HYPOTHEEK   TERMIJN")
+        self.assertEqual(self.split("  Hypotheek termijn "), {"h1"})
+        self.assertEqual(self.split("hypotheek\ttermijn"), {"h1"})      # een tab is ook witruimte
+        self.assertEqual(self.split(r"hypotheek\stermijn"), set())    # een backslash is een gewoon teken
+
+    def test_regextekens_letterlijk(self):
+        self.tx("x", "Woonbank Voorbeeld", "hypotheek AXB")
+        self.tx("p", "Woonbank Voorbeeld", "hypotheek A.B", date="2026-01-03")
+        self.assertEqual(self.split("A.B"), {"p"})
+        self.assertEqual(self.split("hypothe.*"), set())
+        self.tx("r", "Woonbank Voorbeeld", "hypotheek (a+)+$", date="2026-01-04")
+        self.assertEqual(self.split("(a+)+$"), {"r"})
+
+    def test_tegenpartij_en_omschrijving(self):
+        # gezocht wordt in "tegenpartij omschrijving", met een spatie ertussen;
+        # een term mag over die grens lopen
+        self.tx("h1", "Woonbank", "hypotheek termijn")
+        self.assertEqual(self.split("woonbank"), {"h1"})
+        self.assertEqual(self.split("termijn"), {"h1"})
+        self.assertEqual(self.split("woonbank hypotheek"), {"h1"})
+        self.assertEqual(self.split("woonbankhypotheek"), set())
+
+    def test_ontbrekende_velden(self):
+        self.tx("h1", None, "hypotheek termijn")
+        self.assertEqual(self.split("hypotheek"), {"h1"})
+        self.assertEqual(self.split("none"), set())          # geen woord None in de zoektekst
+        self.sql("UPDATE transactions SET description=NULL WHERE uid='h1'")
+        self.sql("INSERT INTO tx_overrides (uid, category) VALUES ('h1', 'Huur & hypotheek')")
+        self.assertEqual(self.split("none"), set())
+        self.assertEqual(self.split("hypotheek"), set())
+
+    def test_alleen_bankafschriften_in_huur_en_hypotheek(self):
+        self.tx("h1", "Woonbank Voorbeeld", "hypotheek termijn")
+        self.assertEqual(self.split("woonbank"), {"h1"})
+        # positief bedrag
+        self.sql("UPDATE transactions SET amount=? WHERE uid='h1'", (TERM,))
+        self.assertEqual(self.split("woonbank"), set())
+        self.sql("UPDATE transactions SET amount=? WHERE uid='h1'", (-TERM,))
+        self.assertEqual(self.split("woonbank"), {"h1"})
+        # andere bron
+        self.sql("UPDATE transactions SET source='amex' WHERE uid='h1'")
+        self.assertEqual(self.split("woonbank"), set())
+        self.sql("UPDATE transactions SET source='bank' WHERE uid='h1'")
+        self.assertEqual(self.split("woonbank"), {"h1"})
+        # andere categorie
+        self.store.categorize("h1", "Boodschappen", "tx")
+        self.assertEqual(self.split("woonbank"), set())
+        self.store.categorize("h1", "", "tx")
+        self.assertEqual(self.split("woonbank"), {"h1"})
+
+
+# Draait in een apart proces met een tijdslimiet: komt de regex ooit terug,
+# dan loopt de test vast op de tijdslimiet in plaats van de hele testreeks.
+TRAAG = r"""
+import json, os, sqlite3, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+import app
+with tempfile.TemporaryDirectory() as d:
+    db = os.path.join(d, "finapp.db")
+    store = app.Store(db)
+    store.mortgage_action(json.loads(sys.argv[2]))
+    c = sqlite3.connect(db)
+    for uid, desc in (("lang", "hypotheek " + "a" * 5000 + "!"), ("letterlijk", "hypotheek (a+)+$")):
+        c.execute("INSERT INTO transactions (uid, source, account, date, amount, counterparty, counterparty_iban, "
+                  "description, tx_type, creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id) "
+                  "VALUES (?, 'bank', 'NL00DEMO0000000001', '2026-01-02', ?, 'Woonbank', '', ?, 'overboeking', "
+                  "'', '', '', '', 'WOONBANK', 1)", (uid, int(sys.argv[3]), desc))
+    c.commit()
+    c.close()
+    store.mortgage_action({"action": "settings", "split": True, "match": "(a+)+$"})
+    print(json.dumps(sorted(t["uid"] for t in store.data()["transactions"] if t["uid"].endswith("#aflossing"))))
+"""
+
+
+class TraagPatroon(unittest.TestCase):
+    def test_backtracking_patroon_is_direct_klaar(self):
+        appdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
+        r = subprocess.run([sys.executable, "-c", TRAAG, appdir, json.dumps(PART), str(-TERM)],
+                           capture_output=True, text=True, timeout=5)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), ["letterlijk#aflossing"])
 
 
 if __name__ == "__main__":

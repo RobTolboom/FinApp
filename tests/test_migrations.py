@@ -3,7 +3,9 @@
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import contextlib
 import glob
+import io
 import os
 import sqlite3
 import sys
@@ -155,6 +157,25 @@ class MigrationTest(unittest.TestCase):
         store.rules_action({"action": "add", "rule": {"pattern": "voorbeeld", "category": "Winkelen"}})
         app.Store(self.db)
         self.assertEqual(rows(self.db, "SELECT pattern FROM own_rules"), [("voorbeeld",)])
+
+    def test_error_log_in_every_database(self):
+        """De tabel error_log (#65) komt via SCHEMA, zonder omzetting, back-up of nieuwe versie."""
+        app.Store(self.db)                                  # nieuw
+        self.assertIn("error_log", structure(self.db)[1])
+        c = sqlite3.connect(self.db)
+        c.execute("DROP TABLE error_log")                   # huidig, van voor #65
+        c.commit()
+        c.close()
+        latest = version(self.db)
+        with contextlib.redirect_stderr(io.StringIO()):
+            app.Store(self.db).errors.record("GET", "/api/data", RuntimeError("x"), "ABC234")
+        self.assertEqual((version(self.db), self.backups()), (latest, []))
+        app.Store(self.db)                                  # bestaande fouten blijven staan
+        self.assertEqual(rows(self.db, "SELECT code FROM error_log"), [("ABC234",)])
+        os.remove(self.db)
+        self.old_db()                                       # omgezet
+        app.Store(self.db)
+        self.assertIn("error_log", structure(self.db)[1])
 
     def test_new_and_migrated_database_have_the_same_structure(self):
         self.old_db()

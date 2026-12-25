@@ -2,8 +2,9 @@
 (trendSeries, rolling), het spaarpercentage (savingsRate), de kerncijfers
 (trendKpis), de kaartjes per hoofdgroep (groupCards), de bronmeldingen
 (trendWarnings), de horizon en de render met de horizon in de kop. Verder de
-maandlabels van de vermogensgrafiek (lineChart, #72), omdat dit bestand al
-in de job JavaScript van controle.yml draait.
+maandlabels van de vermogensgrafiek (lineChart, #72) en het paneel Back-up
+onder Instellingen › Opslag (BackupUITests, #17), omdat dit bestand al in de
+job JavaScript van controle.yml draait.
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md
 (Ontwerp #99, keuze 10). De functies staan in app/static/app.js; de test
@@ -431,6 +432,53 @@ class Vermogensgrafiek(JSTestCase):
                     # een half label (ongeveer 20) plus marge tot beide randen
                     self.assertGreaterEqual(x, 24, txt)
                     self.assertLessEqual(x, W - 24, txt)
+
+
+class BackupUITests(JSTestCase):
+    """#17, deel 1: het paneel Back-up (backupPanelHtml), de bestandsnaam van
+    de download (backupFileName), de fout van api() (apiError) en de zin in
+    het paneel Opslag. Zuivere functies; het downloaden zelf (fetch) is met
+    de hand in de browser gecontroleerd."""
+
+    STORAGE = {"db_path": "/data/finapp.db", "code_hash": "a" * 64, "version": "1.2.0", "build": {},
+               "network": {"lan": True, "login": True}}
+
+    def js(self, *exprs):
+        return self.run_js([{"data": self.STORAGE, "expr": e} for e in exprs])
+
+    def test_paneel(self):
+        html, busy, err = self.js("backupPanelHtml({})", "backupPanelHtml({ busy: true })",
+                                  "backupPanelHtml({ error: 'Mislukt <script>x</script> & meer' })")
+        self.assertIn("<h2>Back-up</h2>", html)
+        self.assertIn("Het bestand bevat al je financiële gegevens", html)
+        self.assertIn('data-backup="download">Back-up downloaden</button>', html)
+        self.assertNotIn("disabled", html)
+        self.assertNotIn('role="alert"', html)
+        self.assertIn('data-backup="download" disabled>Back-up maken…</button>', busy)
+        self.assertIn("Mislukt &lt;script&gt;x&lt;/script&gt; &amp; meer", err)
+        self.assertNotIn("<script>", err)
+        self.assertIn('role="alert"', err)
+
+    def test_bestandsnaam(self):
+        now = "new Date(2026, 11, 24, 9, 5)"
+        got = self.js('backupFileName(\'attachment; filename="finapp-backup-2026-12-24-1405.db"\', %s)' % now,
+                      "backupFileName(null, %s)" % now,
+                      "backupFileName('attachment', %s)" % now,
+                      'backupFileName(\'attachment; filename="../x.db"\', %s)' % now,
+                      'backupFileName(\'attachment; filename="a\\\\b.db"\', %s)' % now)
+        self.assertEqual(got, ["finapp-backup-2026-12-24-1405.db"] + ["finapp-backup-2026-12-24-0905.db"] * 4)
+
+    def test_api_fout(self):
+        got = self.js("(() => { const e = apiError(409, { error: 'Bezig', reason: 'restore_busy' });"
+                      " return [e.message, e.status, e.data.reason]; })()",
+                      "(() => { const e = apiError(500, null); return [e.message, e.status, e.data]; })()")
+        self.assertEqual(got, [["Bezig", 409, "restore_busy"], ["Er ging iets mis", 500, {}]])
+
+    def test_paneel_onder_opslag(self):
+        html = self.js("settingsStorage()")[0]
+        self.assertIn("Maak af en toe een back-up, hieronder.", html)
+        self.assertNotIn("Maak hier af en toe een back-up van.", html)
+        self.assertLess(html.index("<h2>Opslag</h2>"), html.index("<h2>Back-up</h2>"))
 
 
 if __name__ == "__main__":

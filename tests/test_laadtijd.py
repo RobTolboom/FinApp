@@ -301,11 +301,17 @@ class CacheTest(Base):
         self.assertEqual(self.cache.computed, 1)
 
     def test_vooruit_rekenen_mislukt(self):
+        gen = self.cache._gen                           # record() verhoogt _gen niet
         err = io.StringIO()
         with mock.patch.object(self.store, "data", side_effect=RuntimeError("kapot")), \
                 contextlib.redirect_stderr(err):
             self.cache.warm()
-        self.assertIn("kapot", err.getvalue())
+        self.assertNotIn("kapot", err.getvalue())       # nooit de tekst van de fout (#65)
+        [row] = self.store.errors.list()
+        self.assertEqual((row["method"], row["route"], row["error_type"]),
+                         ("", "achtergrond: opwarmen", "RuntimeError"))
+        self.assertIn("FinApp: onverwachte fout %s bij achtergrond: opwarmen (" % row["code"], err.getvalue())
+        self.assertEqual(self.cache._gen, gen)
         self.cache.get()                                # daarna gewoon bruikbaar
         self.assertEqual(self.cache.computed, 1)
 
