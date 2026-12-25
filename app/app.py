@@ -1057,7 +1057,8 @@ class Store:
             cat, why = cz.categorize(t)
             ref = cz.decided.get(t["uid"])
             if cat not in kind_of:
-                cat, why, ref = ("Overige inkomsten" if t["amount"] > 0 else "Overig"), "onbekende categorie", None
+                cat, why, ref = ("Overige inkomsten" if engine.rule_direction(t) == "in" else "Overig"), \
+                    "onbekende categorie", None
             by_uid[t["uid"]] = (cat, why, ref)
         # Amex-aflossingen uit een periode waarvan geen Amex-transacties zijn
         # geïmporteerd, tellen als ongespecificeerde uitgave (anders ontbreken

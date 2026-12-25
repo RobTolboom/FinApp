@@ -2815,7 +2815,8 @@ function ownAccountSuggestions() {
   for (const t of S.data.transactions) {
     const ib = t.counterparty_iban;
     if (t.source !== "bank" || !ib || own.has(ib) || skip.has(ib)) continue;
-    if (t.tx_type !== "overboeking" || Math.abs(t.amount) < 100000) continue;
+    // een terugboeking (#153) is dezelfde overboeking nog eens, andersom: niet dubbel tellen
+    if (t.tx_type !== "overboeking" || t.reversal || Math.abs(t.amount) < 100000) continue;
     const a = (agg[ib] = agg[ib] || { iban: ib, name: t.counterparty, total: 0 });
     a.total += Math.abs(t.amount);
   }
