@@ -53,6 +53,52 @@ class Basis(unittest.TestCase):
             parsers.parse_amex_csv(b"Datum,Omschrijving,Bedrag\n")
 
 
+class Referentie(unittest.TestCase):
+    """#130: een referentie die twee keer voorkomt, laat geen bedrag wegvallen."""
+
+    VOORBEELD = (b"Datum,Omschrijving,Bedrag,Referentie\n"
+                 b"01/05/2026,CAFE VOORBEELD,\"10,00\",'REF1'\n"
+                 b"01/05/2026,CAFE VOORBEELD,\"25,00\",'REF1'\n")
+
+    def test_tweede_regel_met_dezelfde_referentie_komt_binnen(self):
+        a, b = parsers.parse_amex_csv(self.VOORBEELD)
+        self.assertEqual(a["uid"], "amex:REF1")      # de eerste houdt zijn bestaande uid
+        self.assertNotEqual(b["uid"], a["uid"])
+        self.assertEqual([a["amount"], b["amount"]], [-1000, -2500])
+
+    def test_opnieuw_inlezen_geeft_dezelfde_uids(self):
+        eerst = [t["uid"] for t in parsers.parse_amex_csv(self.VOORBEELD)]
+        daarna = [t["uid"] for t in parsers.parse_amex_csv(self.VOORBEELD)]
+        self.assertEqual(eerst, daarna)
+
+    def test_gelijke_regels_met_dezelfde_referentie_krijgen_elk_een_uid(self):
+        regel = b"01/05/2026,CAFE VOORBEELD,\"10,00\",'REF1'\n"
+        txs = parsers.parse_amex_csv(b"Datum,Omschrijving,Bedrag,Referentie\n" + regel * 3)
+        self.assertEqual(len({t["uid"] for t in txs}), 3)
+        self.assertEqual(txs[0]["uid"], "amex:REF1")
+
+    def test_unieke_referentie_houdt_haar_uid(self):
+        txs = parse([("03/15/2026", "12,50"), ("03/16/2026", "7,00"), ("03/17/2026", "1,00")])
+        self.assertEqual([t["uid"] for t in txs], ["amex:REF0000", "amex:REF0001", "amex:REF0002"])
+
+    def test_regels_zonder_referentie_houden_hun_uid(self):
+        # vastgelegd met de code van vóór #130
+        a, b = parse([("03/15/2026", "12,50"), ("03/15/2026", "12,50")], ref=False)
+        self.assertEqual(a["uid"], "amex:" + parsers._hash(
+            "2026-03-15", -1250, "WINKEL VOORBEELD        UTRECHT", "DEMO GEBRUIKER"))
+        self.assertEqual(b["uid"], "amex:" + parsers._hash(a["uid"][5:], 2))
+
+    def test_opnieuw_importeren_voegt_niets_toe(self):
+        import tempfile
+        import app as finapp
+        with tempfile.TemporaryDirectory() as tmp:
+            store = finapp.Store(os.path.join(tmp, "test.db"))
+            eerste = store.import_file("amex.csv", self.VOORBEELD)
+            tweede = store.import_file("amex.csv", self.VOORBEELD)
+        self.assertEqual((eerste["added"], eerste["duplicates"]), (2, 0))
+        self.assertEqual((tweede["added"], tweede["duplicates"]), (0, 2))
+
+
 class Bedrag(unittest.TestCase):
     """#31: Nederlandse en Engelse notatie; bij twijfel weigeren."""
 

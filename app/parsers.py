@@ -382,6 +382,7 @@ def _parse_amex_csv(data):
     slash_format = _amex_date_format(row["Datum"].strip() for row in rows)
     txs = []
     seen = {}
+    refs = set()
     for row in rows:
         datum = row["Datum"].strip()
         try:
@@ -398,8 +399,17 @@ def _parse_amex_csv(data):
         fm = re.search(r"Foreign Spend Amount:\s*([\d.,]+)\s+([A-Za-z ]+?)\s+Commission", extra)
         if fm:
             foreign = "%s %s" % (fm.group(1), fm.group(2).strip())
-        if ref:
+        if ref and ref not in refs:
+            # de eerste regel met deze referentie: de uid van altijd
+            refs.add(ref)
             uid = "amex:" + ref
+        elif ref:
+            # #130: dezelfde referentie nog eens. Een eigen uid uit de inhoud,
+            # en bij een helemaal gelijke regel een volgnummer, zodat er geen
+            # bedrag wegvalt en opnieuw inlezen dezelfde uid's geeft.
+            k = _hash(ref, date, cents, desc, row.get("Kaartlid"))
+            seen[k] = seen.get(k, 0) + 1
+            uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         else:
             k = _hash(date, cents, desc, row.get("Kaartlid"))
             seen[k] = seen.get(k, 0) + 1
