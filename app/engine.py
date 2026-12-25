@@ -84,6 +84,22 @@ def direction(tx):
     return "in" if tx["amount"] > 0 else "out"
 
 
+def is_reversal(tx):
+    """Of de transactie een terugboeking is (RvslInd in CAMT.053, #153)."""
+    return bool(tx.get("reversal"))
+
+
+def rule_direction(tx):
+    """De richting waarmee de indeling werkt: die van direction, maar bij een
+    terugboeking die van de oorspronkelijke boeking (#153). Een teruggeboekte
+    incasso is positief, maar valt zo onder dezelfde regel voor afschrijvingen
+    als de incasso, en beide vallen in de categorie tegen elkaar weg. Het
+    bedrag zelf blijft zoals het is."""
+    if is_reversal(tx) and tx["amount"] != 0:
+        return "out" if tx["amount"] > 0 else "in"
+    return direction(tx)
+
+
 def own_search_text(tx):
     """De zoektekst voor eigen regels: als search_text, maar een ontbrekende
     tegenpartij of omschrijving is lege tekst (niet het woord None)."""
@@ -104,7 +120,7 @@ def own_rule_applies(rule, tx, norm=None):
     'norm' is de al genormaliseerde zoektekst, als die er is."""
     if rule["source"] and rule["source"] != tx["source"]:
         return False
-    if rule["sign"] and rule["sign"] != direction(tx):
+    if rule["sign"] and rule["sign"] != rule_direction(tx):
         return False
     if norm is None:
         norm = normalize_text(own_search_text(tx))
@@ -167,6 +183,8 @@ class Categorizer:
         anders wordt de vestigingsplaats van een abonnement 'thuis'."""
         months = defaultdict(set)
         for t in txs:
+            if is_reversal(t):
+                continue        # een terugboeking is geen bezoek aan die plaats
             if t["source"] == "bank":
                 if t["tx_type"] != "pin":
                     continue
@@ -250,7 +268,7 @@ class Categorizer:
                 return "Interne overboeking", "eigen naam", None
 
         hay = search_text(tx)
-        sign = direction(tx)
+        sign = rule_direction(tx)
         if self.own_rules:
             norm = normalize_text(own_search_text(tx))
             for rule in self.own_rules:
@@ -265,7 +283,8 @@ class Categorizer:
         if cat is not None:
             return cat, "standaardregel", None
 
-        if tx["amount"] > 0:
+        # zonder regel: ook hier de richting van de oorspronkelijke boeking (#153)
+        if sign == "in":
             if tx["source"] == "amex" or tx["tx_type"] == "terugboeking kaart":
                 return "Overig", "terugbetaling", None
             return "Overige inkomsten", "geen regel", None
@@ -375,7 +394,8 @@ def find_recurring(txs, cat_of, kind_of, overrides, end_date, closed=()):
     """
     by_key = defaultdict(list)
     for t in txs:
-        if t["amount"] >= 0:
+        # een terugboeking is geen termijn, ook niet als ze negatief is (#153)
+        if t["amount"] >= 0 or is_reversal(t):
             continue
         if kind_of.get(cat_of[t["uid"]]) != "expense":
             continue

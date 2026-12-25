@@ -392,5 +392,79 @@ class CategoryMigrationTest(unittest.TestCase):
         self.assertEqual(len(store.catalog()), 54)
 
 
+
+# ---------------------------------------------------------------- omzetting 3 (#153)
+
+# SCHEMA zoals op versie 2: zonder de kolom reversal
+REVERSAL_COLUMN = ",\n    reversal INTEGER NOT NULL DEFAULT 0"
+assert app.SCHEMA.count(REVERSAL_COLUMN) == 1
+SCHEMA_V2 = app.SCHEMA.replace(REVERSAL_COLUMN, "")
+
+
+class ReversalMigrationTest(unittest.TestCase):
+    """Omzetting 3: de kolom reversal voor terugboekingen. Alle gegevens zijn verzonnen."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.db = os.path.join(self.dir.name, "finapp.db")
+
+    def backups(self):
+        return sorted(glob.glob(os.path.join(self.dir.name, "finapp.backup-*.db")))
+
+    def v2_db(self, with_reversal=False):
+        """Een database van versie 2 met twee transacties en een handmatige keuze."""
+        c = sqlite3.connect(self.db)
+        c.executescript(app.SCHEMA if with_reversal else SCHEMA_V2)
+        cols = "uid, source, account, date, amount, counterparty, counterparty_iban, description, tx_type, " \
+               "creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id"
+        for row in (CARD_ROW, PLAIN_ROW):
+            c.execute("INSERT INTO transactions (%s) VALUES (%s)" % (cols, ",".join("?" * 15)), row)
+        c.execute("INSERT INTO tx_overrides VALUES ('u2', 'Verzekeringen')")
+        c.execute("PRAGMA user_version = 2")
+        c.commit()
+        c.close()
+
+    def test_version_2_gets_the_column_with_backup(self):
+        self.v2_db()
+        before = rows(self.db, "SELECT * FROM transactions ORDER BY uid")
+        store = app.Store(self.db)
+        self.assertEqual((version(self.db), store.migrated_from), (3, 2))
+        self.assertEqual(self.backups(), [str(store.backup_path)])
+        self.assertRegex(os.path.basename(str(store.backup_path)), r"^finapp\.backup-v2-")
+        self.assertNotIn("reversal", [n for n, _ in structure(str(store.backup_path))[1]["transactions"]])
+        # elke bestaande transactie krijgt 0; de andere kolommen blijven gelijk
+        self.assertEqual(rows(self.db, "SELECT * FROM transactions ORDER BY uid"),
+                         [r + (0,) for r in before])
+        self.assertEqual(rows(self.db, "SELECT * FROM tx_overrides"), [("u2", "Verzekeringen")])
+        cats = {t["uid"]: t["category"] for t in store.data()["transactions"]}
+        self.assertEqual(cats["u2"], "Verzekeringen")
+
+    def test_column_is_not_null_with_default_0(self):
+        self.v2_db()
+        app.Store(self.db)
+        fresh = os.path.join(self.dir.name, "nieuw.db")
+        app.Store(fresh)
+        for path in (self.db, fresh):
+            info = {r[1]: r for r in rows(path, "PRAGMA table_info(transactions)")}
+            self.assertEqual(info["reversal"][2:5], ("INTEGER", 1, "0"), path)
+        self.assertEqual(structure(self.db), structure(fresh))
+
+    def test_version_2_that_already_has_the_column(self):
+        self.v2_db(with_reversal=True)
+        app.Store(self.db)
+        self.assertEqual(version(self.db), 3)
+        self.assertEqual(rows(self.db, "SELECT uid, reversal FROM transactions ORDER BY uid"),
+                         [("u1", 0), ("u2", 0)])
+
+    def test_second_start_does_nothing(self):
+        self.v2_db()
+        app.Store(self.db)
+        before = (self.backups(), rows(self.db, "SELECT * FROM transactions ORDER BY uid"))
+        store = app.Store(self.db)
+        self.assertIsNone(store.migrated_from)
+        self.assertEqual((self.backups(), rows(self.db, "SELECT * FROM transactions ORDER BY uid")), before)
+
+
 if __name__ == "__main__":
     unittest.main()

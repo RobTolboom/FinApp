@@ -353,5 +353,20 @@ class FoutenlogTest(JSTestCase):
             self.assertIn(part, out)
 
 
+
+class EigenRekeningVoorstellenTest(JSTestCase):
+    """#153: een terugboeking telt bij de voorstellen voor eigen rekeningen
+    (ownAccountSuggestions) niet als tweede overboeking. Hier omdat dit
+    bestand al in de JavaScript-job draait."""
+
+    def test_terugboeking_telt_niet_dubbel(self):
+        iban = "NL00DEMO0000000077"
+        heen = dict(tx(1, amount=-250000), counterparty_iban=iban, tx_type="overboeking", reversal=0)
+        terug = dict(tx(2, amount=250000), counterparty_iban=iban, tx_type="overboeking", reversal=1)
+        out = self.run_js([{"data": data([heen, terug]), "period": "12",
+                            "expr": "ownAccountSuggestions().map((a) => [a.iban, a.total])"}])[0]
+        self.assertEqual(out, [[iban, 250000]])
+
+
 if __name__ == "__main__":
     unittest.main()
