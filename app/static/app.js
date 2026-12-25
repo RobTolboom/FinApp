@@ -2704,7 +2704,7 @@ document.addEventListener("click", async (e) => {
           const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
           toast(`Label aangemaakt met ${done.count} transacties`);
         } catch (err) {
-          toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`);
+          toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`, err.code ? 10000 : 2600);
         }
       } else toast("Label aangemaakt");
       await reload();
