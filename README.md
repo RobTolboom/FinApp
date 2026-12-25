@@ -10,11 +10,7 @@ importeert bankafschriften, FinApp categoriseert de transacties en laat zien
 waar je geld naartoe gaat. Alles draait op je eigen computer of NAS; er wordt
 niets naar internet verstuurd.
 
-![Het overzicht: uitgaven per maand per hoofdgroep met de inkomsten als lijn, en gemiddelden per hoofdgroep](docs/img/overzicht.webp)
-
-![Vaste lasten: automatisch herkende posten per categorie, met bedrag per maand en per jaar](docs/img/vaste-lasten.webp)
-
-De schermafbeeldingen tonen verzonnen gegevens uit `tools/demo_data.py`.
+![Het overzicht: uitgaven per maand per hoofdgroep met de inkomsten als lijn, de lopende maand licht, en gemiddelden per hoofdgroep](docs/img/overzicht.webp)
 
 ## Wat kan het
 
@@ -25,7 +21,23 @@ De schermafbeeldingen tonen verzonnen gegevens uit `tools/demo_data.py`.
   (Instellingen › Regels, met een testknop) en handmatige correcties per
   transactie of per tegenpartij.
 - Terugkerende lasten herkennen, vakanties apart zetten, labels toekennen.
+- **Trends** over langere tijd: uitgaven, inkomsten en spaarpercentage als
+  gemiddelde over 12 maanden, en per hoofdgroep de verandering ten opzichte
+  van een jaar eerder.
+- Een **jaaroverzicht** per kalenderjaar, met het maandritme naast het vorige
+  jaar, de verschillen per hoofdgroep en wat je nodig hebt voor de aangifte.
 - Saldo- en vermogensverloop, hypotheekdelen met rentewijzigingen.
+- **Back-ups** downloaden en terugzetten vanuit de app.
+
+![Vaste lasten: automatisch herkende posten per categorie, met bedrag per maand en per jaar](docs/img/vaste-lasten.webp)
+
+![Trends: uitgaven en inkomsten als gemiddelde over 12 maanden, het spaarpercentage en kaartjes per hoofdgroep](docs/img/trends.webp)
+
+![Jaaroverzicht: kerncijfers, het maandritme naast het vorige jaar en de verschillen per hoofdgroep](docs/img/jaaroverzicht.webp)
+
+De schermafbeeldingen tonen verzonnen gegevens uit `tools/demo_data.py`:
+12 maanden voor Overzicht en Vaste lasten, 36 maanden voor Trends en het
+Jaaroverzicht. Van het Jaaroverzicht staat alleen het bovenste deel erin.
 
 ## Snel starten (lokaal)
 
