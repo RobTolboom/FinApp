@@ -1588,6 +1588,25 @@ class Store:
         txs = parsers.detect_and_parse(filename, blob)
         bals = parsers.camt_balances(blob) if txs and txs[0]["source"] == "bank" else []
         with self.lock, self.conn() as c:
+            # Een regel met een referentie (#130): de database beslist welke uid
+            # hij krijgt, in de volgorde van het bestand. Eerst de uid uit de
+            # inhoud als die er al staat; dan ref_uid als die nog vrij is of
+            # hetzelfde bedrag heeft (een andere datum of omschrijving geeft dus
+            # geen dubbele boeking); anders de uid uit de inhoud.
+            def stored(uid):
+                return c.execute("SELECT amount FROM transactions WHERE uid=?", (uid,)).fetchone()
+            claimed = set()
+            for t in txs:
+                ref_uid = t.get("ref_uid")
+                if not ref_uid:
+                    continue
+                old = stored(ref_uid)
+                fits = old is None or old[0] == t["amount"]
+                if fits and ref_uid not in claimed and stored(t["content_uid"]) is None:
+                    t["uid"] = ref_uid
+                    claimed.add(ref_uid)
+                else:
+                    t["uid"] = t["content_uid"]
             for b in bals:
                 c.execute("INSERT OR REPLACE INTO balances VALUES (?,?,?,?)",
                           (b["account"], b["date"], b["kind"], b["amount"]))

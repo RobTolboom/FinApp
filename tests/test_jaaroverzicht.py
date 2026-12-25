@@ -5,7 +5,10 @@ vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
 Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
-En de melding bij het hypotheekpatroon op het tabblad Vermogen (#104).
+En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
+uitleg en namen bij de posten (#137), bevestigen en melden bij verwijderen
+(#138; ook voor een vakantie onder Instellingen) en het vinkje Maandtermijn
+splitsen (#139).
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -16,6 +19,7 @@ Draaien vanuit de hoofdmap:
 """
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -661,6 +665,292 @@ class Hypotheekpatroon(JSTestCase):
             html = self.render(st)
             self.assertIn('id="m-match"', html)
             self.assertNotIn(self.NOTE, html, st)
+
+
+# Begintoestand voor de klikken op Vermogen (#138, #139): geen verzoeken of
+# antwoorden van eerdere gevallen, een vaste datum, en hulpjes om confirm te
+# beantwoorden en lopende beloften af te handelen. reload() wacht op
+# /api/data; zonder antwoord daarop blijft hij wachten, dus flush() wacht
+# alleen tot de stappen ervóór klaar zijn.
+NW_RESET = ("__fetches.length = 0; for (const k in __replies) delete __replies[k];"
+            "document.querySelector('#toast').textContent = '';"
+            "localToday = () => '2026-11-20'; S.tab = 'networth'; S.mMatchDraft = undefined;"
+            "const asked = []; const answer = (a) => { confirm = (m) => { asked.push(m); return a; }; };"
+            "const ok = (body) => ({ status: 200, body });"
+            "const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };"
+            "const toastText = () => document.querySelector('#toast').textContent;"
+            "const sent = () => __fetches.map((f) => [f.path, f.body]);"
+            "const later = () => { let done; const p = new Promise((r) => { done = r; }); p.done = done; return p; };"
+            "const mort = () => __fetches.filter((f) => f.path === '/api/mortgage').map((f) => f.body);"
+            "S.mSettings = undefined; S.mPending = 0; S.mQueue = undefined;")
+
+PART = {"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 4.1,
+        "rates": [{"date": "2027-06-01", "rate": 4.1}], "corrections": [{"date": "2025-01-01", "balance": 20000000}],
+        "kind": "annuitair", "start": "2023-06-01", "term_months": 360, "end_month": "2053-05", "balance_now": 19500000}
+ASSET = {"id": 7, "name": "Beleggingsrekening", "side": "bezit",
+         "valuations": [{"date": "2026-01-01", "value": 1250000}, {"date": "2026-06-30", "value": 1300000}]}
+ACCOUNT = {"account": "NL00DEMO0000000001", "anchor_date": "2026-11-15", "anchor": 150000,
+           "monthly": {"2026-10": 140000, "2026-11": 150000}}
+
+
+def nw_data(settings=None, **extra):
+    mort = {"parts": [dict(PART)], "monthly_balance": {"2026-11": 19500000}, "interest_by_month": {},
+            "repaid_by_month": {}}
+    st = dict({"own_ibans": [], "mortgage_split": True, "mortgage_match": "HYPOTHE"}, **(settings or {}))
+    d = data(base(), end="2026-11-30", mortgage=mort, settings=st,
+             networth={"accounts": [dict(ACCOUNT)], "assets": [dict(ASSET)]},
+             vacations=[{"id": 3, "name": "Zonvakantie", "start": "2026-07-01", "end": "2026-07-14", "count": 5}])
+    d.update(extra)
+    return d
+
+
+class VermogenPosten(JSTestCase):
+    """#137: de uitleg bij Post toevoegen leidt niet tot dubbel tellen, en
+    een ingelezen rekening heet zoals bij Instellingen (accountLabel)."""
+
+    def render(self):
+        return self.run_js([{"data": nw_data(), "expr": "localToday = () => '2026-11-20'; S.editAsset = null;"
+                             " S.partDetail = null; renderNetworth(); __el('#tab-networth')"}])[0]
+
+    def test_naam_van_ingelezen_rekening(self):
+        html = self.render()
+        self.assertIn("Bankrekening eindigend op 0001", html)
+        self.assertNotIn("Betaalrekening", html)
+
+    def test_voorbeeld_zonder_dubbel_tellen(self):
+        html = self.render()
+        start = html.index("<h2>Post toevoegen</h2>")
+        panel = html[start:html.index("</div>\n      </div>", start)]
+        self.assertNotIn("spaarrekening", panel.lower())
+        self.assertIn("beleggingsrekening", panel)
+        self.assertIn("de woning tegen de WOZ- of taxatiewaarde", panel)
+        self.assertIn("Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.", panel)
+        self.assertIn('placeholder="Bijv. Beleggingsrekening"', panel)
+
+
+class VermogenVerwijderen(JSTestCase):
+    """#138: een waarde, renteherziening, correctie of vakantie verwijder je
+    pas na een vraag die noemt wat er weggaat; daarna volgt een melding."""
+
+    # knop, pad, verzoek, wat er in de vraag moet staan, de melding
+    CASES = [
+        ({"delvalue": "7", "date": "2026-01-01"}, "/api/assets", {"action": "delvalue", "id": 7, "date": "2026-01-01"},
+         ["Beleggingsrekening", "1 jan 2026", "eur(1250000, 1)"], "Waarde van Beleggingsrekening op 1 jan 2026 verwijderd"),
+        ({"delrate": "1", "date": "2027-06-01"}, "/api/mortgage", {"action": "del_rate", "id": 1, "date": "2027-06-01"},
+         ["Deel 1", "1 jun 2027", "4,1%"], "Renteherziening van Deel 1 per 1 jun 2027 verwijderd"),
+        ({"delcorr": "1", "date": "2025-01-01"}, "/api/mortgage", {"action": "del_corr", "id": 1, "date": "2025-01-01"},
+         ["Deel 1", "1 jan 2025", "eur(20000000, 1)"], "Correctie van Deel 1 op 1 jan 2025 verwijderd"),
+        ({"delvacation": "3"}, "/api/vacations", {"action": "delete", "id": 3},
+         ["Zonvakantie", "1 jul 2026", "14 jul 2026"], "Vakantieperiode Zonvakantie verwijderd"),
+    ]
+
+    def run_case(self, dataset, path, answer):
+        expr = ("(async () => {" + NW_RESET + "answer(%s);"
+                "__replies[%s] = [ok({ ok: true })];"
+                "__fire('click', { dataset: %s }); await flush();"
+                "return [asked, sent(), toastText(), eur(1250000, 1), eur(20000000, 1)]; })()"
+                % (json.dumps(answer), json.dumps(path), json.dumps(dataset)))
+        return self.run_js([{"data": nw_data(), "expr": expr}])[0]
+
+    def test_nee_verwijdert_niets(self):
+        for dataset, path, _body, words, _done in self.CASES:
+            asked, sent, toast_text, e1, e2 = self.run_case(dataset, path, False)
+            self.assertEqual(len(asked), 1, dataset)
+            for w in words:
+                self.assertIn({"eur(1250000, 1)": e1, "eur(20000000, 1)": e2}.get(w, w), asked[0], dataset)
+            self.assertTrue(asked[0].endswith("verwijderen?"), asked[0])
+            self.assertEqual(sent, [], dataset)
+            self.assertEqual(toast_text, "", dataset)
+
+    def test_ja_verwijdert_en_meldt(self):
+        for dataset, path, body, _words, done in self.CASES:
+            asked, sent, toast_text, _e1, _e2 = self.run_case(dataset, path, True)
+            self.assertEqual(len(asked), 1, dataset)
+            self.assertEqual(sent, [[path, body], ["/api/data", None]], dataset)
+            self.assertEqual(toast_text, done, dataset)
+
+    def test_naam_voor_schermlezers(self):
+        expr = ("localToday = () => '2026-11-20'; S.editAsset = 7; S.partDetail = 1; renderNetworth();"
+                " __el('#tab-networth')")
+        html = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        buttons = re.findall(r"<button[^>]*data-del(?:value|rate|corr)=[^>]*>", html)
+        self.assertEqual(len(buttons), 4, buttons)          # twee waarden, een renteherziening, een correctie
+        for b in buttons:
+            self.assertIn("aria-label=", b)
+        self.assertIn('aria-label="Waarde van 1 jan 2026 verwijderen"', html)
+        self.assertIn('aria-label="Renteherziening van 1 jun 2027 verwijderen"', html)
+        self.assertIn('aria-label="Correctie van 1 jan 2025 verwijderen"', html)
+
+    def test_datum_wordt_ontsnapt(self):
+        # een datum uit de database (bijvoorbeeld uit een teruggezette
+        # back-up) komt nooit rauw in de HTML: fmtDate geeft onverwachte
+        # invoer letterlijk terug, dus ook die uitvoer gaat door esc()
+        bad = '"><img src=x onerror=alert(1)>'
+        # ook de ingangsdatum en de eindmaand van een leningdeel, in de tabel
+        # en in het formulier om het leningdeel te wijzigen
+        part = dict(PART, rates=[{"date": bad, "rate": 4.1}], corrections=[{"date": bad, "balance": 100}],
+                    start=bad, end_month=bad)
+        asset = dict(ASSET, valuations=[{"date": bad, "value": 1250000}])
+        d = nw_data(networth={"accounts": [], "assets": [asset]},
+                    vacations=[{"id": 3, "name": "Zonvakantie", "start": bad, "end": bad, "count": 1}])
+        d["mortgage"]["parts"] = [part]
+        out = self.run_js([{"data": d, "expr": "localToday = () => '2026-11-20'; S.editAsset = 7; S.partDetail = 1;"
+                            " S.editPart = 1; renderNetworth(); S.settingsTab = 'vacations'; renderSettings();"
+                            " [__el('#tab-networth'), __el('#tab-settings')]"}])[0]
+        for html in out:
+            self.assertNotIn("<img", html)
+        self.assertEqual(out[0].count('data-date="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"'), 3)
+        self.assertIn('id="m-start" value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"', out[0])
+        self.assertIn("&lt;img", out[1])
+
+    def test_vakantiedatum_in_labelmenu_wordt_ontsnapt(self):
+        # dezelfde fout in het labelmenu bij Projecten (Codex-review)
+        bad = '"><img src=x onerror=alert(1)>'
+        d = nw_data(vacations=[{"id": 3, "name": "Zonvakantie", "start": bad, "end": bad, "count": 1}])
+        html = self.run_js([{"data": d, "expr": "renderProjects(); __el('#tab-projects')"}])[0]
+        self.assertIn('id="l-vac"', html)
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;img", html)
+
+
+class MaandtermijnSplitsen(JSTestCase):
+    """#139: het vinkje slaat meteen op, met de opgeslagen zoektekst; een half
+    getypte zoektekst gaat niet mee en blijft na het opnieuw tekenen staan. De
+    knop opslaan bewaart de zoektekst en laat het vinkje zoals het is."""
+
+    def test_vinkje_slaat_meteen_op(self):
+        saved = nw_data({"mortgage_split": False})
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|HALF' });"
+                "__replies['/api/mortgage'] = [ok({ ok: true })]; __replies['/api/data'] = [ok(__case.saved)];"
+                "await __fire('change', { id: 'm-split', checked: false });"
+                "const html = __el('#tab-networth');"
+                "return [sent(), toastText(), html.includes('value=\"HYPO|HALF\"'),"
+                " /id=\"m-split\" checked/.test(html), S.data.settings.mortgage_split]; })()")
+        out = self.run_js([{"data": nw_data(), "saved": saved, "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": False, "match": "HYPOTHE"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Maandtermijn splitsen staat uit")
+        self.assertTrue(out[2], "de half getypte zoektekst is weg na het opnieuw tekenen")
+        self.assertFalse(out[3])
+        self.assertFalse(out[4])
+
+    def test_vinkje_aan(self):
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__replies['/api/mortgage'] = [ok({ ok: true })];"
+                "__fire('change', { id: 'm-split', checked: true }); await flush();"
+                "return [sent(), toastText()]; })()")
+        out = self.run_js([{"data": nw_data({"mortgage_split": False}), "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": True, "match": "HYPOTHE"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Maandtermijn splitsen staat aan")
+
+    def test_vinkje_terug_bij_fout(self):
+        # mislukt het opslaan, dan toont het vinkje weer de opgeslagen stand
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HALF' });"
+                "__replies['/api/mortgage'] = [{ status: 400, body: { error: 'Ongeldige invoer' } }];"
+                "await __fire('change', { id: 'm-split', checked: false }); const html = __el('#tab-networth');"
+                "return [toastText(), /id=\"m-split\" checked/.test(html), html.includes('value=\"HALF\"')]; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], ["Ongeldige invoer", True, True])
+
+    def test_knop_bewaart_alleen_de_zoektekst(self):
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LENING' });"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "document.querySelector('#m-split').checked = false;"   # niet opgeslagen: telt niet
+                "__replies['/api/mortgage'] = [ok({ ok: true })];"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "return [sent(), toastText(), S.mMatchDraft === undefined]; })()")
+        out = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": True, "match": "HYPO|LENING"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Zoektekst opgeslagen")
+        self.assertTrue(out[2], "na het opslaan geldt weer de opgeslagen zoektekst")
+
+    def test_overlappende_verzoeken_laatste_keuze_wint(self):
+        # Codex-review: het vinkje uit, en terwijl dat verzoek nog loopt de
+        # zoektekst opslaan. Het tweede verzoek wacht op het eerste en stuurt
+        # beide laatste keuzes mee; het vinkje springt intussen niet terug.
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "const a = later(); __replies['/api/mortgage'] = [a, ok({ ok: true })];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "const during = mort().length; renderNetworth();"
+                "const shown = /id=\"m-split\" checked/.test(__el('#tab-networth'));"
+                "a.done(ok({ ok: true })); await flush();"
+                "return [during, shown, mort(), S.mSettings === undefined]; })()")
+        during, shown, bodies, cleared = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(during, 1, "het tweede verzoek wacht niet op het eerste")
+        self.assertFalse(shown, "het vinkje springt terug terwijl het verzoek loopt")
+        self.assertEqual(bodies, [{"action": "settings", "split": False, "match": "HYPOTHE"},
+                                  {"action": "settings", "split": False, "match": "HYPO|LENING"}])
+        self.assertTrue(cleared, "na de laatste verzoeken gelden weer de opgeslagen instellingen")
+
+    def test_wijziging_tijdens_reload(self):
+        # Codex-review: het vinkje uit; de POST is klaar, maar de reload
+        # (GET /api/data) nog niet. Wie dan de zoektekst opslaat, stuurt de
+        # net opgeslagen stand mee (split uit), niet de oude uit S.data.
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "const get = later();"
+                "__replies['/api/mortgage'] = [ok({ ok: true }), ok({ ok: true })];"
+                "__replies['/api/data'] = [get, ok(__case.saved)];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "const posted = mort().length, reloading = __fetches.filter((f) => f.path === '/api/data').length;"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "get.done(ok(__case.saved)); await flush();"
+                "return [posted, reloading, mort()]; })()")
+        saved = nw_data({"mortgage_split": False, "mortgage_match": "HYPO|LENING"})
+        posted, reloading, bodies = self.run_js([{"data": nw_data(), "saved": saved, "expr": expr}])[0]
+        self.assertEqual([posted, reloading], [1, 1], "de test hoort tussen POST en GET te zitten")
+        self.assertEqual(bodies, [{"action": "settings", "split": False, "match": "HYPOTHE"},
+                                  {"action": "settings", "split": False, "match": "HYPO|LENING"}])
+
+    def test_snel_aan_en_uit(self):
+        expr = ("(async () => {" + NW_RESET + "const a = later(), b = later();"
+                "__replies['/api/mortgage'] = [a, b];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "__fire('change', { id: 'm-split', checked: true }); await flush();"
+                "const during = mort().length;"
+                "a.done(ok({ ok: true })); await flush(); b.done(ok({ ok: true })); await flush();"
+                "return [during, mort().map((x) => x.split)]; })()")
+        # het tweede verzoek vertrekt pas als het eerste klaar is; de server
+        # krijgt ze dus in deze volgorde en de laatste keuze (aan) wint
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], [1, [False, True]])
+
+    def test_doortypen_tijdens_opslaan(self):
+        # het concept vervalt alleen als het nog gelijk is aan wat er is verzonden
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LEN' });"
+                "document.querySelector('#m-match').value = 'HYPO|LEN';"
+                "const a = later(); __replies['/api/mortgage'] = [a];"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LENING' });"
+                "a.done(ok({ ok: true })); await flush(); renderNetworth();"
+                "return [mort()[0].match, S.mMatchDraft, __el('#tab-networth').includes('value=\"HYPO|LENING\"')]; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], ["HYPO|LEN", "HYPO|LENING", True])
+
+    def test_focus_na_fout(self):
+        # na een fout terug op het vinkje, maar alleen als de focus daar nog
+        # stond of op body; focus die de gebruiker ergens anders zette, blijft
+        expr = ("(async () => {" + NW_RESET + "let n = 0; document.querySelector('#m-split').focus = () => n++;"
+                "document.body = { id: 'body' }; const res = [];"
+                "for (const where of ['body', 'elders']) {"
+                "  n = 0; document.activeElement = where === 'body' ? document.body : { id: 'v-name' };"
+                "  __replies['/api/mortgage'] = [{ status: 400, body: { error: 'Ongeldige invoer' } }];"
+                "  await __fire('change', { id: 'm-split', checked: false }); res.push(n); }"
+                "return res; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], [1, 0])
+
+    def test_zoekveld_niet_in_het_label(self):
+        html = self.run_js([{"data": nw_data(), "expr": "localToday = () => '2026-11-20'; renderNetworth();"
+                             " __el('#tab-networth')"}])[0]
+        label = re.search(r'<label[^>]*>\s*<input type="checkbox" id="m-split".*?</label>', html, re.S).group(0)
+        self.assertNotIn('id="m-match"', label)
+        self.assertNotIn("data-savemsettings", label)
+        self.assertIn('id="m-match"', html)
 
 
 if __name__ == "__main__":
