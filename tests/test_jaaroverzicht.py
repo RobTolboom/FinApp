@@ -6,8 +6,9 @@ Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
 En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
-uitleg en namen bij de posten (#137) en bevestigen en melden bij
-verwijderen (#138; ook voor een vakantie onder Instellingen).
+uitleg en namen bij de posten (#137), bevestigen en melden bij verwijderen
+(#138; ook voor een vakantie onder Instellingen) en het vinkje Maandtermijn
+splitsen (#139).
 
 De rekenregels staan in docs/plans/2026-12-24-jaaroverzicht-en-trends.md.
 De functies staan in app/static/app.js; de test draait ze met node via de
@@ -776,6 +777,70 @@ class VermogenVerwijderen(JSTestCase):
         self.assertIn('aria-label="Waarde van 1 jan 2026 verwijderen"', html)
         self.assertIn('aria-label="Renteherziening van 1 jun 2027 verwijderen"', html)
         self.assertIn('aria-label="Correctie van 1 jan 2025 verwijderen"', html)
+
+
+class MaandtermijnSplitsen(JSTestCase):
+    """#139: het vinkje slaat meteen op, met de opgeslagen zoektekst; een half
+    getypte zoektekst gaat niet mee en blijft na het opnieuw tekenen staan. De
+    knop opslaan bewaart de zoektekst en laat het vinkje zoals het is."""
+
+    def test_vinkje_slaat_meteen_op(self):
+        saved = nw_data({"mortgage_split": False})
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|HALF' });"
+                "__replies['/api/mortgage'] = [ok({ ok: true })]; __replies['/api/data'] = [ok(__case.saved)];"
+                "await __fire('change', { id: 'm-split', checked: false });"
+                "const html = __el('#tab-networth');"
+                "return [sent(), toastText(), html.includes('value=\"HYPO|HALF\"'),"
+                " /id=\"m-split\" checked/.test(html), S.data.settings.mortgage_split]; })()")
+        out = self.run_js([{"data": nw_data(), "saved": saved, "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": False, "match": "HYPOTHE"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Maandtermijn splitsen staat uit")
+        self.assertTrue(out[2], "de half getypte zoektekst is weg na het opnieuw tekenen")
+        self.assertFalse(out[3])
+        self.assertFalse(out[4])
+
+    def test_vinkje_aan(self):
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__replies['/api/mortgage'] = [ok({ ok: true })];"
+                "__fire('change', { id: 'm-split', checked: true }); await flush();"
+                "return [sent(), toastText()]; })()")
+        out = self.run_js([{"data": nw_data({"mortgage_split": False}), "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": True, "match": "HYPOTHE"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Maandtermijn splitsen staat aan")
+
+    def test_vinkje_terug_bij_fout(self):
+        # mislukt het opslaan, dan toont het vinkje weer de opgeslagen stand
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HALF' });"
+                "__replies['/api/mortgage'] = [{ status: 400, body: { error: 'Ongeldige invoer' } }];"
+                "await __fire('change', { id: 'm-split', checked: false }); const html = __el('#tab-networth');"
+                "return [toastText(), /id=\"m-split\" checked/.test(html), html.includes('value=\"HALF\"')]; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], ["Ongeldige invoer", True, True])
+
+    def test_knop_bewaart_alleen_de_zoektekst(self):
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LENING' });"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "document.querySelector('#m-split').checked = false;"   # niet opgeslagen: telt niet
+                "__replies['/api/mortgage'] = [ok({ ok: true })];"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "return [sent(), toastText(), S.mMatchDraft === undefined]; })()")
+        out = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(out[0], [["/api/mortgage", {"action": "settings", "split": True, "match": "HYPO|LENING"}],
+                                  ["/api/data", None]])
+        self.assertEqual(out[1], "Zoektekst opgeslagen")
+        self.assertTrue(out[2], "na het opslaan geldt weer de opgeslagen zoektekst")
+
+    def test_zoekveld_niet_in_het_label(self):
+        html = self.run_js([{"data": nw_data(), "expr": "localToday = () => '2026-11-20'; renderNetworth();"
+                             " __el('#tab-networth')"}])[0]
+        label = re.search(r'<label[^>]*>\s*<input type="checkbox" id="m-split".*?</label>', html, re.S).group(0)
+        self.assertNotIn('id="m-match"', label)
+        self.assertNotIn("data-savemsettings", label)
+        self.assertIn('id="m-match"', html)
 
 
 if __name__ == "__main__":

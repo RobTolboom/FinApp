@@ -1209,11 +1209,12 @@ function mortgagePanel() {
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
       <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
       <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
-      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.
-      <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px">
-        <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
-        <button class="link small" data-savemsettings="1">opslaan</button></span></span>
+      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.</span>
     </label>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 0 28px;font-size:13px">
+      <input type="text" id="m-match" value="${esc(S.mMatchDraft ?? (st.mortgage_match || "HYPOTHE"))}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
+      <button class="link small" data-savemsettings="1">opslaan</button>
+    </div>
     ${mortgageMatchNote(st.mortgage_match) ? `<p class="notice info" style="margin:8px 0 0">Het hypotheekpatroon zoekt nu letterlijk, zonder verschil tussen hoofd- en kleine letters. Tekens als . * ( ) [ ] en \\ zijn gewone tekens; alleen | betekent 'of'. Controleer of je hypotheektermijnen nog worden gesplitst en pas het patroon zo nodig aan.</p>` : ""}` : ""}
   </div>`;
 }
@@ -2804,8 +2805,10 @@ document.addEventListener("click", async (e) => {
       toast(done); await reload();
     }
     else if (b.dataset.savemsettings) {
-      await api("/api/mortgage", { action: "settings", split: $("#m-split").checked, match: $("#m-match").value });
-      toast("Instelling opgeslagen"); await reload();
+      // de knop hoort bij het zoekveld (#139); het vinkje is al opgeslagen
+      const st = S.data.settings || {};
+      await api("/api/mortgage", { action: "settings", split: !!st.mortgage_split, match: $("#m-match").value });
+      S.mMatchDraft = undefined; toast("Zoektekst opgeslagen"); await reload();
     }
   } catch (err) { toastError(err); }
 });
@@ -2823,6 +2826,19 @@ document.addEventListener("change", async (e) => {
     else if (el.id === "home-learn") {
       await api("/api/home", { action: "set_learn", learn: el.checked });
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
+    }
+    else if (el.id === "m-split") {
+      // het vinkje slaat meteen op (#139), met de opgeslagen zoektekst: een
+      // half getypte zoektekst gaat pas mee met opslaan en blijft in het veld
+      // staan (S.mMatchDraft). Mislukt het, dan toont het vinkje weer de
+      // opgeslagen stand.
+      const st = S.data.settings || {};
+      try {
+        await api("/api/mortgage", { action: "settings", split: el.checked, match: st.mortgage_match || "" });
+      } catch (err) { renderNetworth(); throw err; }
+      toast(el.checked ? "Maandtermijn splitsen staat aan" : "Maandtermijn splitsen staat uit");
+      await reload();
+      const again = $("#m-split"); if (again && again.focus) again.focus();
     }
     else if (el.id === "year-pick") { S.year = el.value; render(); const again = $("#year-pick"); if (again && again.focus) again.focus(); }
     else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }
@@ -2857,6 +2873,10 @@ function clearRuleTest(e) {
 }
 document.addEventListener("input", clearRuleTest);
 document.addEventListener("change", clearRuleTest);
+
+// de zoektekst voor de hypotheektermijn die nog niet is opgeslagen; blijft
+// staan als Vermogen opnieuw wordt getekend (#139)
+document.addEventListener("input", (e) => { if (e.target.id === "m-match") S.mMatchDraft = e.target.value; });
 
 document.addEventListener("input", (e) => {
   if (e.target.id !== "f-q") return;
