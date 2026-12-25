@@ -1642,6 +1642,10 @@ class Store:
                     added += 1
                 except sqlite3.IntegrityError:
                     dup += 1
+                    # een terugboeking die vóór #153 is ingelezen, krijgt bij opnieuw
+                    # inlezen alsnog de vlag; alleen van 0 naar 1, de rest van de rij blijft
+                    if t.get("reversal"):
+                        c.execute("UPDATE transactions SET reversal=1 WHERE uid=? AND reversal=0", (t["uid"],))
             if added:
                 c.execute("UPDATE imports SET added=?, duplicates=? WHERE id=?", (added, dup, imp_id))
             else:

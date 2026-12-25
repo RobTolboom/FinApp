@@ -235,6 +235,20 @@ class VasteLasten(unittest.TestCase):
         self.assertIn("t3", member)
 
 
+class HypotheekRegel(unittest.TestCase):
+    """Met de echte standaardregels: sinds #158 geldt de regel HYPOTHE alleen
+    voor afschrijvingen. De terugboeking van een termijn valt er via
+    rule_direction toch onder."""
+
+    def test_teruggeboekte_hypotheektermijn(self):
+        heen = tx(amount=-150000, counterparty="Hypotheekbank Voorbeeld", description="Hypotheek termijn maart")
+        cz = categorizer()
+        self.assertEqual(cz.categorize(heen), ("Huur & hypotheek", "standaardregel"))
+        self.assertEqual(cz.categorize(reversal_of(heen)), ("Huur & hypotheek", "standaardregel"))
+        # een gewone bijschrijving met dezelfde tekst niet
+        self.assertNotEqual(cz.categorize(dict(heen, uid="t2", amount=150000))[0], "Huur & hypotheek")
+
+
 class Bestaand(FixedRules):
     def test_eerder_ingelezen_terugboeking_verandert_niet(self):
         # een rij van vóór #153 heeft reversal 0: die valt zoals voorheen
@@ -281,6 +295,39 @@ class ViaStore(FixedRules):
         res = self.store.import_file("demo.xml", blob)
         self.assertEqual((res["added"], res["duplicates"]), (0, 2))
         self.assertEqual(self.sql("SELECT reversal FROM transactions ORDER BY amount"), [(0,), (1,)])
+
+    def rows(self):
+        return self.sql("SELECT * FROM transactions ORDER BY amount")
+
+    def test_opnieuw_inlezen_zet_de_vlag(self):
+        # een terugboeking die vóór #153 is ingelezen: dezelfde rij, met reversal 0
+        blob = doc([self.incasso("DBIT"), self.incasso("CRDT", "<RvslInd>true</RvslInd>")])
+        self.store.import_file("demo.xml", blob)
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE transactions SET reversal=0")
+        c.commit()
+        c.close()
+        cats = {t["amount"]: t["category"] for t in self.store.data()["transactions"]}
+        self.assertEqual(cats, {-10000: "Water", 10000: "Overige inkomsten"})
+        before, imports = self.rows(), self.sql("SELECT * FROM imports")
+        res = self.store.import_file("demo.xml", blob)
+        self.assertEqual((res["added"], res["duplicates"]), (0, 2))
+        # alleen de vlag van de terugboeking verandert; de gewone dubbele boeking niet
+        after = self.rows()
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(tuple(after[1])[:-1], tuple(before[1])[:-1])
+        self.assertEqual([r[-1] for r in after], [0, 1])
+        self.assertEqual(self.sql("SELECT * FROM imports"), imports)
+        cats = {t["amount"]: t["category"] for t in self.store.data()["transactions"]}
+        self.assertEqual(cats, {-10000: "Water", 10000: "Water"})
+
+    def test_vlag_gaat_nooit_terug_naar_0(self):
+        # alleen een Cdtr: met en zonder RvslInd dezelfde naam, en dus dezelfde
+        # uid (de vlag zit niet in de hash-invoer)
+        self.store.import_file("demo.xml", doc([ntry(ind="CRDT", extra="<RvslInd>true</RvslInd>")]))
+        res = self.store.import_file("demo.xml", doc([ntry(ind="CRDT")]))
+        self.assertEqual((res["added"], res["duplicates"]), (0, 1))
+        self.assertEqual(self.sql("SELECT reversal FROM transactions"), [(1,)])
 
     def test_testen_van_een_eigen_regel_telt_de_terugboeking(self):
         self.store.import_file("demo.xml", doc([self.incasso("DBIT"),
