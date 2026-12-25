@@ -484,7 +484,7 @@ class HttpBase(Base):
         c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
         h = {"Host": "127.0.0.1:%d" % self.port}
         if method == "POST":
-            h.update({"X-FinApp": "1", "Content-Type": "application/json"})
+            h.update({"X-FinApp": "1", "Content-Type": "application/json", "X-FinApp-Generation": self.store.gen_token})
         h.update(headers or {})
         raw = json.dumps(body).encode("utf-8") if body is not None else b""
         if method == "POST":

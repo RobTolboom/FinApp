@@ -44,7 +44,7 @@ IBAN_SPAAR = "NL00DEMO0000000002"
 EIGEN_NAAM = "Demo Gebruiker"
 
 # per run of installatie verschillend
-VOLATILE = {"code_hash", "db_path", "version", "build"}
+VOLATILE = {"code_hash", "db_path", "version", "build", "generation"}
 
 
 class FakeDate(date):
