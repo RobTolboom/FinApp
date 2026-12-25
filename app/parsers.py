@@ -405,9 +405,12 @@ def _parse_amex_csv(data):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
     pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
     slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
+    refs = {}
+    for _, old in pairs:
+        r = (old.get("Referentie") or "").strip().strip("'\"")
+        refs[r] = refs.get(r, 0) + 1
     txs = []
     seen = {}
-    refs = set()
     for row, old in pairs:
         datum = row["Datum"].strip()
         try:
@@ -425,21 +428,19 @@ def _parse_amex_csv(data):
             foreign = "%s %s" % (fm.group(1), fm.group(2).strip())
         old_ref = (old.get("Referentie") or "").strip().strip("'\"")
         old_desc = (old.get("Omschrijving") or "").strip()
-        if old_ref and old_ref not in refs:
-            # de eerste regel met deze referentie: de uid van altijd
-            refs.add(old_ref)
+        ref_uid = ""
+        if old_ref and refs[old_ref] == 1:
             uid = "amex:" + old_ref
-        elif old_ref:
-            # #130: dezelfde referentie nog eens. Een eigen uid uit de inhoud,
-            # en bij een helemaal gelijke regel een volgnummer, zodat er geen
-            # bedrag wegvalt en opnieuw inlezen dezelfde uid's geeft.
-            k = _hash(old_ref, date, cents, old_desc, old.get("Kaartlid"))
-            seen[k] = seen.get(k, 0) + 1
-            uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
         else:
-            k = _hash(date, cents, old_desc, old.get("Kaartlid"))
+            # Zonder referentie, of met een referentie die in dit bestand vaker
+            # voorkomt (#130): een uid uit de inhoud, met een volgnummer bij een
+            # helemaal gelijke regel. Welke regel amex:REF krijgt, beslist
+            # Store.import_file aan de hand van de database (ref_uid).
+            parts = (date, cents, old_desc, old.get("Kaartlid"))
+            k = _hash(old_ref, *parts) if old_ref else _hash(*parts)
             seen[k] = seen.get(k, 0) + 1
             uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
+            ref_uid = "amex:" + old_ref if old_ref else ""
         txs.append(_tx(
             uid=uid, source="amex", account=(row.get("Rekening #") or "").strip(),
             date=date, amount=cents, counterparty=(normalize_name(merchant) or merchant).title(),
@@ -448,6 +449,8 @@ def _parse_amex_csv(data):
             foreign=foreign, merchant_key=normalize_name(merchant) or "ONBEKEND",
             country=(row.get("Land") or "").strip().upper(),
         ))
+        if ref_uid:
+            txs[-1]["ref_uid"] = ref_uid
     if not txs:
         raise ImportFout("Geen transacties gevonden in dit CSV-bestand.")
     return txs

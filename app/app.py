@@ -1490,6 +1490,21 @@ class Store:
         txs = parsers.detect_and_parse(filename, blob)
         bals = parsers.camt_balances(blob) if txs and txs[0]["source"] == "bank" else []
         with self.lock, self.conn() as c:
+            # Een referentie die vaker in het bestand staat (#130): de regel die
+            # inhoudelijk gelijk is aan de bestaande ref_uid krijgt die uid weer,
+            # de rest houdt de uid uit de inhoud. Is de ref_uid nieuw, dan krijgt
+            # de eerste regel hem; de volgorde van een latere export telt dan niet.
+            groups = {}
+            for t in txs:
+                if t.get("ref_uid"):
+                    groups.setdefault(t["ref_uid"], []).append(t)
+            for ref_uid, group in groups.items():
+                old = c.execute("SELECT date, amount, description FROM transactions WHERE uid=?",
+                                (ref_uid,)).fetchone()
+                match = [t for t in group if old is None
+                         or (t["date"], t["amount"], t["description"]) == tuple(old)]
+                if match:
+                    match[0]["uid"] = ref_uid
             for b in bals:
                 c.execute("INSERT OR REPLACE INTO balances VALUES (?,?,?,?)",
                           (b["account"], b["date"], b["kind"], b["amount"]))

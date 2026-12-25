@@ -55,43 +55,87 @@ class Basis(unittest.TestCase):
             parsers.parse_amex_csv(b"Datum,Omschrijving,Bedrag\n")
 
 
+def regels(*rows):
+    """Een export met (bedrag, referentie)-regels op dezelfde dag."""
+    return ("Datum,Omschrijving,Bedrag,Referentie\n" + "".join(
+        "01/05/2026,CAFE VOORBEELD,\"%s\",'%s'\n" % row for row in rows)).encode()
+
+
 class Referentie(unittest.TestCase):
     """#130: een referentie die twee keer voorkomt, laat geen bedrag wegvallen."""
 
-    VOORBEELD = (b"Datum,Omschrijving,Bedrag,Referentie\n"
-                 b"01/05/2026,CAFE VOORBEELD,\"10,00\",'REF1'\n"
-                 b"01/05/2026,CAFE VOORBEELD,\"25,00\",'REF1'\n")
+    VOORBEELD = regels(("10,00", "REF1"), ("25,00", "REF1"))
 
-    def test_tweede_regel_met_dezelfde_referentie_komt_binnen(self):
+    def setUp(self):
+        import tempfile
+        import app as finapp
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "test.db")
+        self.store = finapp.Store(self.path)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def importeer(self, data):
+        r = self.store.import_file("amex.csv", data)
+        return r["added"], r["duplicates"]
+
+    def database(self):
+        import sqlite3
+        c = sqlite3.connect(self.path)
+        try:
+            return dict(c.execute("SELECT uid, amount FROM transactions"))
+        finally:
+            c.close()
+
+    def test_gedeelde_referentie_krijgt_uid_uit_inhoud(self):
         a, b = parsers.parse_amex_csv(self.VOORBEELD)
-        self.assertEqual(a["uid"], "amex:REF1")      # de eerste houdt zijn bestaande uid
-        self.assertNotEqual(b["uid"], a["uid"])
+        self.assertNotEqual(a["uid"], b["uid"])
+        self.assertNotIn("amex:REF1", (a["uid"], b["uid"]))
+        self.assertEqual((a["ref_uid"], b["ref_uid"]), ("amex:REF1", "amex:REF1"))
         self.assertEqual([a["amount"], b["amount"]], [-1000, -2500])
-
-    def test_opnieuw_inlezen_geeft_dezelfde_uids(self):
-        eerst = [t["uid"] for t in parsers.parse_amex_csv(self.VOORBEELD)]
-        daarna = [t["uid"] for t in parsers.parse_amex_csv(self.VOORBEELD)]
-        self.assertEqual(eerst, daarna)
-
-    def test_gelijke_regels_met_dezelfde_referentie_krijgen_elk_een_uid(self):
-        regel = b"01/05/2026,CAFE VOORBEELD,\"10,00\",'REF1'\n"
-        txs = parsers.parse_amex_csv(b"Datum,Omschrijving,Bedrag,Referentie\n" + regel * 3)
-        self.assertEqual(len({t["uid"] for t in txs}), 3)
-        self.assertEqual(txs[0]["uid"], "amex:REF1")
+        again = parsers.parse_amex_csv(self.VOORBEELD)
+        self.assertEqual([t["uid"] for t in again], [a["uid"], b["uid"]])
 
     def test_unieke_referentie_houdt_haar_uid(self):
         txs = parse([("03/15/2026", "12,50"), ("03/16/2026", "7,00"), ("03/17/2026", "1,00")])
         self.assertEqual([t["uid"] for t in txs], ["amex:REF0000", "amex:REF0001", "amex:REF0002"])
+        self.assertFalse(any("ref_uid" in t for t in txs))
 
-    def test_opnieuw_importeren_voegt_niets_toe(self):
-        import tempfile
-        import app as finapp
-        with tempfile.TemporaryDirectory() as tmp:
-            store = finapp.Store(os.path.join(tmp, "test.db"))
-            eerste = store.import_file("amex.csv", self.VOORBEELD)
-            tweede = store.import_file("amex.csv", self.VOORBEELD)
-        self.assertEqual((eerste["added"], eerste["duplicates"]), (2, 0))
-        self.assertEqual((tweede["added"], tweede["duplicates"]), (0, 2))
+    def test_voorbeeld_uit_het_issue(self):
+        self.assertEqual(self.importeer(self.VOORBEELD), (2, 0))
+        self.assertEqual(self.importeer(self.VOORBEELD), (0, 2))
+        db = self.database()
+        self.assertEqual(sorted(db.values()), [-2500, -1000])
+        self.assertEqual(db["amex:REF1"], -1000)     # de eerste regel in het bestand
+
+    def test_gelijke_regels_tellen_elk_een_keer(self):
+        data = regels(*[("10,00", "REF1")] * 3)
+        self.assertEqual(self.importeer(data), (3, 0))
+        self.assertEqual(self.importeer(data), (0, 3))
+        self.assertEqual(sorted(self.database().values()), [-1000] * 3)
+        self.assertIn("amex:REF1", self.database())
+
+    def test_oude_uid_en_daarna_een_andere_volgorde(self):
+        # de database heeft € 10 als amex:REF1, zoals van vóór #130
+        self.importeer(regels(("10,00", "REF1")))
+        self.assertEqual(self.importeer(regels(("25,00", "REF1"), ("10,00", "REF1"))), (1, 1))
+        db = self.database()
+        self.assertEqual(sorted(db.values()), [-2500, -1000])
+        self.assertEqual(db["amex:REF1"], -1000)
+
+    def test_twee_exports_in_andere_volgorde(self):
+        self.importeer(regels(("10,00", "REF1"), ("25,00", "REF1")))
+        self.assertEqual(self.importeer(regels(("25,00", "REF1"), ("10,00", "REF1"))), (0, 2))
+        db = self.database()
+        self.assertEqual(sorted(db.values()), [-2500, -1000])
+        self.assertEqual(sum(db.values()), -3500)
+
+    def test_gedeeltelijk_overlappende_export(self):
+        self.importeer(regels(("10,00", "REF1"), ("25,00", "REF1")))
+        # € 10 staat niet meer in de nieuwe export, € 40 is nieuw
+        self.assertEqual(self.importeer(regels(("40,00", "REF1"), ("25,00", "REF1"))), (1, 1))
+        self.assertEqual(sorted(self.database().values()), [-4000, -2500, -1000])
 
 
 class Codering(unittest.TestCase):
