@@ -193,6 +193,39 @@ class PrivacyCheckRepo(unittest.TestCase):
     def test_lege_repository(self):
         self.assertEqual(self.problems(), [])
 
+    def test_bestandsnaam_met_tab_of_regeleinde(self):
+        self.add("met\ttab.txt", "rekening %s\n" % self.iban)
+        self.add("regel\neinde.txt", "rekening %s\n" % self.iban)
+        self.add("met\ttab.db.bak")
+        problems = self.problems()
+        for name in ("met\ttab.txt", "regel\neinde.txt", "met\ttab.db.bak"):
+            self.assertTrue(any(p.startswith(name + ":") for p in problems),
+                            "%r niet gemeld: %r" % (name, problems))
+
+
+@unittest.skipUnless(shutil.which("git"), "git is niet beschikbaar")
+class Gitignore(unittest.TestCase):
+    """De .gitignore van FinApp houdt de nieuwe bestandsnamen tegen, zonder -f."""
+
+    def ignored(self, root, name):
+        r = subprocess.run(["git", "check-ignore", "-q", "--", name], cwd=root)
+        self.assertIn(r.returncode, (0, 1), name)
+        return r.returncode == 0
+
+    def test_patronen(self):
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            shutil.copy(str(ROOT / ".gitignore"), os.path.join(root, ".gitignore"))
+            for name in ("finapp.db", "finapp.db.bak", "backup/finapp.db.2026-12-25",
+                         "finapp.db-journal", "finapp.db-wal", "finapp.db-shm",
+                         "finapp.sqlite.old", "finapp.sqlite-wal", "finapp.sqlite3.1",
+                         "finapp.sqlite3-shm", ".env", ".env.local", ".env.production",
+                         "app/.env.local", "data/finapp.db"):
+                self.assertTrue(self.ignored(root, name), "%s niet genegeerd" % name)
+            for name in (".env.example", "app/.env.example", "data/.gitkeep",
+                         "README.md", "app/dbtools.py"):
+                self.assertFalse(self.ignored(root, name), "%s genegeerd" % name)
+
 
 class PrivacyCheckFuncties(unittest.TestCase):
     def test_valid_iban_kleine_letters(self):
