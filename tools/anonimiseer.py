@@ -106,7 +106,7 @@ SLASH_LABELS = ("TRTP", "IBAN", "BIC", "NAME", "REMI", "EREF", "MARF", "CSID", "
 # Toegestane codes per XML-pad (achteraan het pad, van ouder naar blad).
 # Alleen een waarde uit de lijst blijft staan; al het andere wordt vervangen.
 BAL_TYPES = {"OPBD", "CLBD", "PRCD", "ITBD", "CLAV", "FWAV", "ITAV", "OPAV", "INFO", "XPCD"}
-DOMAINS = {"PMNT", "CAMT", "ACMT", "XTND", "LDAS", "FORX", "SECU", "TRAD", "DERV", "CMDT", "CMDT"}
+DOMAINS = {"PMNT", "CAMT", "ACMT", "XTND", "LDAS", "FORX", "SECU", "TRAD", "DERV", "CMDT"}
 FAMILIES = {"RCDT", "ICDT", "RDDT", "IDDT", "CCRD", "MCRD", "MCOP", "LBOX", "CNTR", "DRFT", "CHCK",
             "RRCT", "IRCT", "ICHQ", "RCHQ", "OTHR", "NTAV", "MDOP", "ACCB", "CAPL", "FTDP", "NDFX",
             "CSHI", "CWDL", "OPCL"}
