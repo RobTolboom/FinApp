@@ -4,7 +4,8 @@ een nep-document en een fetch die nooit antwoordt. Per geval zet de driver
 S.data en S.period en voert hij een uitdrukking uit; de uitkomst komt als
 JSON terug. __el(selector) geeft de HTML die een render-functie in dat
 element zette, __fire(type, eigenschappen) stuurt een gebeurtenis naar de
-handlers van de app en __fetches bevat de verzoeken aan de server. Zonder node slaan de tests zichzelf over (zie JSTestCase).
+handlers van de app en __fetches bevat de verzoeken aan de server (pad,
+koppen en body). Zonder node slaan de tests zichzelf over (zie JSTestCase).
 
 Voor asynchrone stappen (#65): de gevallen lopen na elkaar, en geeft een
 uitdrukking een belofte, dan wacht de driver erop. __fire geeft een belofte
@@ -42,7 +43,8 @@ const ctx = vm.createContext({
   // antwoord uit __replies; anders wacht reload() voor altijd, en dat is goed
   fetch: (path, opt) => {
     const body = opt && opt.body;
-    fetches.push({ path, body: typeof body === "string" ? JSON.parse(body) : body ? "(bestand)" : null });
+    fetches.push({ path, headers: (opt && opt.headers) || {},
+                   body: typeof body === "string" ? JSON.parse(body) : body ? "(bestand)" : null });
     const next = (replies[path] || []).shift();
     if (!next) return new Promise(() => {});
     return Promise.resolve(next).then((r) => ({ ok: r.status < 400, status: r.status, json: async () => r.body,

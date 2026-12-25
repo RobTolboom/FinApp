@@ -32,15 +32,18 @@ function toast(msg, ms = 2600) {
 }
 
 // Een melding met een foutcode (#65) blijft 10 seconden staan, zodat er tijd
-// is om de code over te nemen.
+// is om de code over te nemen; "Ververs de pagina" na een terugzetting (#17) ook.
 function toastError(err) {
-  toast(err.message, err.code ? 10000 : 2600);
+  toast(err.message, err.code || (err.data || {}).reason === "restored_meanwhile" ? 10000 : 2600);
 }
 
+// Elke POST draagt het generatietoken van de geladen gegevens (#17): na een
+// terugzetting of een herstart weigert de server een wijziging van een oude pagina.
 async function api(path, body, headers = {}) {
   const opt = body === undefined ? {} : {
     method: "POST",
-    headers: Object.assign({ "X-FinApp": "1" }, body instanceof Blob ? {} : { "Content-Type": "application/json" }, headers),
+    headers: Object.assign({ "X-FinApp": "1" }, S.data && S.data.generation ? { "X-FinApp-Generation": S.data.generation } : {},
+                           body instanceof Blob ? {} : { "Content-Type": "application/json" }, headers),
     body: body instanceof Blob ? body : JSON.stringify(body),
   };
   const r = await fetch(path, opt);
@@ -48,6 +51,10 @@ async function api(path, body, headers = {}) {
   if (!r.ok) throw apiError(r.status, j);
   return j;
 }
+
+// Koppen met een vastgelegd token, voor een actie die over meerdere verzoeken
+// loopt (#17): wisselt de generatie halverwege, dan krijgt de rest 409.
+const withToken = (token, headers) => Object.assign({}, headers, token ? { "X-FinApp-Generation": token } : {});
 
 // Een fout van de server: message zoals altijd, met de status en de hele
 // JSON erbij (#17), zodat een scherm op een veld als reason kan reageren.
@@ -73,6 +80,13 @@ async function reload() {
    test het zonder echte fetch kan nagaan. */
 function applyData(seq, data) {
   if (seq !== S.reloadSeq) return false;
+  // een ander generatietoken (#17): de database is vervangen; open
+  // bewerkingen wijzen naar rijen van de vorige en vervallen
+  if (S.data && S.data.generation !== data.generation) {
+    S.ruleForm = S.ruleFormShown = S.bulkLabel = S.editAsset = S.editPart = S.partDetail = null;
+    S.sel = new Set(); S.mMatchDraft = undefined;
+    S.mSettings = S.mQueue = undefined; S.mPending = 0;      // de wachtrij van saveMortgageSettings
+  }
   S.data = data;
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
   S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
@@ -298,6 +312,25 @@ function staleNotices() {
 }
 
 /* ------------------------------------------------------------ render */
+
+// Mislukt het tekenen van een scherm (#17), dan vervangt een melding de
+// inhoud: er blijven geen oude knoppen met id's van vóór een terugzetting staan.
+function guarded(tab, draw) {
+  return function () {
+    try {
+      return draw.apply(this, arguments);
+    } catch (err) {
+      console.error(err);
+      $("#tab-" + tab).innerHTML = `<div class="panel"><div class="notice" role="alert">Dit scherm kon niet
+        worden getoond. Ververs de pagina.</div></div>`;
+    }
+  };
+}
+renderOverview = guarded("overview", renderOverview); renderTrends = guarded("trends", renderTrends);
+renderYear = guarded("year", renderYear); renderProjects = guarded("projects", renderProjects);
+renderNetworth = guarded("networth", renderNetworth); renderFixed = guarded("fixed", renderFixed);
+renderTx = guarded("tx", renderTx); renderImport = guarded("import", renderImport);
+renderSettings = guarded("settings", renderSettings);
 
 function render() {
   $("#coverage").textContent = coverageText();
@@ -936,7 +969,7 @@ function labelMap() {
 function labelChips(t) {
   const m = labelMap();
   return (t.labels || []).filter((id) => m[id]).map((id) =>
-    `<span class="tag label" style="--lc:${m[id].color}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
+    `<span class="tag label" style="--lc:${esc(m[id].color)}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
 }
 
 /* Het bedrag waarmee een transactie in een project telt (#81). Een
@@ -982,7 +1015,7 @@ function renderProjects() {
           const secColor = (g) => ((S.data.sections || []).find((x) => x.name === g) || {}).color || "#999";
           return `<div class="panel project">
             <div class="row" style="justify-content:space-between;align-items:baseline">
-              <h2 style="margin:0"><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</h2>
+              <h2 style="margin:0"><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</h2>
               <div class="v num" style="font-size:20px;font-weight:650">${eur(s.net, 1)}</div>
             </div>
             <p class="muted" style="font-size:12.5px;margin:4px 0 10px">${s.txs.length} transacties${s.from ? ` · ${fmtDate(s.from)} t/m ${fmtDate(s.to)}` : ""}${s.refunds ? ` · ${eur(s.refunds)} terugontvangen` : ""}</p>
@@ -1102,7 +1135,7 @@ function renderNetworth() {
           <table class="nw">
             <tr><th>Post</th><th class="num">Waarde</th><th>Bijgewerkt</th><th></th></tr>
             ${nowRows.map((r) => `<tr>
-              <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${r.side}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
+              <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${esc(r.side)}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
               <td class="num">${r.value != null ? (r.side === "schuld" ? "−" : "") + eur(r.value, 1) : "–"}</td>
               <td class="muted" style="font-size:12.5px">${r.date ? esc(fmtDate(r.date)) : ""}</td>
               <td class="num">${r.auto ? "" : `<button class="link small" data-editasset="${r.id}">bijwerken</button>`}</td></tr>
@@ -1232,19 +1265,22 @@ function mortgageMatchNote(pattern) {
    verzoek een nieuwere keuze niet overschrijft. Een geslaagd verzoek zet de
    verzonden waarden meteen in S.data.settings, nog vóór de reload: een
    wijziging terwijl die loopt, begint dan bij de laatst opgeslagen stand.
-   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen. */
+   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen.
+   Elk verzoek gaat met het generatietoken van het moment van klikken (#17):
+   na een terugzetting krijgt een wachtend verzoek 409 en verandert er niets. */
 function saveMortgageSettings(change) {
   const st = S.data.settings || {};
+  const token = S.data.generation, current = () => S.data && S.data.generation === token;
   S.mSettings = Object.assign(S.mSettings || { split: !!st.mortgage_split, match: st.mortgage_match || "" }, change);
   S.mPending = (S.mPending || 0) + 1;
   const run = () => {
     const body = Object.assign({ action: "settings" }, S.mSettings);
-    return api("/api/mortgage", body).then((r) => {
-      Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
+    return api("/api/mortgage", body, withToken(token)).then((r) => {
+      if (current()) Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
       return r;
     });
   };
-  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (!--S.mPending) S.mSettings = undefined; });
+  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (current() && !--S.mPending) S.mSettings = undefined; });
   S.mQueue = p.catch(() => {});
   return p;
 }
@@ -1765,7 +1801,7 @@ function renderYear() {
           ${topTx.length ? `<table class="compact">${topTx.map((t) => `<tr><td class="muted" style="font-size:12.5px;white-space:nowrap">${fmtDate(t.date)}</td>
             <td>${esc(t.counterparty)}</td><td class="num">${eur(-t.amount, 1)}</td></tr>`).join("")}</table>` : '<p class="muted">Geen eenmalige uitgaven.</p>'}</div>
         <div><h3 style="margin-top:0">Projecten</h3>
-          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${l.color}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
+          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
             <p class="muted" style="font-size:12px">Netto in deze maanden; uitgesloten posten tellen hier mee, zoals bij Projecten.</p>` : '<p class="muted">Geen projecten in deze maanden.</p>'}</div>
       </div>
     </div>`;
@@ -1994,7 +2030,7 @@ function renderImport() {
       ${imps.length ? `<table><tr><th>Bestand</th><th>Bron</th><th>Periode</th><th class="num">Nieuw</th><th class="num">Dubbel</th><th>Geïmporteerd</th><th></th></tr>
         ${imps.map((i) => `<tr><td class="mono">${esc(i.filename)}</td><td>${i.source === "amex" ? "Amex" : "Bank"}</td>
           <td>${fmtDate(i.date_from)} t/m ${fmtDate(i.date_to)}</td><td class="num">${i.added}</td><td class="num">${i.duplicates}</td>
-          <td>${esc(i.imported_at.replace("T", " "))}</td>
+          <td>${i.imported_at ? esc(i.imported_at.replace("T", " ")) : "onbekend"}</td>
           <td class="num"><button class="link small" data-delimport="${i.id}" title="Verwijdert de transacties die met deze import zijn toegevoegd">verwijderen</button></td></tr>`).join("")}
         </table>` : '<p class="muted">Nog niets geïmporteerd.</p>'}
     </div>`;
@@ -2007,14 +2043,22 @@ function renderImport() {
 }
 
 async function importFiles(files) {
-  const out = [];
+  const out = [], token = S.data && S.data.generation;
+  let stop = false;
   for (const f of files) {
+    if (stop || (S.data && S.data.generation !== token)) {
+      stop = true;
+      out.push(`<div class="notice"><strong>${esc(f.name)}</strong>: niet ingelezen, want er is intussen een back-up
+        teruggezet. Kijk eerst wat er nu staat en importeer het bestand daarna opnieuw.</div>`);
+      continue;
+    }
     try {
-      const r = await api("/api/import", f, { "X-Filename": encodeURIComponent(f.name) });
+      const r = await api("/api/import", f, withToken(token, { "X-Filename": encodeURIComponent(f.name) }));
       out.push(`<div class="notice info"><strong>${esc(f.name)}</strong>: ${r.added} nieuw, ${r.duplicates} al aanwezig
         (${r.source === "amex" ? "Amex" : "bank"}, ${fmtDate(r.from)} t/m ${fmtDate(r.to)})</div>`);
     } catch (e) {
       out.push(`<div class="notice"><strong>${esc(f.name)}</strong>: ${esc(e.message)}</div>`);
+      stop = (e.data || {}).reason === "restored_meanwhile";
     }
   }
   // mislukt het bijwerken van het overzicht, dan blijven de uitkomsten per
@@ -2436,7 +2480,7 @@ function settingsStorage() {
               : "Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait."}
         De hash hoort bij de code waarmee FinApp is gestart; herstart FinApp na bijwerken.</p>
     </div>
-    ${backupPanelHtml({ busy: S.backupBusy, error: S.backupError })}`;
+    ${backupPanelHtml({ busy: S.backupBusy, error: S.backupError, restore: S.restore })}`;
 }
 
 /* ---------- Back-up (#17). Zuivere functies, zodat ze zonder fetch te testen zijn. */
@@ -2453,7 +2497,77 @@ function backupPanelHtml(state) {
         Deel het niet en bewaar het niet onversleuteld in de cloud.</div>
       <button class="primary" data-backup="download"${st.busy ? " disabled" : ""}>${st.busy ? "Back-up maken…" : "Back-up downloaden"}</button>
       ${st.error ? `<div class="notice" role="alert" style="margin:14px 0 0">${esc(st.error)}</div>` : ""}
+      ${restorePanelHtml(st.restore)}
     </div>`;
+}
+
+/* Terugzetten (#17, deel 2). r: { busy: "check" | "confirm", summary, error, done, reloading, reloadFailed }. */
+function restorePanelHtml(r) {
+  r = r || {};
+  return `
+      <h3>Back-up terugzetten</h3>
+      ${r.done ? restoreDoneHtml(r.done, r.reloadFailed) : ""}
+      ${r.error ? `<div class="notice" role="alert">${esc(r.error)}</div>` : ""}
+      <p class="muted" style="font-size:13px;margin-top:0">Vervangt alle gegevens in FinApp door die uit een eerder
+        gedownloade back-up. Vlak daarvoor bewaart de app zelf een kopie van de huidige gegevens naast de database.
+        Je wachtwoord en de manier waarop de app bereikbaar is, veranderen niet.</p>
+      ${r.summary ? restoreSummaryHtml(r.summary, r.busy === "confirm", r.hold) : `
+      <input type="file" id="restore-file" accept=".db,.sqlite,.sqlite3" hidden>
+      <button data-backup="choose"${r.busy ? " disabled" : ""}>${r.busy ? "Bestand controleren…" : "Bestand kiezen…"}</button>`}`;
+}
+
+const fmtMB = (n) => `${NUM1.format(n / 1e6)} MB`;
+// imported_at controleert de server niet als datum: dan "onbekend"
+const fmtLong = (iso) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(typeof iso === "string" ? iso : "");
+  return m && MONTHS_FULL[+m[2] - 1] ? `${+m[3]} ${MONTHS_FULL[+m[2] - 1]} ${m[1]}` : "onbekend";
+};
+
+// s: het antwoord van /api/restore/check, met changed na restore_changed;
+// hold: Terugzetten even uit, na een bijgewerkte samenvatting
+function restoreSummaryHtml(s, busy, hold) {
+  const n = (x) => new Intl.NumberFormat("nl-NL").format(x), d = new Date(s.until || 0);
+  const until = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const period = (x) => (x.transactions ? `${fmtLong(x.from)} – ${fmtLong(x.to)}` : "–");
+  const imports = (x) => (x.imports && x.last_import ? `${n(x.imports)}, laatste op ${fmtLong(x.last_import)}` : n(x.imports));
+  const version = (x, live) => (live || x.version === s.latest ? String(x.version)
+    : `${x.version}, wordt bij terugzetten omgezet naar versie ${s.latest}`);
+  const rows = [
+    ["Bestandsnaam", `${s.filename} (${fmtMB(s.size)})`, ""],
+    ["Transacties", n(s.file.transactions), n(s.live.transactions)],
+    ["Periode", period(s.file), period(s.live)],
+    ["Imports", imports(s.file), imports(s.live)],
+    ["Eigen regels", n(s.file.own_rules), n(s.live.own_rules)],
+    ["Databaseversie", version(s.file), version(s.live, true)],
+  ];
+  return `
+      <div class="restore-box">
+        <h3>Dit bestand terugzetten?</h3>
+        ${s.changed ? `<div class="notice" role="alert">De gegevens in FinApp zijn intussen veranderd. Kijk de
+          samenvatting opnieuw na en bevestig nog een keer.</div>` : ""}
+        <table class="compact">
+          <tr><th></th><th>In het bestand</th><th>Nu in FinApp</th></tr>
+          ${rows.map(([k, a, b]) => `<tr><td class="muted">${k}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}
+        </table>
+        <div class="notice" style="margin:14px 0 8px">Alle gegevens die nu in FinApp staan, worden vervangen. Wat je na
+          het maken van deze back-up hebt ingevoerd of geïmporteerd, staat daarna alleen nog in de kopie die de app vlak
+          voor het terugzetten maakt.</div>
+        <p class="muted" style="font-size:13px">Eigen rekeningen, het woongebied en de andere instellingen in de app
+          komen uit de back-up. Deze controle is geldig tot ${until}.</p>
+        <div class="row">
+          <button class="danger" data-backup="restore"${busy || hold ? " disabled" : ""}>${busy ? "Terugzetten…" : "Terugzetten"}</button>
+          <button data-backup="cancel"${busy ? " disabled" : ""}>Annuleren</button>
+        </div>
+      </div>`;
+}
+
+function restoreDoneHtml(d, reloadFailed) {
+  return `<div class="notice info" role="status"><strong>Back-up teruggezet.</strong> ${reloadFailed
+    ? `Ververs de pagina om de teruggezette gegevens te zien (${esc(d.filename)}).`
+    : `FinApp toont nu de gegevens uit ${esc(d.filename)}.`} De gegevens van daarvoor staan in
+    <span class="mono">${esc(d.backup_path)}</span> (${fmtMB(d.backup_size)}); de app gooit die kopie niet weg.
+    Heb je FinApp nog in een ander venster of op een ander apparaat open, ververs dat dan.
+    ${d.migrated_from != null ? `De back-up is omgezet naar databaseversie ${esc(d.latest)}.` : ""}</div>`;
 }
 
 // De bestandsnaam uit Content-Disposition (filename="…"); anders
@@ -2489,6 +2603,91 @@ async function downloadBackup() {
     S.backupBusy = false;
     renderStorageIfOpen();
   }
+}
+
+const RESTORE_UNKNOWN = "Of het terugzetten gelukt is, is onbekend: het antwoord van de server kwam niet (goed) aan. "
+  + "Controleer wat er nu in FinApp staat voordat je opnieuw terugzet.";
+
+// tot wanneer de klaarstaande controle geldt, in de klok van deze computer (expires_in van de server)
+const withUntil = (s, extra) => Object.assign({}, s, extra, { until: Date.now() + (s.expires_in || 0) * 1000 });
+
+// De melding van de server; die zegt al of er iets veranderd is en waar de kopie staat.
+function restoreErrorText(err) {
+  return (err && err.message) || "Het terugzetten is mislukt.";
+}
+
+function setRestore(r) {
+  S.restore = r;
+  renderStorageIfOpen();
+}
+
+async function checkRestoreFile(file) {
+  if (!file || (S.restore && S.restore.busy)) return;
+  setRestore({ busy: "check" });
+  try {
+    setRestore({ summary: withUntil(await api("/api/restore/check", file, { "X-Filename": encodeURIComponent(file.name) })) });
+  } catch (err) {
+    setRestore({ error: restoreErrorText(err) });
+  }
+}
+
+async function confirmRestore() {
+  const sum = S.restore && S.restore.summary;
+  if (!sum || S.restore.busy || S.restore.hold) return;
+  setRestore({ summary: sum, busy: "confirm" });
+  let res, err;
+  try {
+    res = await api("/api/restore", { action: "confirm", token: sum.token });
+  } catch (e) {
+    err = e;
+  }
+  const reason = err && (err.data || {}).reason;
+  if (reason === "restore_changed") {
+    // een tweede klik bevestigt niet meteen de bijgewerkte samenvatting
+    const next = withUntil(err.data, { changed: true });
+    setRestore({ summary: next, hold: true });
+    setTimeout(() => { if (S.restore && S.restore.summary === next) setRestore({ summary: next }); }, 1000);
+    return;
+  }
+  const text = (v) => typeof v === "string" && v !== "";
+  const valid = res && res.ok === true && text(res.filename) && text(res.backup_path)
+    && Number.isFinite(res.backup_size) && res.backup_size > 0;
+  if (err || !valid) {
+    // geen, een onleesbaar of een onvolledig antwoord: de uitkomst is onbekend
+    const unknown = !err || !err.status || typeof (err.data || {}).error !== "string";
+    const msg = unknown ? RESTORE_UNKNOWN : restoreErrorText(err);
+    setRestore({ error: msg });
+    // misschien wel vervangen: dan hoort deze pagina de gegevens van nu te tonen
+    if ((unknown || reason === "restore_replaced_check_failed" || reason === "restore_uncertain")
+        && !(await reload().catch(() => false))) {
+      setRestore({ error: msg + (reason === "restore_replaced_check_failed"
+        ? " Ververs de pagina om de teruggezette gegevens te zien." : " Ververs de pagina om te zien welke gegevens er nu staan.") });
+    }
+    return;
+  }
+  // de pagina die terugzette, laadt zelf alles opnieuw, met het nieuwe generatietoken
+  // het antwoord blijft hier bewaard: een ander tabblad wist de melding pas na een gelukte reload
+  const done = Object.assign({ latest: sum.latest }, res), mine = { done, reloading: true };
+  S.restore = mine;
+  toast("Back-up teruggezet");
+  let ok = false;
+  try { ok = await reload(); } catch (err) { /* hieronder gemeld */ }
+  if (S.restore === mine) setRestore(ok ? { done } : { done, reloadFailed: true });
+}
+
+// de pagina niet zonder waarschuwing sluiten terwijl een bevestiging loopt
+function restoreUnloadGuard(e) {
+  if (!S.restore || S.restore.busy !== "confirm") return;
+  e.preventDefault();
+  e.returnValue = "";
+}
+if (typeof window !== "undefined") window.addEventListener("beforeunload", restoreUnloadGuard);
+
+function cancelRestore() {
+  const sum = S.restore && S.restore.summary;
+  if (!sum || S.restore.busy) return;
+  setRestore({});
+  api("/api/restore", { action: "cancel", token: sum.token }).catch(() => {});   // het bestand verloopt anders vanzelf
 }
 
 function renderStorageIfOpen() {
@@ -2530,7 +2729,7 @@ function errorLogHtml(state) {
       <div class="row spread">
         <h2 style="margin:0">Foutenlog</h2>
         <div class="row"><button data-errlog="refresh"${st.loading ? " disabled" : ""}>Vernieuwen</button>${list.length
-          ? `<button data-errlog="clear"${st.loading ? " disabled" : ""}>Wissen</button>` : ""}</div>
+          ? `<button data-errlog="clear"${st.loading || !st.generation ? " disabled" : ""}>Wissen</button>` : ""}</div>
       </div>
       <p class="muted" style="font-size:13px;margin-top:8px">Onverwachte fouten op de server, nieuwste eerst. FinApp
         bewaart de laatste ${esc(st.max || 200)}. Wat je invult of importeert en je wachtwoord staan hier nooit in.
@@ -2556,11 +2755,14 @@ async function loadErrorLog() {
   renderErrorLog();
 }
 
+// Met het token van het getoonde log (#17), ook als /api/data mislukte;
+// zonder token wist de knop niets.
 async function clearErrorLog() {
-  if (!confirm("Alle fouten uit het foutenlog wissen?")) return;
+  const token = (S.errorLog && S.errorLog.generation) || (S.data && S.data.generation);
+  if (!token || !confirm("Alle fouten uit het foutenlog wissen?")) return;
   S.errorLogSeq = (S.errorLogSeq || 0) + 1;     // een lopende Vernieuwen is nu oud
   try {
-    await api("/api/errors", { action: "clear" });
+    await api("/api/errors", { action: "clear" }, { "X-FinApp-Generation": token });
     toast("Foutenlog gewist");
   } finally {
     await loadErrorLog();
@@ -2633,6 +2835,8 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
     else if (b.dataset.settab) {
       S.settingsTab = b.dataset.settab; S.backupError = null;
+      // na succes staat de melding tot een ander tabblad; een fout of onzekere uitkomst blijft staan
+      if (S.restore && S.restore.done && !S.restore.reloading && !S.restore.reloadFailed) S.restore = null;
       S.errorLogSeq = (S.errorLogSeq || 0) + 1;        // een lopend antwoord hoort bij het vorige subtabblad
       renderSettings();
       if (S.settingsTab === "errors") await loadErrorLog();
@@ -2641,6 +2845,9 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.errlog === "clear") await clearErrorLog();
     else if (b.dataset.boot) await boot();
     else if (b.dataset.backup === "download") await downloadBackup();
+    else if (b.dataset.backup === "choose") { const f = $("#restore-file"); f.value = ""; f.click(); }
+    else if (b.dataset.backup === "restore") await confirmRestore();
+    else if (b.dataset.backup === "cancel") cancelRestore();
     else if (b.dataset.ruleadd) openRuleForm({ id: null, pattern: "", category: "", sign: "", source: "" });
     else if (b.dataset.ruleedit) {
       const r = (S.data.own_rules || []).find((x) => x.id === +b.dataset.ruleedit);
@@ -2756,14 +2963,15 @@ document.addEventListener("click", async (e) => {
       S.sel.clear(); await reload();
     }
     else if (b.dataset.addlabel) {
-      const r = await api("/api/labels", { action: "add", name: $("#l-name").value });
+      const token = S.data.generation;     // aanmaken en koppelen op dezelfde database (#17)
+      const r = await api("/api/labels", { action: "add", name: $("#l-name").value }, withToken(token));
       const vac = $("#l-vac") && $("#l-vac").value;
       if (vac) {
         // Het label bestaat al; mislukt het koppelen, dan toch herladen zodat
         // het label zichtbaar is en de gebruiker het niet opnieuw aanmaakt.
         try {
           const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
-          const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
+          const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" }, withToken(token));
           toast(`Label aangemaakt met ${done.count} transacties`);
         } catch (err) {
           toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`, err.code ? 10000 : 2600);
@@ -2851,6 +3059,7 @@ document.addEventListener("change", async (e) => {
   const f = S.txFilter;
   try {
     if (el.id === "period") { S.period = el.value; render(); }
+    else if (el.id === "restore-file") await checkRestoreFile(el.files && el.files[0]);
     else if (el.id === "f-cat") { f.cat = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-source") { f.source = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-flow") { f.flow = el.value; f.limit = 300; renderTx(); }

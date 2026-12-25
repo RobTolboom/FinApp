@@ -594,6 +594,7 @@ class RouteTest(unittest.TestCase):
         c.putrequest("POST", path, skip_host=True, skip_accept_encoding=True)
         c.putheader("Host", "127.0.0.1:%d" % self.port)
         c.putheader("X-FinApp", "1")
+        c.putheader("X-FinApp-Generation", self.store.gen_token)
         c.putheader("Content-Type", "application/json")
         c.putheader("Content-Length", str(len(raw)) if length is None else length)
         c.endheaders()
