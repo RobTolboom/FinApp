@@ -281,6 +281,15 @@ class Terugboeking(unittest.TestCase):
         (t,) = parse(doc([self.incasso("CRDT", self.RVSL)]))
         self.assertEqual(t["amount"], 10000)
 
+    def test_rvslind_1_is_een_terugboeking(self):
+        # xs:boolean kent naast true en false ook 1 en 0
+        (t,) = parse(doc([self.incasso("CRDT", "<RvslInd>1</RvslInd>")]))
+        self.assertEqual((t["amount"], t["counterparty"]), (10000, "Waterbedrijf Voorbeeld"))
+
+    def test_rvslind_0_is_geen_terugboeking(self):
+        (t,) = parse(doc([self.incasso("CRDT", "<RvslInd>0</RvslInd>")]))
+        self.assertEqual((t["amount"], t["counterparty"]), (10000, "Rekeninghouder Demo"))
+
     def test_afschrijving_met_terugboeking_is_negatief(self):
         (t,) = parse(doc([ntry(ind="DBIT", extra=self.RVSL)]))
         self.assertEqual(t["amount"], -1000)

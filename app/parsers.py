@@ -215,7 +215,7 @@ def parse_camt053(data):
             # terugboeking; RvslInd zegt alleen dat het een terugboeking is (#127).
             if sign == "DBIT":
                 cents = -cents
-            reversal = t(ntry, "c:RvslInd") == "true"
+            reversal = t(ntry, "c:RvslInd") in ("true", "1")   # xs:boolean
             bookdate = camt_date(ntry, "c:BookgDt") or camt_date(ntry, "c:ValDt")
             if not bookdate:
                 raise ImportFout("Een boeking op rekening %s heeft geen leesbare boekdatum; "
