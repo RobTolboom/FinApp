@@ -314,7 +314,8 @@ OWN_RULE_SIGNS = ("", "in", "out")
 # Hypotheekpatroon (#104): ook letterlijk zoeken, met | als "of".
 MORTGAGE_MATCH_DEFAULT = "HYPOTHE"
 MORTGAGE_MATCH_MAX = 500    # tekens, zonder witruimte aan de randen
-MORTGAGE_DATE_MIN, MORTGAGE_DATE_MAX = date(1900, 1, 1), date(2200, 12, 31)
+# de datumgrenzen gelden voor alle invoer, niet alleen de hypotheek (#124)
+MORTGAGE_DATE_MIN, MORTGAGE_DATE_MAX = parsers.DATE_MIN, parsers.DATE_MAX
 PART_GONE = "Dit leningdeel bestaat niet meer; ververs de pagina"
 RULES_MAX_BODY = 64 * 1024  # grootte van een verzoek aan /api/rules
 CHANGED_EXAMPLES = 10       # zo veel gewijzigde transacties toont Testen
@@ -1350,11 +1351,12 @@ class Store:
         return int(round(months))
 
     @staticmethod
-    def _mortgage_date(v, what):
-        """Een datum JJJJ-MM-DD tussen MORTGAGE_DATE_MIN en MORTGAGE_DATE_MAX, als tekst."""
-        try:
-            d = date.fromisoformat(v.strip())
-        except (AttributeError, ValueError):
+    def _date(v, what):
+        """Een datum precies JJJJ-MM-DD tussen MORTGAGE_DATE_MIN en
+        MORTGAGE_DATE_MAX, als tekst; voor de hypotheek, vakanties en het
+        vermogen (#124). Witruimte aan de randen telt niet mee."""
+        d = parsers.strict_date(v.strip() if isinstance(v, str) else v)
+        if d is None:
             raise InvoerFout("%s is geen geldige datum" % what)
         if not MORTGAGE_DATE_MIN <= d <= MORTGAGE_DATE_MAX:
             raise InvoerFout("%s ligt tussen %s en %s" % (what, MORTGAGE_DATE_MIN, MORTGAGE_DATE_MAX))
@@ -1386,7 +1388,7 @@ class Store:
                                          old["term_months"] if old else None)
                 start = _field(body, "start", str, required=False) or ""
                 if not (old and start == old["start"]):
-                    start = self._mortgage_date(start, "De ingangsdatum")
+                    start = self._date(start, "De ingangsdatum")
                 kind = body.get("kind")
                 if kind not in ("annuitair", "lineair", "aflossingsvrij"):
                     raise InvoerFout("Kies een aflosvorm")
@@ -1403,7 +1405,7 @@ class Store:
                 c.execute("DELETE FROM mortgage_parts WHERE id=?", (pid,))
             elif act == "add_rate":
                 pid = self._part(c, body)["id"]
-                d = self._mortgage_date(_field(body, "date", str), "De datum")
+                d = self._date(_field(body, "date", str), "De datum")
                 c.execute("INSERT OR REPLACE INTO mortgage_rates VALUES (?,?,?)",
                           (pid, d, self._rate(_field(body, "rate", number))))
             elif act == "del_rate":
@@ -1411,7 +1413,7 @@ class Store:
                           (_field(body, "id", int), _field(body, "date", str)))
             elif act == "add_corr":
                 part = self._part(c, body)
-                d = self._mortgage_date(_field(body, "date", str), "De datum")
+                d = self._date(_field(body, "date", str), "De datum")
                 balance = _cents(_field(body, "balance", amount))
                 if balance < 0:
                     raise InvoerFout("Een restschuld kan niet negatief zijn")
@@ -1556,7 +1558,7 @@ class Store:
                 if not name or side not in ("bezit", "schuld"):
                     raise InvoerFout("Geef een naam en kies bezit of schuld")
                 value = _field(body, "value", (str, int), required=False)
-                d = _field(body, "date", str, required=False) or date.today().isoformat()
+                d = self._date(_field(body, "date", str, required=False) or date.today().isoformat(), "De datum")
                 cur = c.execute("INSERT INTO assets (name, side) VALUES (?,?)", (name, side))
                 aid = cur.lastrowid
                 if value not in (None, ""):
@@ -1568,11 +1570,7 @@ class Store:
                 c.execute("DELETE FROM assets WHERE id=?", (aid,))
             elif act == "value":
                 aid = _field(body, "id", int)
-                d = _field(body, "date", str, required=False) or date.today().isoformat()
-                try:
-                    date.fromisoformat(d)
-                except ValueError:
-                    raise InvoerFout("Geef een geldige datum op")
+                d = self._date(_field(body, "date", str, required=False) or date.today().isoformat(), "De datum")
                 c.execute("INSERT OR REPLACE INTO valuations VALUES (?,?,?)",
                           (aid, d, _cents(_field(body, "value", (str, int)))))
             elif act == "delvalue":
@@ -1695,12 +1693,9 @@ class Store:
                 c.execute("DELETE FROM vacations WHERE id=?", (_field(body, "id", int),))
             else:
                 name = (_field(body, "name", str, required=False) or "").strip() or "Vakantie"
-                start = _field(body, "start", str, required=False) or ""
-                end = _field(body, "end", str, required=False) or ""
-                try:
-                    if datetime.fromisoformat(end) < datetime.fromisoformat(start):
-                        raise InvoerFout
-                except ValueError:
+                start = self._date(_field(body, "start", str, required=False) or "", "De begindatum")
+                end = self._date(_field(body, "end", str, required=False) or "", "De einddatum")
+                if end < start:
                     raise InvoerFout("Geef een geldige begin- en einddatum op")
                 c.execute("INSERT INTO vacations (name, start, end) VALUES (?,?,?)", (name, start, end))
         return {"ok": True}
