@@ -126,6 +126,44 @@ het script noemt in de app toe om de vakantieherkenning te zien. Met
 zie `python3 tools/demo_data.py --help`. Opnieuw beginnen doe je door
 `/tmp/finapp-test.db` te verwijderen.
 
+### Een echte export pseudonimiseren
+
+Werkt de import met jouw bank niet goed, dan helpt de structuur van een echt
+bestand. Deel nooit de echte export zelf. `tools/anonimiseer.py` maakt een
+kopie met dezelfde opbouw:
+
+- namen, omschrijvingen, kenmerken en adressen worden vaste nepwoorden van
+  dezelfde lengte, zodat dezelfde tegenpartij steeds dezelfde nepnaam krijgt;
+- IBAN's worden ongeldig (controlegetal `00`);
+- datums schuiven een geheim aantal hele weken op, bedragen gaan maal een
+  geheime factor met een kleine afwijking per bedrag;
+- een afschrift sluit daarna nog;
+- onbekende onderdelen worden leeggemaakt of weggelaten.
+
+```bash
+python3 tools/anonimiseer.py ~/Downloads/export.xml ~/Downloads/activity.csv
+```
+
+Geef alle exports van een periode in één keer op: dan passen de nepnamen en
+saldi op elkaar. De uitvoer komt in een nieuwe tijdelijke map (of met
+`--uit` in een map naar keuze, nooit in een git-repository). Na afloop
+toont het script alleen aantallen. Wil je later dezelfde vervangingen, geef
+dan `--sleutelbestand PAD` op. Het script maakt dat bestand met rechten 0600
+als het nog niet bestaat. Deel het sleutelbestand nooit.
+
+**Gepseudonimiseerd is niet geanonimiseerd.** Woordlengtes, de grootte van
+bedragen, weekdagen, de afstand tussen datums en het aantal boekingen
+blijven zichtbaar. Wie jou kent, kan je soms herkennen aan het patroon van je
+betalingen. Deel daarom een zo klein mogelijke selectie, bijvoorbeeld één
+maand, en kijk het resultaat altijd zelf na voordat je het deelt. Verder:
+
+- de herkenning van categorieën werkt niet op de uitvoer, omdat de namen
+  vervangen zijn;
+- afschriften lopen na het verschuiven niet meer per kalendermaand;
+- alleen CAMT.053 en de Amex-CSV worden ondersteund.
+
+Zie de uitleg bovenaan het script voor de details.
+
 ## Commits signeren
 
 `main` accepteert alleen gesigneerde commits. Ongesigneerde commits op je
