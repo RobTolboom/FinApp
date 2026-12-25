@@ -475,10 +475,13 @@ class Download(Base):
         def full(*a, **k):
             raise OSError(errno.ENOSPC, "No space left on device")
 
-        with mock.patch.object(app, "copy_db", full):
+        with mock.patch.object(app, "copy_db", full), mock.patch.object(app.ErrorLog, "_stderr") as err:
             status, _, body = self.get(port)
         self.assertEqual(status, 500)
-        self.assertIn("No space left on device", json.loads(body)["error"])
+        # vaste woorden in het antwoord; de technische tekst alleen op stderr
+        self.assertIn("(de schijf is vol)", json.loads(body)["error"])
+        self.assertNotIn("No space left", json.loads(body)["error"])
+        self.assertIn("No space left on device", err.call_args[0][0])
         self.assertEqual(self.leftovers(), [])
         with mock.patch.object(app.tempfile, "mkstemp", full):
             status, _, body = self.get(port)
@@ -632,6 +635,9 @@ class RestoreBase(Base):
         quiet = mock.patch("builtins.print")      # de regel "Back-up teruggezet uit ..."
         self.print = quiet.start()
         self.addCleanup(quiet.stop)
+        stderr = mock.patch.object(app.ErrorLog, "_stderr")     # de technische oorzaak (_cause)
+        self.stderr = stderr.start()
+        self.addCleanup(stderr.stop)
 
     def backup(self, *sql, **kw):
         path = os.path.join(self.other, BACKUP_NAME)
@@ -816,7 +822,8 @@ class Controle(RestoreBase):
 
         with mock.patch.object(app, "MIGRATIONS", [app._migrate_1, broken]):
             status, res = self.check(self.backup(version=1))
-        self.assertEqual((status, res["error"]), (400, app.R_MIGRATE % (2, "IntegrityError: verzonnen fout")))
+        self.assertEqual((status, res["error"]), (400, app.R_MIGRATE % (2, "de database is onleesbaar")))
+        self.assertIn("IntegrityError: verzonnen fout", self.stderr.call_args[0][0])
         self.assertUnchanged()
 
     def test_termijn_van_de_controle(self):
@@ -1053,12 +1060,12 @@ class Bevestigen(RestoreBase):
             return real_open(path, *a, **k)
 
         no_link = OSError(errno.EPERM, "Operation not permitted")
-        cases = [("schijf vol", [mock.patch.object(app, "copy_db", full)], "OSError: [Errno 28] No space left on device"),
+        cases = [("schijf vol", [mock.patch.object(app, "copy_db", full)], "de schijf is vol"),
                  ("geen link en geen reservering", [mock.patch.object(app.os, "link", side_effect=no_link),
                                                     mock.patch.object(app.os, "open", no_reservation)],
-                  "PermissionError: [Errno 13] Permission denied"),
+                  "geen schrijfrechten in de map van de database"),
                  ("fsync mislukt", [mock.patch.object(app.os, "fsync", side_effect=OSError(errno.EIO, "I/O error"))],
-                  "OSError: [Errno 5] I/O error")]
+                  "een onverwachte fout")]
         for label, patches, cause in cases:
             with self.subTest(label):
                 token = self.checked()
@@ -1206,7 +1213,7 @@ class Bevestigen(RestoreBase):
                     text = app.R_UNCERTAIN if reason == "restore_uncertain" else app.R_REPLACED
                     self.assertEqual(res, {"reason": reason, "backup_path": res["backup_path"],
                                            "backup_size": os.path.getsize(res["backup_path"]),
-                                           "error": text % ("OperationalError: verzonnen", res["backup_path"],
+                                           "error": text % ("de database is onleesbaar", res["backup_path"],
                                                             app._mb(res["backup_size"])) + app.R_AGAIN})
                 self.assertEqual(dump(os.path.join(self.dir.name, self.copies()[0])), self.before)
                 self.assertFalse(self.store.restoring.is_set())

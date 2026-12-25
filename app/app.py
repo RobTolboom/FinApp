@@ -875,8 +875,8 @@ class Store:
             if isinstance(cause, TimeoutError):
                 raise BackupFout(BUSY_MESSAGE) from e
             raise BackupFout(
-                "De back-up kon niet worden gemaakt (%s: %s). Controleer de schijfruimte en de schrijfrechten "
-                "op %s." % (type(cause).__name__, cause, self.path.parent)) from e
+                "De back-up kon niet worden gemaakt (%s). Controleer de schijfruimte en de schrijfrechten "
+                "op %s." % (_cause(cause), self.path.parent)) from e
         except BaseException:
             if tmp is not None:
                 remove_tmp(tmp)
@@ -1898,11 +1898,18 @@ class RestoreFout(Exception):
 
 
 def _cause(e):
-    """De technische oorzaak tussen haakjes in een melding."""
+    """De oorzaak tussen haakjes in een melding, in vaste woorden: geen
+    Python-fout of pad in een antwoord. De technische tekst gaat naar stderr."""
     e = e.cause if isinstance(e, (CopyFout, MigratieFout)) else e
-    if isinstance(e, TimeoutError):
+    ErrorLog._stderr("FinApp: back-up of terugzetten: %s: %s" % (type(e).__name__, e))
+    text, no = str(e).lower(), getattr(e, "errno", None)
+    if isinstance(e, TimeoutError) or "locked" in text or "busy" in text:
         return "de database bleef te lang bezet"
-    return "%s: %s" % (type(e).__name__, e)
+    if no in (errno.ENOSPC, errno.EDQUOT) or "disk is full" in text:
+        return "de schijf is vol"
+    if no in (errno.EACCES, errno.EPERM, errno.EROFS) or "readonly" in text:
+        return "geen schrijfrechten in de map van de database"
+    return "de database is onleesbaar" if isinstance(e, sqlite3.DatabaseError) else "een onverwachte fout"
 
 
 def _mb(n):
@@ -2311,9 +2318,9 @@ class Restorer:
         where = {"backup_path": str(backup), "backup_size": size}
 
         def after(text, reason, e):         # vervangen of misschien vervangen: met pad en grootte
-            self._log(text % (_cause(e), backup, _mb(size)))
-            return RestoreFout(text % (_cause(e), backup, _mb(size)) + (R_AGAIN if size < RESTORE_MAX_UPLOAD else ""),
-                               500, reason=reason, **where)
+            msg = text % (_cause(e), backup, _mb(size))
+            self._log(msg)
+            return RestoreFout(msg + (R_AGAIN if size <= RESTORE_MAX_UPLOAD else ""), 500, reason=reason, **where)
 
         try:
             copy_db(p["path"], db, store.clock() + COPY_DEADLINE, clock=store.clock)
