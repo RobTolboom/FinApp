@@ -320,6 +320,20 @@ class Terugboeking(unittest.TestCase):
         self.assertEqual(t["uid"], "bank:" + parsers._hash(IBAN, "2026-03-05", 10000, "Waterbedrijf Voorbeeld",
                                                            "Termijn maart", "E9"))
 
+    def test_uid_van_incasso_na_een_eerdere_terugboeking(self):
+        # Eenmalig gevolg van #127. Vóór de reparatie had een terugboeking
+        # hetzelfde negatieve bedrag als de incasso, en dus dezelfde
+        # hash-invoer: de tweede in het bestand kreeg een volgnummer. Staat de
+        # terugboeking vóór de incasso, dan kreeg de incasso de uid met
+        # volgnummer 2. Nu verschilt het bedrag en krijgt elk de gewone uid;
+        # de uid van de incasso verandert daardoor ook.
+        terug, heen = parse(doc([self.incasso("CRDT", self.RVSL), self.incasso("DBIT")]))
+        k = parsers._hash(IBAN, "2026-03-05", -10000, "Waterbedrijf Voorbeeld", "Termijn maart", "E9")
+        self.assertEqual(heen["uid"], "bank:" + k)
+        self.assertNotEqual(heen["uid"], "bank:" + parsers._hash(k, 2))   # de uid van vóór #127
+        self.assertEqual(terug["uid"], "bank:" + parsers._hash(IBAN, "2026-03-05", 10000, "Waterbedrijf Voorbeeld",
+                                                               "Termijn maart", "E9"))
+
     def test_incasso_en_terugboeking_vallen_tegen_elkaar_weg(self):
         heen, terug = parse(doc([self.incasso("DBIT"), self.incasso("CRDT", self.RVSL)]))
         self.assertEqual(heen["amount"] + terug["amount"], 0)
@@ -339,6 +353,17 @@ class Terugboeking(unittest.TestCase):
                          [("Winkel A", 1000), ("Winkel B", 2000)])
         self.assertEqual([a["amount"] + b["amount"] for a, b in zip(heen, terug)], [0, 0])
         self.assertEqual([t["merchant_key"] for t in heen], [t["merchant_key"] for t in terug])
+
+    def test_verzamelboeking_met_terugboeking_en_onderdeel_met_eigen_teken(self):
+        # Oorspronkelijk: per saldo € 10 af, waarvan € 30 af aan Winkel A en
+        # € 20 bij van Klant B. De terugboeking draait elk onderdeel om.
+        heen = parse(batch("10.00", [part("Winkel A", "30.00", "E1", "amt", ind="DBIT", dbtr="Rekeninghouder Demo"),
+                                     part("Rekeninghouder Demo", "20.00", "E2", "amt", ind="CRDT", dbtr="Klant B")]))
+        terug = parse(batch("10.00", [part("Winkel A", "30.00", "E1", "amt", ind="CRDT", dbtr="Rekeninghouder Demo"),
+                                      part("Rekeninghouder Demo", "20.00", "E2", "amt", ind="DBIT", dbtr="Klant B")],
+                            ind="CRDT", extra=self.RVSL))
+        self.assertEqual([(t["counterparty"], t["amount"]) for t in heen], [("Winkel A", -3000), ("Klant B", 2000)])
+        self.assertEqual([(t["counterparty"], t["amount"]) for t in terug], [("Winkel A", 3000), ("Klant B", -2000)])
 
 
 class Amounts(unittest.TestCase):
