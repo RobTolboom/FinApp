@@ -2959,24 +2959,19 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             # de controles komt, ook bij een fout of als er niets geschreven
             # is, en vóórdat het antwoord teruggaat. Zo krijgt een GET die de
             # browser daarna doet altijd de wijziging.
-            # elk POST dat iets kan wijzigen, telt mee in de revisie (#17)
             # Een ander generatietoken komt van een pagina van vóór een
-            # terugzetting of herstart: niet uitvoeren. begin_write vergelijkt
-            # het in dezelfde meting als generatie en vlag.
-            counted = path in POST_ROUTES and path != ERRORS_ROUTE
+            # terugzetting of herstart: niet uitvoeren (#17). Een schrijfactie
+            # vergelijkt het in _post, in begin_write.
             token = self.headers.get("X-FinApp-Generation")
-            if counted:
-                current = store.begin_write(token)
-            else:
-                current = path not in RESTORE_ROUTES or token is None or token == store.gen_token
+            self._writing = False
             try:
-                if not current:
+                if path in RESTORE_ROUTES and not (token is None or token == store.gen_token):
                     self.close_connection = True            # de body blijft ongelezen
                     res = (409, {"error": R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
                 else:
                     res = self._restore(path) if path in RESTORE_ROUTES else self._post(path)
             finally:
-                if counted:
+                if self._writing:
                     store.end_write()
                 cache.invalidate()
             return None if res is None else self._prepare(*res)
@@ -3087,6 +3082,13 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     return None
                 if refused:
                     return refused
+                # elk POST dat iets kan wijzigen, telt mee in de revisie (#17),
+                # pas als de body binnen is: een half verstuurd verzoek houdt
+                # een terugzetting dan niet tegen
+                if path != ERRORS_ROUTE:
+                    self._writing = True
+                    if not store.begin_write(self.headers.get("X-FinApp-Generation")):
+                        return (409, {"error": R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
                 if path == "/api/import":
                     fname = unquote(self.headers.get("X-Filename") or "upload")
                     return (200, store.import_file(fname, raw))

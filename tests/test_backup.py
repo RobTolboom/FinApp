@@ -1264,6 +1264,17 @@ class Bevestigen(RestoreBase):
         self.assertEqual(self.confirm(b), (400, {"error": app.R_EXPIRED}))
         self.assertUnchanged()
 
+    def test_half_verstuurd_verzoek_houdt_niets_tegen(self):
+        """Een POST waarvan de body niet compleet aankomt, telt niet mee: bevestigen lukt meteen."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=WAIT)
+        self.addCleanup(s.close)
+        s.sendall(self.head("/api/labels", "Content-Length: 100", "X-FinApp-Generation: " + self.store.gen_token)
+                  + b'{"action": "add",')
+        time.sleep(0.2)                         # de server leest de body
+        status, res = self.restore(self.backup())
+        self.assertEqual(status, 200, res)
+        self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
+
     def test_generatietoken(self):
         """Een POST van een pagina van vóór de terugzetting wordt niet uitgevoerd."""
         def token():
