@@ -95,6 +95,33 @@ class CamtDatum(unittest.TestCase):
         self.assertEqual([s["date"] for s in parsers.camt_balances(doc(bad + [good]))], ["2026-03-31"])
 
 
+def amex(*rows):
+    return ("Datum,Omschrijving,Bedrag\n" + "".join(r + "\n" for r in rows)).encode()
+
+
+class AmexZonderBedrag(unittest.TestCase):
+    def test_regel_zonder_bedrag_geweigerd(self):
+        for row in ("01/05/2026,WINKEL VOORBEELD,", "01/05/2026,WINKEL VOORBEELD", '01/05/2026,WINKEL VOORBEELD," "',
+                    '01/05/2026,WINKEL VOORBEELD,"\u20ac"', '01/05/2026,WINKEL VOORBEELD,"\u20ac\u00a0"'):
+            with self.subTest(row=row):
+                with self.assertRaises(parsers.ImportFout) as cm:
+                    parsers.parse_amex_csv(amex('01/04/2026,CAFE VOORBEELD,"12,50"', row))
+                self.assertEqual(str(cm.exception), "Regel 3 heeft geen bedrag; het bestand is niet geïmporteerd.")
+
+    def test_bedrag_nul_mag(self):
+        (t,) = parsers.parse_amex_csv(amex('01/05/2026,WINKEL VOORBEELD,"0,00"'))
+        self.assertEqual(t["amount"], 0)
+
+    def test_regel_zonder_datum_blijft_overgeslagen(self):
+        (t,) = parsers.parse_amex_csv(amex(",LEGE REGEL,", '01/05/2026,WINKEL VOORBEELD,"1,00"'))
+        self.assertEqual(t["date"], "2026-01-05")
+
+    def test_jaartal_buiten_de_grenzen(self):
+        with self.assertRaises(parsers.ImportFout) as cm:
+            parsers.parse_amex_csv(amex('01/05/0099,WINKEL VOORBEELD,"1,00"'))
+        self.assertIn("ligt niet tussen 1900 en 2200", str(cm.exception))
+
+
 class Invoer(HttpBase):
     """Via de API: een 400 met een melding, en er verandert niets."""
 
@@ -144,8 +171,11 @@ class Invoer(HttpBase):
         self.assertEqual(self.table("mortgage_parts", "mortgage_rates", "mortgage_corrections"), before)
 
     def test_import_slaat_niets_op(self):
-        raw = doc([ntry(), ntry(date="<BookgDt><Dt>2026-02-30</Dt></BookgDt>")])
-        self.assertIn("boekdatum", self.bad("/api/import", raw=raw))
+        for raw, msg in ((amex('01/04/2026,CAFE VOORBEELD,"12,50"', "01/05/2026,WINKEL VOORBEELD,"),
+                          "Regel 3 heeft geen bedrag"),
+                         (doc([ntry(), ntry(date="<BookgDt><Dt>2026-02-30</Dt></BookgDt>")]), "boekdatum")):
+            with self.subTest(msg=msg):
+                self.assertIn(msg, self.bad("/api/import", raw=raw))
         self.assertEqual(self.table("imports", "balances")["imports"], [])
         self.assertEqual([t[0] for t in self.table("transactions")["transactions"]], ["t1"])
 

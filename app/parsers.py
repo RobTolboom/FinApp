@@ -443,20 +443,27 @@ def _parse_amex_csv(data):
     if len(rows) != len(old_rows):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
     # met het regelnummer voor meldingen: de kopregel is regel 1
-    pairs = [(row, old) for row, old in zip(rows, old_rows) if row.get("Datum")]
-    slash_format = _amex_date_format(row["Datum"].strip() for row, _ in pairs)
+    pairs = [(n, row, old) for n, (row, old) in enumerate(zip(rows, old_rows), 2) if row.get("Datum")]
+    slash_format = _amex_date_format(row["Datum"].strip() for _, row, _ in pairs)
     refs = {}
-    for _, old in pairs:
+    for _, _, old in pairs:
         r = (old.get("Referentie") or "").strip().strip("'\"")
         refs[r] = refs.get(r, 0) + 1
     txs = []
     seen = {}
-    for row, old in pairs:
+    for n, row, old in pairs:
         datum = row["Datum"].strip()
         try:
-            date = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date().isoformat()
+            day = datetime.strptime(datum, slash_format if "/" in datum else "%d-%m-%Y").date()
         except ValueError:
             raise ImportFout("Datum '%s' is niet te lezen; het bestand is niet geïmporteerd." % datum)
+        if not DATE_MIN <= day <= DATE_MAX:
+            raise ImportFout("Datum '%s' ligt niet tussen %s en %s; het bestand is niet geïmporteerd."
+                             % (datum, DATE_MIN.year, DATE_MAX.year))
+        date = day.isoformat()
+        # Een regel zonder bedrag is geen € 0 (#124); een expliciet 0,00 mag wel.
+        if not (row.get("Bedrag") or "").replace("€", "").strip():
+            raise ImportFout("Regel %d heeft geen bedrag; het bestand is niet geïmporteerd." % n)
         # Amex: positief = uitgave, negatief = betaling/creditering
         cents = -_amount(row.get("Bedrag"))
         desc = (row.get("Omschrijving") or "").strip()
