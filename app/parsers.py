@@ -196,9 +196,13 @@ def parse_camt053(data):
         return (x.text or "").strip() if x is not None and x.text else ""
 
     def camt_date(el, path):
-        """Datum uit Dt, of het datumdeel van DtTm als de bank een tijdstip meelevert."""
+        """Datum uit Dt, of het datumdeel van DtTm als de bank een tijdstip
+        meelevert. "" als er niets in de vorm van een datum staat; None als het
+        datumdeel die vorm heeft maar geen geldige datum is (#124)."""
         d = t(el, path + "/c:Dt") or t(el, path + "/c:DtTm")[:10]
-        return d[:10] if _ISO_DATE_RE.match(d) else ""
+        if not _ISO_DATE_RE.match(d):
+            return ""
+        return d[:10] if valid_date(d[:10]) else None
 
     def part_cents(det, entry_sign, entry_cents):
         """Eigen bedrag in centen van één onderdeel van een verzamelboeking, met
@@ -241,7 +245,11 @@ def parse_camt053(data):
             if sign == "DBIT":
                 cents = -cents
             reversal = t(ntry, "c:RvslInd") in ("true", "1")   # xs:boolean
-            bookdate = camt_date(ntry, "c:BookgDt") or camt_date(ntry, "c:ValDt")
+            # Alleen zonder boekdatum de valutadatum: een onmogelijke boekdatum
+            # weigeren we, zodat de uid (met bookdate) niet ongemerkt verandert (#124).
+            bookdate = camt_date(ntry, "c:BookgDt")
+            if bookdate == "":
+                bookdate = camt_date(ntry, "c:ValDt")
             if not bookdate:
                 raise ImportFout("Een boeking op rekening %s heeft geen leesbare boekdatum; "
                                  "dit afschrift is niet geïmporteerd." % (iban or "zonder IBAN"))
@@ -281,8 +289,9 @@ def parse_camt053(data):
                     description = ("%s  Betalingskenmerk %s" % (rmt, ref)).strip()
 
                 # Werkelijke transactiedatum bij pinbetalingen
+                # (niet in de uid); een onmogelijke DD:-datum wordt de boekdatum (#124)
                 dd = _DD_RE.search(rmt)
-                date = dd.group(1) if dd else bookdate
+                date = dd.group(1) if dd and valid_date(dd.group(1)) else bookdate
 
                 tx_type = _VL_CODES.get(code, "")
                 if not tx_type:
@@ -517,6 +526,8 @@ def camt_balances(data):
                 if el is not None and _ISO_DATE_RE.match((el.text or "").strip()):
                     day = el.text.strip()[:10]
                     break
+            if not valid_date(day):     # ook een onmogelijke datum (#124)
+                day = ""
             # Een saldo is alleen een ijkpunt: is het niet te lezen of niet in
             # euro, dan slaan we het over en gaan de boekingen gewoon door.
             if not kind or not day or amt is None or (amt.get("Ccy") or "EUR").upper() != "EUR":

@@ -15,6 +15,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 
 import parsers  # noqa: E402
+from test_camt import doc, ntry  # noqa: E402
 from test_invoer import PART, HttpBase  # noqa: E402
 
 # Wat vóór #124 wel werd aangenomen (vanaf Python 3.11 of altijd), en nu niet
@@ -41,6 +42,57 @@ class StrikteDatum(unittest.TestCase):
             with self.subTest(s=s):
                 self.assertIsNotNone(parsers.strict_date(s))
                 self.assertFalse(parsers.valid_date(s))
+
+
+def parse(*ntrys):
+    return parsers.parse_camt053(doc(list(ntrys)))
+
+
+PIN = "<RmtInf><Ustrd>BEA Nr:AB12CD   Winkel Voorbeeld,PAS999 DD: %s</Ustrd></RmtInf>"
+
+
+class CamtDatum(unittest.TestCase):
+    # uid en datum zoals de parser van vóór #124 ze gaf: byte voor byte gelijk
+    BEFORE = [
+        ("<BookgDt><Dt>2026-03-05</Dt></BookgDt>", "", "bank:9658600c21b30ae732eb", "2026-03-05"),
+        ("<BookgDt><Dt>2026-03-05+01:00</Dt></BookgDt>", "", "bank:9658600c21b30ae732eb", "2026-03-05"),
+        ("<BookgDt><DtTm>2026-03-05T14:22:10+01:00</DtTm></BookgDt>", "", "bank:9658600c21b30ae732eb", "2026-03-05"),
+        ("<ValDt><DtTm>2026-03-06T00:00:00</DtTm></ValDt>", "", "bank:77fabf29fef0825f731d", "2026-03-06"),
+        # een boekdatum die niet op een datum lijkt: zoals altijd de valutadatum
+        ("<BookgDt><Dt>5 maart</Dt></BookgDt><ValDt><Dt>2026-03-06</Dt></ValDt>", "",
+         "bank:77fabf29fef0825f731d", "2026-03-06"),
+        ("<BookgDt><Dt>2026-03-05</Dt></BookgDt>", PIN % "2026-03-02", "bank:c362587446b0a6194c18", "2026-03-02"),
+    ]
+
+    def test_uids_ongewijzigd(self):
+        for when, rmt, uid, day in self.BEFORE:
+            with self.subTest(when=when, rmt=rmt):
+                (t,) = parse(ntry(date=when, rmtinf=rmt) if rmt else ntry(date=when))
+                self.assertEqual((t["uid"], t["date"]), (uid, day))
+
+    def test_onmogelijke_boekdatum_geweigerd(self):
+        """Geen terugval op de valutadatum: dan zou de uid veranderen."""
+        for d in ["2026-02-30", "1899-12-31", "\uff12\uff10\uff12\uff16-\uff10\uff13-\uff10\uff15"]:
+            for when in ("<BookgDt><Dt>%s</Dt></BookgDt><ValDt><Dt>2026-03-06</Dt></ValDt>" % d,
+                         "<BookgDt><DtTm>%sT10:00:00+01:00</DtTm></BookgDt>" % d,
+                         "<ValDt><Dt>%s</Dt></ValDt>" % d):
+                with self.subTest(when=when):
+                    with self.assertRaises(parsers.ImportFout) as cm:
+                        parse(ntry(), ntry(date=when))
+                    self.assertIn("boekdatum", str(cm.exception))
+
+    def test_onmogelijke_pindatum_wordt_de_boekdatum(self):
+        (t,) = parse(ntry(rmtinf=PIN % "2026-02-30"))
+        self.assertEqual((t["uid"], t["date"]), ("bank:594f0cd398b227db9f53", "2026-03-05"))
+
+    BAL = ('<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">10.00</Amt>'
+           "<CdtDbtInd>CRDT</CdtDbtInd><Dt>%s</Dt></Bal>")
+
+    def test_saldo_met_onmogelijke_datum_overgeslagen(self):
+        bad = [self.BAL % "<Dt>2026-02-30</Dt>", self.BAL % "<DtTm>2026-02-30T23:59:59+01:00</DtTm>",
+               self.BAL % "<Dt>2201-01-01</Dt>"]
+        good = self.BAL % "<DtTm>2026-03-31T23:59:59+01:00</DtTm>"
+        self.assertEqual([s["date"] for s in parsers.camt_balances(doc(bad + [good]))], ["2026-03-31"])
 
 
 class Invoer(HttpBase):
@@ -90,6 +142,12 @@ class Invoer(HttpBase):
                 with self.subTest(body=body):
                     self.assertTrue(self.bad("/api/mortgage", body).endswith("is geen geldige datum"))
         self.assertEqual(self.table("mortgage_parts", "mortgage_rates", "mortgage_corrections"), before)
+
+    def test_import_slaat_niets_op(self):
+        raw = doc([ntry(), ntry(date="<BookgDt><Dt>2026-02-30</Dt></BookgDt>")])
+        self.assertIn("boekdatum", self.bad("/api/import", raw=raw))
+        self.assertEqual(self.table("imports", "balances")["imports"], [])
+        self.assertEqual([t[0] for t in self.table("transactions")["transactions"]], ["t1"])
 
 
 if __name__ == "__main__":
