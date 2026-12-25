@@ -100,7 +100,7 @@ class Referentie(unittest.TestCase):
     def test_unieke_referentie_houdt_haar_uid(self):
         txs = parse([("03/15/2026", "12,50"), ("03/16/2026", "7,00"), ("03/17/2026", "1,00")])
         self.assertEqual([t["uid"] for t in txs], ["amex:REF0000", "amex:REF0001", "amex:REF0002"])
-        self.assertFalse(any("ref_uid" in t for t in txs))
+        self.assertEqual([t["ref_uid"] for t in txs], [t["uid"] for t in txs])
 
     def test_voorbeeld_uit_het_issue(self):
         self.assertEqual(self.importeer(self.VOORBEELD), (2, 0))
@@ -136,6 +136,50 @@ class Referentie(unittest.TestCase):
         # € 10 staat niet meer in de nieuwe export, € 40 is nieuw
         self.assertEqual(self.importeer(regels(("40,00", "REF1"), ("25,00", "REF1"))), (1, 1))
         self.assertEqual(sorted(self.database().values()), [-4000, -2500, -1000])
+
+    def test_andere_volgorde_met_alleen_een_ander_kaartlid(self):
+        def export(*kaartleden):
+            return ("Datum,Omschrijving,Kaartlid,Bedrag,Referentie\n" + "".join(
+                "01/05/2026,CAFE VOORBEELD,%s,\"10,00\",'REF1'\n" % k for k in kaartleden)).encode()
+        self.assertEqual(self.importeer(export("DEMO EEN", "DEMO TWEE")), (2, 0))
+        self.assertEqual(self.importeer(export("DEMO TWEE", "DEMO EEN")), (0, 2))
+        self.assertEqual(sorted(self.database().values()), [-1000, -1000])
+
+    def test_eerder_gedeelde_referentie_nu_uniek_met_nieuw_bedrag(self):
+        self.importeer(regels(("10,00", "REF1"), ("25,00", "REF1")))
+        self.assertEqual(self.importeer(regels(("40,00", "REF1"))), (1, 0))
+        self.assertEqual(sorted(self.database().values()), [-4000, -2500, -1000])
+
+    def test_oude_beschadigde_omschrijving_wordt_herkend(self):
+        import sqlite3
+        def export(*bedragen):
+            return ("Datum,Omschrijving,Bedrag,Referentie\n" + "".join(
+                "01/05/2026,CAFÉ VOORBEELD,\"%s\",'REF1'\n" % b for b in bedragen)).encode("cp1252")
+        # zoals de parser van vóór #130 het opsloeg: amex:REF1 met CAF + vervangteken
+        self.importeer(export("10,00"))
+        c = sqlite3.connect(self.path)
+        c.execute("UPDATE transactions SET description=? WHERE uid='amex:REF1'", ("CAF\ufffd VOORBEELD",))
+        c.commit()
+        c.close()
+        self.assertEqual(self.importeer(export("25,00", "10,00")), (1, 1))
+        db = self.database()
+        self.assertEqual(sorted(db.values()), [-2500, -1000])
+        self.assertEqual(db["amex:REF1"], -1000)
+
+    def test_herimport_van_windows_1252_bestand(self):
+        import sqlite3
+        data = ("Datum,Omschrijving,Kaartlid,Bedrag,Referentie\n"
+                "01/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"10,00\",\n"
+                "01/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"10,00\",\n"
+                "02/05/2026,CRÈME VOORBEELD,DÉMO GEBRUIKER,\"7,50\",'REF2'\n"
+                "03/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"4,00\",'REF3'\n"
+                "03/05/2026,CAFÉ VOORBEELD,DÉMO GEBRUIKER,\"6,00\",'REF3'\n").encode("cp1252")
+        self.assertEqual(self.importeer(data), (5, 0))
+        self.assertEqual(self.importeer(data), (0, 5))
+        c = sqlite3.connect(self.path)
+        teksten = c.execute("SELECT description || counterparty || cardholder FROM transactions").fetchall()
+        c.close()
+        self.assertFalse(any("\ufffd" in t for (t,) in teksten))
 
 
 class Codering(unittest.TestCase):

@@ -428,19 +428,19 @@ def _parse_amex_csv(data):
             foreign = "%s %s" % (fm.group(1), fm.group(2).strip())
         old_ref = (old.get("Referentie") or "").strip().strip("'\"")
         old_desc = (old.get("Omschrijving") or "").strip()
-        ref_uid = ""
-        if old_ref and refs[old_ref] == 1:
-            uid = "amex:" + old_ref
-        else:
-            # Zonder referentie, of met een referentie die in dit bestand vaker
-            # voorkomt (#130): een uid uit de inhoud, met een volgnummer bij een
-            # helemaal gelijke regel. Welke regel amex:REF krijgt, beslist
-            # Store.import_file aan de hand van de database (ref_uid).
-            parts = (date, cents, old_desc, old.get("Kaartlid"))
-            k = _hash(old_ref, *parts) if old_ref else _hash(*parts)
-            seen[k] = seen.get(k, 0) + 1
-            uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
-            ref_uid = "amex:" + old_ref if old_ref else ""
+        # Een uid uit de inhoud, met een volgnummer bij een helemaal gelijke
+        # regel. Met een referentie geldt die als content_uid; welke uid de
+        # regel krijgt, beslist Store.import_file aan de hand van de database
+        # (#130). Hier: amex:REF als de referentie in dit bestand uniek is.
+        parts = (date, cents, old_desc, old.get("Kaartlid"))
+        k = _hash(old_ref, *parts) if old_ref else _hash(*parts)
+        seen[k] = seen.get(k, 0) + 1
+        uid = "amex:" + (k if seen[k] == 1 else _hash(k, seen[k]))
+        extra_keys = {}
+        if old_ref:
+            extra_keys = {"ref_uid": "amex:" + old_ref, "content_uid": uid, "legacy_desc": old_desc}
+            if refs[old_ref] == 1:
+                uid = "amex:" + old_ref
         txs.append(_tx(
             uid=uid, source="amex", account=(row.get("Rekening #") or "").strip(),
             date=date, amount=cents, counterparty=(normalize_name(merchant) or merchant).title(),
@@ -449,8 +449,7 @@ def _parse_amex_csv(data):
             foreign=foreign, merchant_key=normalize_name(merchant) or "ONBEKEND",
             country=(row.get("Land") or "").strip().upper(),
         ))
-        if ref_uid:
-            txs[-1]["ref_uid"] = ref_uid
+        txs[-1].update(extra_keys)
     if not txs:
         raise ImportFout("Geen transacties gevonden in dit CSV-bestand.")
     return txs

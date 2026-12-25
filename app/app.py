@@ -1490,21 +1490,26 @@ class Store:
         txs = parsers.detect_and_parse(filename, blob)
         bals = parsers.camt_balances(blob) if txs and txs[0]["source"] == "bank" else []
         with self.lock, self.conn() as c:
-            # Een referentie die vaker in het bestand staat (#130): de regel die
-            # inhoudelijk gelijk is aan de bestaande ref_uid krijgt die uid weer,
-            # de rest houdt de uid uit de inhoud. Is de ref_uid nieuw, dan krijgt
-            # de eerste regel hem; de volgorde van een latere export telt dan niet.
-            groups = {}
+            # Een regel met een referentie (#130): de database beslist welke uid
+            # hij krijgt, in de volgorde van het bestand. Eerst de uid uit de
+            # inhoud als die er al staat; dan ref_uid als die bij deze regel
+            # past of nog vrij is; anders de uid uit de inhoud.
+            def stored(uid):
+                return c.execute("SELECT date, amount, description FROM transactions WHERE uid=?",
+                                 (uid,)).fetchone()
+            claimed = set()
             for t in txs:
-                if t.get("ref_uid"):
-                    groups.setdefault(t["ref_uid"], []).append(t)
-            for ref_uid, group in groups.items():
-                old = c.execute("SELECT date, amount, description FROM transactions WHERE uid=?",
-                                (ref_uid,)).fetchone()
-                match = [t for t in group if old is None
-                         or (t["date"], t["amount"], t["description"]) == tuple(old)]
-                if match:
-                    match[0]["uid"] = ref_uid
+                ref_uid = t.get("ref_uid")
+                if not ref_uid:
+                    continue
+                old = stored(ref_uid)
+                fits = old is None or (old[0] == t["date"] and old[1] == t["amount"]
+                                       and old[2] in (t["description"], t["legacy_desc"]))
+                if fits and ref_uid not in claimed and stored(t["content_uid"]) is None:
+                    t["uid"] = ref_uid
+                    claimed.add(ref_uid)
+                else:
+                    t["uid"] = t["content_uid"]
             for b in bals:
                 c.execute("INSERT OR REPLACE INTO balances VALUES (?,?,?,?)",
                           (b["account"], b["date"], b["kind"], b["amount"]))
