@@ -369,8 +369,25 @@ def parse_amex_csv(data):
         raise ImportFout("Dit CSV-bestand kon niet worden gelezen; het bestand is niet geïmporteerd.")
 
 
+def _decode_csv(data):
+    """Strikt UTF-8, anders Windows-1252: Excel bewaart een CSV vaak zo (#130).
+    Lukt geen van beide, dan een melding in plaats van stil vervangen tekens."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ImportFout("Dit CSV-bestand heeft een onbekende tekencodering; bewaar het als UTF-8 "
+                         "en probeer het opnieuw. Het bestand is niet geïmporteerd.")
+    if "\ufffd" in text:
+        raise ImportFout("Dit CSV-bestand bevat beschadigde tekens (�); het bestand is niet geïmporteerd.")
+    return text
+
+
 def _parse_amex_csv(data):
-    text = data.decode("utf-8-sig", errors="replace")
+    text = _decode_csv(data)
     reader = csv.DictReader(io.StringIO(text))
     fields = [f.strip() for f in (reader.fieldnames or [])]
     reader.fieldnames = fields

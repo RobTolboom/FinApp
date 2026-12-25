@@ -99,6 +99,39 @@ class Referentie(unittest.TestCase):
         self.assertEqual((tweede["added"], tweede["duplicates"]), (0, 2))
 
 
+class Codering(unittest.TestCase):
+    """#130: geen stil vervangen van tekens die niet als UTF-8 te lezen zijn."""
+
+    def bestand(self, naam):
+        return "Datum,Omschrijving,Bedrag,Referentie\n01/05/2026,%s,\"10,00\",'REF1'\n" % naam
+
+    def test_utf8(self):
+        (t,) = parsers.parse_amex_csv(self.bestand("CAFÉ VOORBEELD").encode("utf-8"))
+        self.assertEqual(t["description"], "CAFÉ VOORBEELD")
+
+    def test_utf8_met_bom(self):
+        (t,) = parsers.parse_amex_csv(self.bestand("CAFÉ VOORBEELD").encode("utf-8-sig"))
+        self.assertEqual(t["description"], "CAFÉ VOORBEELD")
+        self.assertEqual(t["uid"], "amex:REF1")
+
+    def test_windows_1252(self):
+        (t,) = parsers.parse_amex_csv(self.bestand("CAFÉ VOORBEELD").encode("cp1252"))
+        self.assertEqual(t["description"], "CAFÉ VOORBEELD")
+        self.assertEqual(t["counterparty"], "Café Voorbeeld")
+
+    def test_onleesbare_bytes_geven_importfout(self):
+        # 0x81 bestaat niet in Windows-1252 en is geen geldige UTF-8
+        data = self.bestand("CAFE").encode("ascii").replace(b"CAFE", b"CAF\x81")
+        with self.assertRaises(parsers.ImportFout) as cm:
+            parsers.parse_amex_csv(data)
+        self.assertIn("tekencodering", str(cm.exception))
+
+    def test_vervangteken_in_bestand_geweigerd(self):
+        data = self.bestand("CAF\ufffd VOORBEELD").encode("utf-8")
+        with self.assertRaises(parsers.ImportFout):
+            parsers.parse_amex_csv(data)
+
+
 class Bedrag(unittest.TestCase):
     """#31: Nederlandse en Engelse notatie; bij twijfel weigeren."""
 
