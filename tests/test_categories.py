@@ -182,16 +182,46 @@ PLAN = {
 # toevoegt, verplaatst of opruimt, legt dat hier vast.
 # Nieuwe regels vóór het blok van oude regel i:
 EXTRA_BEFORE = {
+    20: [(r"HYPOTHE", "Huur & hypotheek", {"sign": "out"})],  # alleen afschrijvingen (#135)
     21: [(r"VATTENFALL INCHARGE", "Laden & tanken", {})],   # laadpas niet als energie
 }
 # Nieuwe alternatieven in het blok van oude regel i, met hun categorie:
 ADDED = {
+    6: {"VAKANTIEGELD": "Salaris"},                         # #135
     23: {"ZORGVERZEKER": "Zorgverzekering"},
+    27: {"MOTORVOERTUIGENBELASTING": "Auto & onderhoud"},   # #135
     29: {r"(GEMEENTE|GEM\. )[\s\S]*\b(AANSLAG|OZB|AFVALSTOFFEN|AFVALHEFFING|RIOOLHEFFING|RIOOLRECHT)": "Gemeentelijke belastingen"},
     35: {"SUPERCHARG": "Laden & tanken"},
 }
 # Bewust weggehaalde alternatieven: {(i, alternatief)}
-REMOVED = set()
+REMOVED = {
+    (20, "HYPOTHE"),    # staat nu als eigen regel in EXTRA_BEFORE[20] (#135)
+}
+# Bewust aangescherpte alternatieven: (i, oud alternatief) -> nieuw
+# alternatief, in hetzelfde blok en met dezelfde categorie. Vooral
+# woordgrenzen, zodat een korte naam niet midden in een woord past (#135).
+REPLACED = {
+    (21, "ESSENT"): r"\bESSENT\b",                          # niet ESSENTIALS
+    (23, "UNIVE"): r"\bUNIV[EÉ]\b",                         # niet UNIVERSITEIT; wel Univé
+    (23, "MOTORVOERTUIGEN"): r"MOTORVOERTUIGEN(?!BELASTING)",
+    (31, "PLEX"): r"\bPLEX\b",                              # niet SPORTCOMPLEX
+    (31, "TRAKT"): r"\bTRAKT\b",                            # niet TRAKTATIE
+    (31, "TROUW"): r"\bTROUW\b",                            # niet TROUWRINGEN
+    (32, "MELIA"): r"\bMELIA",                              # niet AMELIA
+    (32, "MELIÁ"): r"\bMELIÁ",
+    (32, "DIVERS"): r"\bDIVERS\b",                          # niet DIVERSE(N)
+    (32, "VAKANTIE"): r"VAKANTIE(?!GELD)",
+    (33, "UBER ?EATS"): r"\bUBER ?EATS",
+    (34, "ALDI"): r"\bALDI",                                # niet RINALDI; wel ALDI123
+    (34, "MARKET"): r"MARKET(?!ING|PLACE)",
+    (35, "ENGEN"): r"\bENGEN\d*\b",                         # niet TERUGBRENGEN
+    (36, "UBER(?! ?EATS)"): r"\bUBER(?! ?EATS)",            # niet HUBERT, AUBERGE
+    (40, "ZUIVER"): r"\bZUIVER\b",                          # niet ZUIVERINGSHEFFING
+    (40, "BEVER"): r"\bBEVER\d*\b",                         # niet BEVERS
+    (41, "LUSH"): r"\bLUSH\d*\b",                           # niet BLUSH
+    (42, "ACTION"): r"\bACTION\d*\b",                       # niet TRANSACTION
+    (42, "HEMA"): r"\bHEMA\d*\b",                           # niet SCHEMA, THEMA
+}
 
 
 # Na #95 mogen er regels en alternatieven bijkomen; een alternatief uit
@@ -279,6 +309,8 @@ class SplitTest(unittest.TestCase):
     def expected_rules(self):
         """De regels zoals ze na #95 horen te zijn: de oude regels verdeeld
         volgens PLAN, met de bewuste wijzigingen hierboven."""
+        olds = {(i, a) for i, r in enumerate(OLD_RULES) if r for a in split_top(r[0])}
+        self.assertLessEqual(set(REPLACED) | REMOVED, olds, "onbekend oud alternatief")
         out = []
         for i, old in enumerate(OLD_RULES):
             out += EXTRA_BEFORE.get(i, [])
@@ -289,7 +321,7 @@ class SplitTest(unittest.TestCase):
             by = {}
             for alt in split_top(pat):
                 if (i, alt) not in REMOVED:
-                    by.setdefault(over.get(alt, default), []).append(alt)
+                    by.setdefault(over.get(alt, default), []).append(REPLACED.get((i, alt), alt))
             for alt, c in ADDED.get(i, {}).items():
                 by.setdefault(c, []).append(alt)
             self.assertLessEqual(set(by), set(order or [default]), "regel %d" % i)
