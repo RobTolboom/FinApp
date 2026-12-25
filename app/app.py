@@ -1811,7 +1811,15 @@ NOT_NULL_COLUMNS = {"transactions": ("date", "amount"), "balances": ("amount",),
 DATE_COLUMNS = {"transactions": ("date",), "imports": ("date_from", "date_to"), "vacations": ("start", "end"),
                 "balances": ("date",), "valuations": ("date",), "mortgage_parts": ("start",),
                 "mortgage_rates": ("date",), "mortgage_corrections": ("date",)}
-_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+MAX_INT = 2 ** 53 - 1      # het grootste gehele getal dat JavaScript exact kent
+# Dezelfde grenzen als bij de invoer: (laagste, hoogste) of een SQL-voorwaarde
+# voor een fout. Een andere kolom met gehele getallen ligt tussen -MAX_INT en
+# MAX_INT, een id (de naam eindigt op id) tussen 0 en MAX_INT.
+VALUE_RULES = {("mortgage_parts", "term_months"): (Store.TERM_MONTHS_MIN, Store.TERM_MONTHS_MAX),
+               ("mortgage_parts", "rate"): (0, Store.RATE_MAX), ("mortgage_rates", "rate"): (0, Store.RATE_MAX),
+               ("mortgage_parts", "principal"): (1, MAX_INT), ("mortgage_corrections", "balance"): (0, MAX_INT),
+               ("labels", "color"): "%s NOT GLOB '#" + "[0-9a-fA-F]" * 6 + "'",
+               ("assets", "side"): "coalesce(%s NOT IN ('bezit', 'schuld'), 1)"}
 
 
 def _texts(v):
@@ -1828,7 +1836,8 @@ def _is(kind):
 
 SETTING_CHECKS = {"own_ibans": _texts, "own_names": _texts, "home_places": _texts, "never_learn": _texts,
                   "closed_accounts": _pairs, "renamed_categories": _pairs,
-                  "mortgage_split": _is(bool), "home_learn": _is(bool), "mortgage_match": _is(str)}
+                  "mortgage_split": _is(bool), "home_learn": _is(bool),
+                  "mortgage_match": lambda v: isinstance(v, str) and len(v) <= MORTGAGE_MATCH_MAX}
 
 # Authorizer per fase: (handelingen, PRAGMA's, functies); al het andere,
 # zoals ATTACH, triggers, views en virtuele tabellen, wordt geweigerd.
@@ -2060,25 +2069,30 @@ def _columns(new, work, table):
 
 
 def _check_values(c, table, cols):
-    """Waarden in de verse database, dus na de typeconversie van SQLite."""
+    """Waarden in de verse database, dus na de typeconversie van SQLite: type,
+    NOT NULL en de grenzen van VALUE_RULES."""
     nn = set(NOT_NULL_COLUMNS.get(table, ()))
     conds = []
     for name, aff, _ in cols:
-        allowed = _ALLOWED_TYPES.get(aff)
-        conds.append("sum(typeof(\"%s\") NOT IN (%s,'null'))" % (name, allowed) if allowed else "0")
-        conds.append("sum(\"%s\" IS NULL)" % name if name in nn else "0")
+        q, bad = '"%s"' % name, []
+        if aff in _ALLOWED_TYPES:
+            bad.append("typeof(%s) NOT IN (%s,'null')" % (q, _ALLOWED_TYPES[aff]))
+        if name in nn:
+            bad.append("%s IS NULL" % q)
+        rule = VALUE_RULES.get((table, name))
+        if rule is None and aff == "integer":
+            rule = (0 if name.endswith("id") else -MAX_INT, MAX_INT)
+        if rule is not None:
+            bad.append("%s NOT BETWEEN %d AND %d" % ((q,) + rule) if isinstance(rule, tuple) else rule % q)
+        conds.append("sum(coalesce(%s, 0))" % " OR ".join(bad) if bad else "0")
     if conds:
         row = c.execute('SELECT %s FROM "%s"' % (", ".join(conds), table)).fetchone()
         for i, (name, _, _) in enumerate(cols):
-            if row[2 * i] or row[2 * i + 1]:
+            if row[i]:
                 raise RestoreFout(R_UNREADABLE % ("ongeldige waarde in %s.%s" % (table, name)))
     for name in DATE_COLUMNS.get(table, ()):
         for (v,) in c.execute('SELECT "%s" FROM "%s" WHERE "%s" IS NOT NULL' % (name, table, name)):
-            try:
-                ok = bool(_DATE_RE.fullmatch(v)) and MORTGAGE_DATE_MIN <= date.fromisoformat(v) <= MORTGAGE_DATE_MAX
-            except ValueError:
-                ok = False
-            if not ok:
+            if not parsers.valid_date(v):
                 raise RestoreFout(R_UNREADABLE % ("ongeldige datum in %s.%s" % (table, name)))
 
 
@@ -2130,7 +2144,7 @@ def build_fresh(work, new, version, page_size, guard=None):
                 _check_values(n, t, cols)
             # tellers van AUTOINCREMENT: nooit lager dan in de back-up
             for name, seq in w.execute("SELECT name, seq FROM sqlite_sequence"):
-                if name in tables and not isinstance(seq, int):
+                if name in tables and not (isinstance(seq, int) and 0 <= seq <= MAX_INT):
                     raise RestoreFout(R_UNREADABLE % ("ongeldige teller voor %s" % name))
                 if name in tables and not n.execute("UPDATE sqlite_sequence SET seq=max(seq, ?) WHERE name=?",
                                                     (seq, name)).rowcount:

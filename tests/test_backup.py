@@ -827,6 +827,54 @@ class Controle(RestoreBase):
         # wat FinApp zelf maakt blijft geldig: letterlijke DEFAULT's, de eigen index, autoindexen
         self.assertEqual(self.check(self.backup())[0], 200)
 
+    def test_grenzen_zoals_bij_de_invoer(self):
+        b, big = self.backup, 2 ** 53
+        part = ("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
+                "VALUES ('Deel', %s, %s, %s, '2020-01-01', 'aflossingsvrij')")
+        unreadable = "De gegevens in dit bestand kan FinApp niet lezen (%s). Er is niets veranderd."
+        bad = unreadable % "ongeldige waarde in %s"
+        cases = [
+            # 10**12 maanden liet de leesproef eindeloos rekenen
+            ("looptijd enorm", part % (100000, 3, 10 ** 12), bad % "mortgage_parts.term_months"),
+            ("looptijd te kort", part % (100000, 3, 11), bad % "mortgage_parts.term_months"),
+            ("rente te hoog", part % (100000, 20.5, 360), bad % "mortgage_parts.rate"),
+            ("hoofdsom nul", part % (0, 3, 360), bad % "mortgage_parts.principal"),
+            ("rente negatief", "INSERT INTO mortgage_rates VALUES (1, '2026-01-01', -0.5)",
+             bad % "mortgage_rates.rate"),
+            ("restschuld negatief", "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', -1)",
+             bad % "mortgage_corrections.balance"),
+            ("labelkleur met CSS", "UPDATE labels SET color='red;background:url(x)'", bad % "labels.color"),
+            ("labelkleur te kort", "UPDATE labels SET color='#3a6fb'", bad % "labels.color"),
+            ("soort van een post", "INSERT INTO assets (name, side) VALUES ('Fiets', '<b>bezit</b>')",
+             bad % "assets.side"),
+            ("soort ontbreekt", "INSERT INTO assets (name) VALUES ('Fiets')", bad % "assets.side"),
+            ("bedrag te groot", "UPDATE transactions SET amount=%d WHERE uid='b1'" % big,
+             bad % "transactions.amount"),
+            ("waarde te klein", "INSERT INTO valuations VALUES (1, '2026-01-01', %d)" % -big, bad % "valuations.value"),
+            ("negatief id", "INSERT INTO vacations (id, name, start, end) VALUES (-1, 'x', '2026-01-01', '2026-01-02')",
+             bad % "vacations.id"),
+            ("teller op het maximum", "UPDATE sqlite_sequence SET seq=%d WHERE name='imports'" % (2 ** 63 - 1),
+             unreadable % "ongeldige teller voor imports"),
+            ("hypotheekpatroon te lang", "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 501),
+             unreadable % "instelling mortgage_match heeft een ongeldig type"),
+        ]
+        for label, sql, message in cases:
+            with self.subTest(label):
+                status, res = self.check(b(sql))
+                self.assertEqual((status, res["error"]), (400, message))
+                self.assertUnchanged()
+        # precies op de grenzen: geldig
+        status, res = self.check(b(part % (1, 0, 12), part % (big - 1, 20, 600),
+                                   "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', 0)",
+                                   "UPDATE labels SET color='#ABCdef'", "INSERT INTO assets (name, side) VALUES "
+                                   "('Fiets', 'bezit'), ('Lening', 'schuld')",
+                                   "UPDATE transactions SET amount=%d WHERE uid='b1'" % -(big - 1),
+                                   "UPDATE sqlite_sequence SET seq=%d WHERE name='imports'" % (big - 1),
+                                   "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 500)))
+        self.assertEqual(status, 200, res)
+        self.assertEqual(self.confirm(res["token"], "cancel"), (200, {"ok": True}))
+        self.assertUnchanged()
+
     def test_trigger_wordt_niet_uitgevoerd(self):
         # versie 1: _migrate_1 werkt transacties bij, wat de trigger zou
         # afvuren; het bestand wordt al bij het lezen geweigerd, vóór er een
