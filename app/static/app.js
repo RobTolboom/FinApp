@@ -1207,7 +1207,7 @@ function mortgagePanel() {
     ${form(edit)}
     ${parts.length ? `<h3>Maandtermijn splitsen</h3>
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
-      <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
+      <input type="checkbox" id="m-split" ${(S.mSettings ? S.mSettings.split : st.mortgage_split) ? "checked" : ""} style="margin-top:3px">
       <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
       Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.</span>
     </label>
@@ -1224,6 +1224,29 @@ function mortgagePanel() {
 // (of) en gewone tekens zoals - geven geen melding.
 function mortgageMatchNote(pattern) {
   return /[.*+?^${}()[\]\\]/.test(pattern || "");
+}
+
+/* Slaat het vinkje of de zoektekst voor de maandtermijn op (#139). Het
+   verzoek stuurt beide waarden; S.mSettings onthoudt per waarde de laatste
+   keuze, en de verzoeken lopen na elkaar (S.mQueue), zodat een ouder
+   verzoek een nieuwere keuze niet overschrijft. Zijn alle verzoeken klaar,
+   dan gelden weer de opgeslagen instellingen. */
+function saveMortgageSettings(change) {
+  const st = S.data.settings || {};
+  S.mSettings = Object.assign(S.mSettings || { split: !!st.mortgage_split, match: st.mortgage_match || "" }, change);
+  S.mPending = (S.mPending || 0) + 1;
+  const run = () => api("/api/mortgage", Object.assign({ action: "settings" }, S.mSettings));
+  const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (!--S.mPending) S.mSettings = undefined; });
+  S.mQueue = p.catch(() => {});
+  return p;
+}
+
+/* Na het opnieuw tekenen de focus terug op het vinkje, maar alleen als hij
+   daar nog stond (of nergens, op body); anders niet afpakken. */
+function refocusSplit(el) {
+  const a = document.activeElement;
+  if (a && a !== el && a !== document.body) return;
+  const again = $("#m-split"); if (again && again.focus) again.focus();
 }
 
 /* De vraag vooraf en de melding achteraf bij het verwijderen van een waarde
@@ -2805,10 +2828,12 @@ document.addEventListener("click", async (e) => {
       toast(done); await reload();
     }
     else if (b.dataset.savemsettings) {
-      // de knop hoort bij het zoekveld (#139); het vinkje is al opgeslagen
-      const st = S.data.settings || {};
-      await api("/api/mortgage", { action: "settings", split: !!st.mortgage_split, match: $("#m-match").value });
-      S.mMatchDraft = undefined; toast("Zoektekst opgeslagen"); await reload();
+      // de knop hoort bij het zoekveld (#139); het vinkje is al opgeslagen.
+      // Het concept vervalt alleen als er intussen niet verder is getypt.
+      const sent = $("#m-match").value;
+      await saveMortgageSettings({ match: sent });
+      if (S.mMatchDraft === sent) S.mMatchDraft = undefined;
+      toast("Zoektekst opgeslagen"); await reload();
     }
   } catch (err) { toastError(err); }
 });
@@ -2828,17 +2853,16 @@ document.addEventListener("change", async (e) => {
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
     }
     else if (el.id === "m-split") {
-      // het vinkje slaat meteen op (#139), met de opgeslagen zoektekst: een
-      // half getypte zoektekst gaat pas mee met opslaan en blijft in het veld
-      // staan (S.mMatchDraft). Mislukt het, dan toont het vinkje weer de
-      // opgeslagen stand.
-      const st = S.data.settings || {};
+      // het vinkje slaat meteen op (#139), met de opgeslagen (of net met de
+      // knop verzonden) zoektekst: een half getypte zoektekst gaat pas mee
+      // met opslaan en blijft in het veld staan (S.mMatchDraft). Mislukt
+      // het, dan toont het vinkje weer de opgeslagen stand.
       try {
-        await api("/api/mortgage", { action: "settings", split: el.checked, match: st.mortgage_match || "" });
-      } catch (err) { renderNetworth(); throw err; }
+        await saveMortgageSettings({ split: el.checked });
+      } catch (err) { renderNetworth(); refocusSplit(el); throw err; }
       toast(el.checked ? "Maandtermijn splitsen staat aan" : "Maandtermijn splitsen staat uit");
       await reload();
-      const again = $("#m-split"); if (again && again.focus) again.focus();
+      refocusSplit(el);
     }
     else if (el.id === "year-pick") { S.year = el.value; render(); const again = $("#year-pick"); if (again && again.focus) again.focus(); }
     else if (el.id === "bulk-label") { S.bulkLabel = +el.value; }

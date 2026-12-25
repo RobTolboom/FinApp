@@ -679,7 +679,10 @@ NW_RESET = ("__fetches.length = 0; for (const k in __replies) delete __replies[k
             "const ok = (body) => ({ status: 200, body });"
             "const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };"
             "const toastText = () => document.querySelector('#toast').textContent;"
-            "const sent = () => __fetches.map((f) => [f.path, f.body]);")
+            "const sent = () => __fetches.map((f) => [f.path, f.body]);"
+            "const later = () => { let done; const p = new Promise((r) => { done = r; }); p.done = done; return p; };"
+            "const mort = () => __fetches.filter((f) => f.path === '/api/mortgage').map((f) => f.body);"
+            "S.mSettings = undefined; S.mPending = 0; S.mQueue = undefined;")
 
 PART = {"id": 1, "name": "Deel 1", "principal": 25000000, "rate": 3.5, "rate_now": 4.1,
         "rates": [{"date": "2027-06-01", "rate": 4.1}], "corrections": [{"date": "2025-01-01", "balance": 20000000}],
@@ -851,6 +854,62 @@ class MaandtermijnSplitsen(JSTestCase):
                                   ["/api/data", None]])
         self.assertEqual(out[1], "Zoektekst opgeslagen")
         self.assertTrue(out[2], "na het opslaan geldt weer de opgeslagen zoektekst")
+
+    def test_overlappende_verzoeken_laatste_keuze_wint(self):
+        # Codex-review: het vinkje uit, en terwijl dat verzoek nog loopt de
+        # zoektekst opslaan. Het tweede verzoek wacht op het eerste en stuurt
+        # beide laatste keuzes mee; het vinkje springt intussen niet terug.
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "const a = later(); __replies['/api/mortgage'] = [a, ok({ ok: true })];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "const during = mort().length; renderNetworth();"
+                "const shown = /id=\"m-split\" checked/.test(__el('#tab-networth'));"
+                "a.done(ok({ ok: true })); await flush();"
+                "return [during, shown, mort(), S.mSettings === undefined]; })()")
+        during, shown, bodies, cleared = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(during, 1, "het tweede verzoek wacht niet op het eerste")
+        self.assertFalse(shown, "het vinkje springt terug terwijl het verzoek loopt")
+        self.assertEqual(bodies, [{"action": "settings", "split": False, "match": "HYPOTHE"},
+                                  {"action": "settings", "split": False, "match": "HYPO|LENING"}])
+        self.assertTrue(cleared, "na de laatste verzoeken gelden weer de opgeslagen instellingen")
+
+    def test_snel_aan_en_uit(self):
+        expr = ("(async () => {" + NW_RESET + "const a = later(), b = later();"
+                "__replies['/api/mortgage'] = [a, b];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "__fire('change', { id: 'm-split', checked: true }); await flush();"
+                "const during = mort().length;"
+                "a.done(ok({ ok: true })); await flush(); b.done(ok({ ok: true })); await flush();"
+                "return [during, mort().map((x) => x.split)]; })()")
+        # het tweede verzoek vertrekt pas als het eerste klaar is; de server
+        # krijgt ze dus in deze volgorde en de laatste keuze (aan) wint
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], [1, [False, True]])
+
+    def test_doortypen_tijdens_opslaan(self):
+        # het concept vervalt alleen als het nog gelijk is aan wat er is verzonden
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LEN' });"
+                "document.querySelector('#m-match').value = 'HYPO|LEN';"
+                "const a = later(); __replies['/api/mortgage'] = [a];"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "__fire('input', { id: 'm-match', value: 'HYPO|LENING' });"
+                "a.done(ok({ ok: true })); await flush(); renderNetworth();"
+                "return [mort()[0].match, S.mMatchDraft, __el('#tab-networth').includes('value=\"HYPO|LENING\"')]; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], ["HYPO|LEN", "HYPO|LENING", True])
+
+    def test_focus_na_fout(self):
+        # na een fout terug op het vinkje, maar alleen als de focus daar nog
+        # stond of op body; focus die de gebruiker ergens anders zette, blijft
+        expr = ("(async () => {" + NW_RESET + "let n = 0; document.querySelector('#m-split').focus = () => n++;"
+                "document.body = { id: 'body' }; const res = [];"
+                "for (const where of ['body', 'elders']) {"
+                "  n = 0; document.activeElement = where === 'body' ? document.body : { id: 'v-name' };"
+                "  __replies['/api/mortgage'] = [{ status: 400, body: { error: 'Ongeldige invoer' } }];"
+                "  await __fire('change', { id: 'm-split', checked: false }); res.push(n); }"
+                "return res; })()")
+        self.assertEqual(self.run_js([{"data": nw_data(), "expr": expr}])[0], [1, 0])
 
     def test_zoekveld_niet_in_het_label(self):
         html = self.run_js([{"data": nw_data(), "expr": "localToday = () => '2026-11-20'; renderNetworth();"
