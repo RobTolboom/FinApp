@@ -178,7 +178,9 @@ RULES = [
     (r"VIA TIKKIE(?! ZAKELIJK)|(?<!ZAKELIJK )BETAALVERZOEK", "Betalingen aan personen", {"sign": "out"}),
 
     # --- vaste lasten
-    (r"HYPOTHE|\bHUUR\b|HUURPENNING|WONINGCORPORATIE", "Huur & hypotheek", {}),
+    # alleen afschrijvingen: een teruggaaf van hypotheekrente is geen woonlast (#135)
+    (r"HYPOTHE", "Huur & hypotheek", {"sign": "out"}),
+    (r"\bHUUR\b|HUURPENNING|WONINGCORPORATIE", "Huur & hypotheek", {}),
     (r"VVE |VERENIGING VAN EIGENAARS|SERVICEKOSTEN", "VvE & servicekosten", {}),
     (r"VERHUIZING", "Huis & tuin", {}),
     # laadpas van een energieleverancier: vóór de energieregel (#95)

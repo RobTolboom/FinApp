@@ -182,6 +182,7 @@ PLAN = {
 # toevoegt, verplaatst of opruimt, legt dat hier vast.
 # Nieuwe regels vóór het blok van oude regel i:
 EXTRA_BEFORE = {
+    20: [(r"HYPOTHE", "Huur & hypotheek", {"sign": "out"})],  # alleen afschrijvingen (#135)
     21: [(r"VATTENFALL INCHARGE", "Laden & tanken", {})],   # laadpas niet als energie
 }
 # Nieuwe alternatieven in het blok van oude regel i, met hun categorie:
@@ -191,7 +192,9 @@ ADDED = {
     35: {"SUPERCHARG": "Laden & tanken"},
 }
 # Bewust weggehaalde alternatieven: {(i, alternatief)}
-REMOVED = set()
+REMOVED = {
+    (20, "HYPOTHE"),    # staat nu als eigen regel in EXTRA_BEFORE[20] (#135)
+}
 # Bewust aangescherpte alternatieven: (i, oud alternatief) -> nieuw
 # alternatief, in hetzelfde blok en met dezelfde categorie. Vooral
 # woordgrenzen, zodat een korte naam niet midden in een woord past (#135).
