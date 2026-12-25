@@ -1104,7 +1104,7 @@ function renderNetworth() {
             ${nowRows.map((r) => `<tr>
               <td>${esc(r.name)} <span class="tag ${r.side === "schuld" ? "warn" : ""}">${r.side}</span>${r.auto ? '<span class="tag">automatisch</span>' : ""}</td>
               <td class="num">${r.value != null ? (r.side === "schuld" ? "−" : "") + eur(r.value, 1) : "–"}</td>
-              <td class="muted" style="font-size:12.5px">${r.date ? fmtDate(r.date) : ""}</td>
+              <td class="muted" style="font-size:12.5px">${r.date ? esc(fmtDate(r.date)) : ""}</td>
               <td class="num">${r.auto ? "" : `<button class="link small" data-editasset="${r.id}">bijwerken</button>`}</td></tr>
               ${!r.auto && S.editAsset === r.id ? `<tr class="editrow"><td colspan="4">
                 <div class="row">
@@ -1114,7 +1114,7 @@ function renderNetworth() {
                   <button class="link small" data-delasset="${r.id}">post verwijderen</button>
                 </div>
                 ${r.vals.length ? `<div class="muted" style="font-size:12px;margin-top:8px">Eerdere waarden: ${r.vals.slice().reverse().map((v) =>
-                  `${fmtDate(v.date)} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${v.date}" title="Verwijderen" aria-label="Waarde van ${fmtDate(v.date)} verwijderen">×</button>`).join(" · ")}</div>` : ""}
+                  `${esc(fmtDate(v.date))} ${eur(v.value, 1)} <button class="link small" data-delvalue="${r.id}" data-date="${esc(v.date)}" title="Verwijderen" aria-label="Waarde van ${esc(fmtDate(v.date))} verwijderen">×</button>`).join(" · ")}</div>` : ""}
               </td></tr>` : ""}`).join("")}
           </table>
         </div>
@@ -1186,13 +1186,13 @@ function mortgagePanel() {
           <div class="grid2" style="gap:18px">
             <div>
               <h3 style="margin-top:4px">Renteherzieningen</h3>
-              ${p.rates.length ? p.rates.map((r) => `<div>${fmtDate(r.date)}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${r.date}" title="Verwijderen" aria-label="Renteherziening van ${fmtDate(r.date)} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
+              ${p.rates.length ? p.rates.map((r) => `<div>${esc(fmtDate(r.date))}: ${pctFmt(r.rate)} <button class="link small" data-delrate="${p.id}" data-date="${esc(r.date)}" title="Verwijderen" aria-label="Renteherziening van ${esc(fmtDate(r.date))} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Nog geen; de rente is sinds de start ' + pctFmt(p.rate) + '.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="r-date-${p.id}" aria-label="Ingangsdatum nieuwe rente">
                 <input type="text" id="r-rate-${p.id}" placeholder="Nieuwe rente %" style="width:120px"><button data-addrate="${p.id}">Toevoegen</button></div>
             </div>
             <div>
               <h3 style="margin-top:4px">Correcties restschuld</h3>
-              ${p.corrections.length ? p.corrections.map((c) => `<div>${fmtDate(c.date)}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${c.date}" title="Verwijderen" aria-label="Correctie van ${fmtDate(c.date)} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
+              ${p.corrections.length ? p.corrections.map((c) => `<div>${esc(fmtDate(c.date))}: ${eur(c.balance, 1)} <button class="link small" data-delcorr="${p.id}" data-date="${esc(c.date)}" title="Verwijderen" aria-label="Correctie van ${esc(fmtDate(c.date))} verwijderen">×</button></div>`).join("") : '<p class="muted" style="font-size:12.5px;margin:0">Bijvoorbeeld de restschuld uit het jaaroverzicht, of na een extra aflossing.</p>'}
               <div class="row" style="margin-top:8px"><input type="date" id="c-date-${p.id}" value="${today}" aria-label="Datum">
                 <input type="text" id="c-bal-${p.id}" placeholder="Restschuld" style="width:120px"><button data-addcorr="${p.id}">Toevoegen</button></div>
             </div>
@@ -2064,7 +2064,7 @@ function settingsVacations() {
         Betalingen in je <button class="link small" data-settab="home">woongebied</button> tellen niet als vakantie.</p>
       ${(S.data.vacations || []).length ? `<div class="scroll-x"><table style="margin-bottom:12px">
         <tr><th>Naam</th><th>Periode</th><th class="num">Verplaatst</th><th></th></tr>
-        ${S.data.vacations.map((v) => `<tr><td>${esc(v.name)}</td><td>${fmtDate(v.start)} t/m ${fmtDate(v.end)}</td>
+        ${S.data.vacations.map((v) => `<tr><td>${esc(v.name)}</td><td>${esc(fmtDate(v.start))} t/m ${esc(fmtDate(v.end))}</td>
           <td class="num">${v.count}</td><td class="num"><button class="link small" data-delvacation="${v.id}">verwijderen</button></td></tr>`).join("")}
       </table></div>` : ""}
       <div class="row">

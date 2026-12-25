@@ -778,6 +778,24 @@ class VermogenVerwijderen(JSTestCase):
         self.assertIn('aria-label="Renteherziening van 1 jun 2027 verwijderen"', html)
         self.assertIn('aria-label="Correctie van 1 jan 2025 verwijderen"', html)
 
+    def test_datum_wordt_ontsnapt(self):
+        # een datum uit de database (bijvoorbeeld uit een teruggezette
+        # back-up) komt nooit rauw in de HTML: fmtDate geeft onverwachte
+        # invoer letterlijk terug, dus ook die uitvoer gaat door esc()
+        bad = '"><img src=x onerror=alert(1)>'
+        part = dict(PART, rates=[{"date": bad, "rate": 4.1}], corrections=[{"date": bad, "balance": 100}])
+        asset = dict(ASSET, valuations=[{"date": bad, "value": 1250000}])
+        d = nw_data(networth={"accounts": [], "assets": [asset]},
+                    vacations=[{"id": 3, "name": "Zonvakantie", "start": bad, "end": bad, "count": 1}])
+        d["mortgage"]["parts"] = [part]
+        out = self.run_js([{"data": d, "expr": "localToday = () => '2026-11-20'; S.editAsset = 7; S.partDetail = 1;"
+                            " renderNetworth(); S.settingsTab = 'vacations'; renderSettings();"
+                            " [__el('#tab-networth'), __el('#tab-settings')]"}])[0]
+        for html in out:
+            self.assertNotIn("<img", html)
+        self.assertEqual(out[0].count('data-date="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"'), 3)
+        self.assertIn("&lt;img", out[1])
+
 
 class MaandtermijnSplitsen(JSTestCase):
     """#139: het vinkje slaat meteen op, met de opgeslagen zoektekst; een half
