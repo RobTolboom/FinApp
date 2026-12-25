@@ -884,6 +884,26 @@ class MaandtermijnSplitsen(JSTestCase):
                                   {"action": "settings", "split": False, "match": "HYPO|LENING"}])
         self.assertTrue(cleared, "na de laatste verzoeken gelden weer de opgeslagen instellingen")
 
+    def test_wijziging_tijdens_reload(self):
+        # Codex-review: het vinkje uit; de POST is klaar, maar de reload
+        # (GET /api/data) nog niet. Wie dan de zoektekst opslaat, stuurt de
+        # net opgeslagen stand mee (split uit), niet de oude uit S.data.
+        expr = ("(async () => {" + NW_RESET + "renderNetworth();"
+                "const get = later();"
+                "__replies['/api/mortgage'] = [ok({ ok: true }), ok({ ok: true })];"
+                "__replies['/api/data'] = [get, ok(__case.saved)];"
+                "__fire('change', { id: 'm-split', checked: false }); await flush();"
+                "const posted = mort().length, reloading = __fetches.filter((f) => f.path === '/api/data').length;"
+                "document.querySelector('#m-match').value = 'HYPO|LENING';"
+                "__fire('click', { dataset: { savemsettings: '1' } }); await flush();"
+                "get.done(ok(__case.saved)); await flush();"
+                "return [posted, reloading, mort()]; })()")
+        saved = nw_data({"mortgage_split": False, "mortgage_match": "HYPO|LENING"})
+        posted, reloading, bodies = self.run_js([{"data": nw_data(), "saved": saved, "expr": expr}])[0]
+        self.assertEqual([posted, reloading], [1, 1], "de test hoort tussen POST en GET te zitten")
+        self.assertEqual(bodies, [{"action": "settings", "split": False, "match": "HYPOTHE"},
+                                  {"action": "settings", "split": False, "match": "HYPO|LENING"}])
+
     def test_snel_aan_en_uit(self):
         expr = ("(async () => {" + NW_RESET + "const a = later(), b = later();"
                 "__replies['/api/mortgage'] = [a, b];"

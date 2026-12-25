@@ -1229,13 +1229,21 @@ function mortgageMatchNote(pattern) {
 /* Slaat het vinkje of de zoektekst voor de maandtermijn op (#139). Het
    verzoek stuurt beide waarden; S.mSettings onthoudt per waarde de laatste
    keuze, en de verzoeken lopen na elkaar (S.mQueue), zodat een ouder
-   verzoek een nieuwere keuze niet overschrijft. Zijn alle verzoeken klaar,
-   dan gelden weer de opgeslagen instellingen. */
+   verzoek een nieuwere keuze niet overschrijft. Een geslaagd verzoek zet de
+   verzonden waarden meteen in S.data.settings, nog vóór de reload: een
+   wijziging terwijl die loopt, begint dan bij de laatst opgeslagen stand.
+   Zijn alle verzoeken klaar, dan gelden weer de opgeslagen instellingen. */
 function saveMortgageSettings(change) {
   const st = S.data.settings || {};
   S.mSettings = Object.assign(S.mSettings || { split: !!st.mortgage_split, match: st.mortgage_match || "" }, change);
   S.mPending = (S.mPending || 0) + 1;
-  const run = () => api("/api/mortgage", Object.assign({ action: "settings" }, S.mSettings));
+  const run = () => {
+    const body = Object.assign({ action: "settings" }, S.mSettings);
+    return api("/api/mortgage", body).then((r) => {
+      Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
+      return r;
+    });
+  };
   const p = (S.mQueue || Promise.resolve()).then(run).finally(() => { if (!--S.mPending) S.mSettings = undefined; });
   S.mQueue = p.catch(() => {});
   return p;
