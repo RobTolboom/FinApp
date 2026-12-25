@@ -18,24 +18,25 @@
   </div>
   <div class="period" id="period-box">
     <label for="period">Periode</label>
-    <select id="period"></select>
+    <select id="period" disabled></select>
   </div>
   <div class="period" id="tabctl" hidden></div>
 </header>
 
 <nav class="tabs" role="tablist">
-  <button data-tab="overview" class="active">Overzicht</button>
-  <button data-tab="trends">Trends</button>
-  <button data-tab="year">Jaaroverzicht</button>
-  <button data-tab="projects">Projecten</button>
-  <button data-tab="networth">Vermogen</button>
-  <button data-tab="fixed">Vaste lasten</button>
-  <button data-tab="tx">Transacties</button>
-  <button data-tab="import">Importeren</button>
-  <button data-tab="settings">Instellingen</button>
+  <button data-tab="overview" class="active" disabled>Overzicht</button>
+  <button data-tab="trends" disabled>Trends</button>
+  <button data-tab="year" disabled>Jaaroverzicht</button>
+  <button data-tab="projects" disabled>Projecten</button>
+  <button data-tab="networth" disabled>Vermogen</button>
+  <button data-tab="fixed" disabled>Vaste lasten</button>
+  <button data-tab="tx" disabled>Transacties</button>
+  <button data-tab="import" disabled>Importeren</button>
+  <button data-tab="settings" disabled>Instellingen</button>
 </nav>
 
 <main>
+  <section id="boot-error" hidden></section>
   <section id="tab-overview" class="tab active"></section>
   <section id="tab-trends" class="tab"></section>
   <section id="tab-year" class="tab"></section>

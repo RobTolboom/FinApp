@@ -1,14 +1,15 @@
 """Invoerfouten en onverwachte fouten bij POST (#65, deel 1).
 
 Een InvoerFout of ImportFout is een 400 met een melding voor de gebruiker;
-elke andere uitzondering een 500 met een algemene melding, en op stderr alleen
-type en plekken in de code. Alle gegevens zijn verzonnen.
+elke andere uitzondering een 500 met een foutcode, en op stderr alleen type en
+plekken in de code (verder in test_foutenlog.py). Alle gegevens zijn verzonnen.
 """
 import contextlib
 import http.client
 import io
 import json
 import os
+import re
 import socket
 import sqlite3
 import sys
@@ -24,9 +25,25 @@ import parsers  # noqa: E402
 
 SECRET = "HERKENBAAR-7Q4X"     # mag nooit op stderr of in een antwoord staan
 
-# stderr bij een onverwachte fout bestaat alleen uit zulke regels (optie B)
-TRACE_LINE = (r'^(FinApp: onverwachte fout bij POST (/api/[a-z_]+|\(onbekend pad\))|[A-Za-z]+'
+# stderr bij een onverwachte fout bestaat alleen uit zulke regels (optie B);
+# een ResourceWarning van Python 3.13+ (#126) valt erbuiten
+TRACE_LINE = (r'^(FinApp: onverwachte fout [A-Z2-9]{6} bij (GET|POST) '
+              r'(/api/[a-z_]+|/|/static/…|\(onbekend pad\)) \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, versie [^()]+\)'
+              r'|[A-Za-z]+'
               r'|  File "[a-z_]+\.py", line \d+, in [A-Za-z_<>]+|Daarvoor:|)$')
+ERROR_RESPONSE = (r'^Er ging iets mis op de server \(foutcode ([A-Z2-9]{6})\)\. Kijk voor meer informatie '
+                  r'onder Instellingen → Foutenlog\.$')
+
+
+def own_lines(err):
+    """stderr zonder de meldingen van een ResourceWarning (#126): de regel met
+    de waarschuwing en de bronregel eronder."""
+    out = []
+    for line in err.split("\n"):
+        if "ResourceWarning" in line or (line.startswith("  ") and not line.startswith('  File "')):
+            continue
+        out.append(line)
+    return "\n".join(out)
 
 
 PART = {"action": "add_part", "name": "Deel", "principal": "1000", "rate": "4", "start": "2024-01-01",
@@ -109,10 +126,24 @@ class HttpBase(unittest.TestCase):
             c.close()
 
     def stderr_of(self, fn):
+        """Het resultaat van fn() en alles wat op stderr kwam, ongefilterd."""
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             res = fn()
         return res, err.getvalue()
+
+    def assert_safe(self, err):
+        """Het geheim nergens op stderr; de regels van FinApp alleen type en plekken."""
+        self.assertNotIn(SECRET, err)
+        for line in own_lines(err).rstrip("\n").split("\n"):
+            self.assertRegex(line, TRACE_LINE)
+
+    def assert_500(self, st, res):
+        """Het noodantwoord; geeft de foutcode."""
+        self.assertEqual((st, sorted(res)), (500, ["code", "error"]), res)
+        m = re.match(ERROR_RESPONSE, res["error"])
+        self.assertTrue(m and m.group(1) == res["code"], res)
+        return res["code"]
 
 
 class FieldTest(unittest.TestCase):
@@ -350,30 +381,8 @@ class InvalidRequestsTest(HttpBase):
 
 
 class UnexpectedErrorTest(HttpBase):
-    """Een interne fout is een 500; op stderr alleen type en plekken."""
-
-    def assert_safe(self, err):
-        self.assertNotIn(SECRET, err)
-        for line in err.rstrip("\n").split("\n"):
-            self.assertRegex(line, TRACE_LINE)
-
-    def test_internal_errors_are_500(self):
-        def boom(exc):
-            def f(*a, **kw):
-                raise exc
-            return f
-        for exc in (ValueError(SECRET), KeyError(SECRET), TypeError(SECRET), IndexError(SECRET)):
-            with self.subTest(exc=type(exc).__name__):
-                self.store.set_exclude = boom(exc)
-                (st, res), err = self.stderr_of(
-                    lambda: self.send("/api/exclude?iban=" + SECRET, {"uid": SECRET},
-                                      headers={"Cookie": "sessie=" + SECRET, "X-Filename": SECRET}))
-                self.assertEqual((st, res), (500, {"error": app.UNEXPECTED_ERROR}))
-                self.assertTrue(err.startswith("FinApp: onverwachte fout bij POST /api/exclude\n%s\n"
-                                               % type(exc).__name__), err)
-                self.assert_safe(err)
-        del self.store.set_exclude          # de app werkt daarna gewoon verder
-        self.ok("/api/exclude", {"uid": "t1", "exclude": True})
+    """Een interne fout is een 500; op stderr alleen type en plekken. De
+    privacy van antwoord, stderr en foutenlog staat in test_foutenlog.py."""
 
     def test_safe_trace(self):
         def chained(*a):
@@ -414,7 +423,7 @@ class UnexpectedErrorTest(HttpBase):
         parsers.detect_and_parse = broken
         (st, res), err = self.stderr_of(lambda: self.send("/api/import", raw=b"<x/>",
                                                           headers={"X-Filename": SECRET + ".xml"}))
-        self.assertEqual((st, res), (500, {"error": app.UNEXPECTED_ERROR}))
+        self.assert_500(st, res)
         self.assertIn("IndexError\n", err)
         self.assert_safe(err)
 
