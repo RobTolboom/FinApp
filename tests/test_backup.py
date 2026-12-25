@@ -650,10 +650,10 @@ class RestoreBase(Base):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
         try:
             h = {"X-FinApp": "1", "X-FinApp-Generation": self.store.gen_token}
-            h.update(headers or {})
-            h = {k: v for k, v in h.items() if v is not None}      # None: die kop niet sturen
             if self.auth:
                 h["Authorization"] = self.auth
+            h.update(headers or {})
+            h = {k: v for k, v in h.items() if v is not None}      # None: die kop niet sturen
             conn.request("POST", path, body=body, headers=h)
             r = conn.getresponse()
             return r.status, json.loads(r.read() or b"{}")
@@ -946,6 +946,12 @@ class Ontvangen(RestoreBase):
         self.assertUnchanged()
 
     def test_te_groot_zonder_lezen(self):
+        self.assertEqual(app.RESTORE_MAX_UPLOAD, 209715200)       # 200 MiB, zoals in de meldingen
+        # tot en met de grens komt het verzoek door de lengtecontrole (en strandt het hier op de ruimte)
+        with mock.patch.object(app.shutil, "disk_usage", return_value=mock.Mock(free=0)):
+            for n, status in ((209715199, 507), (209715200, 507), (209715201, 413)):
+                with self.subTest(n=n):
+                    self.assertEqual(self.raw(self.head("/api/restore/check", "Content-Length: %d" % n))[0], status)
         for path, limit, message in (("/api/restore/check", app.RESTORE_MAX_UPLOAD, app.R_TOO_BIG),
                                      ("/api/restore", app.RESTORE_MAX_REQUEST, "Verzoek te groot")):
             with self.subTest(path=path):
@@ -954,7 +960,8 @@ class Ontvangen(RestoreBase):
         self.assertUnchanged()
 
     def test_afgebroken_stilgevallen_of_te_traag(self):
-        data = open(self.backup(), "rb").read()
+        with open(self.backup(), "rb") as f:
+            data = f.read()
         req = self.head("/api/restore/check", "Content-Length: %d" % len(data))
 
         def stalled():         # de enige echte time-out: de socket valt stil
@@ -1299,6 +1306,39 @@ class Bevestigen(RestoreBase):
         status, res = self.restore(self.backup())
         self.assertEqual(status, 200, res)
         self.assertEqual(dump(self.db), dump(os.path.join(self.other, BACKUP_NAME)))
+
+    def test_toegang(self):
+        """Zonder X-FinApp, zonder of met een verkeerd wachtwoord of met een ongeldige Host: niets verandert."""
+        srv, self.port = self.server(auth=("finapp", "geheim-wachtwoord"))
+        self.auth = "Basic " + base64.b64encode(b"finapp:geheim-wachtwoord").decode()
+        token = self.checked()
+        with open(os.path.join(self.other, BACKUP_NAME), "rb") as f:
+            upload = f.read()
+        pending, files, before = self.store.restore._pending, sorted(os.listdir(self.dir.name)), dump(self.db)
+        wrong = "Basic " + base64.b64encode(b"finapp:verkeerd").decode()
+        for label, headers, status in (("zonder X-FinApp", {"X-FinApp": None}, 403),
+                                       ("zonder wachtwoord", {"Authorization": None}, 401),
+                                       ("verkeerd wachtwoord", {"Authorization": wrong}, 401),
+                                       ("ongeldige Host", {"Host": "voorbeeld.invalid"}, 403)):
+            for path, body, extra in (("/api/restore", json.dumps({"action": "confirm", "token": token}).encode(), {}),
+                                      ("/api/restore/check", upload, {"X-Filename": BACKUP_NAME})):
+                with self.subTest(label, path=path):
+                    self.assertEqual(self.post(path, body, dict(extra, **headers))[0], status)
+                    self.assertIs(self.store.restore._pending, pending)
+                    self.assertEqual(sorted(os.listdir(self.dir.name)), files)
+                    self.assertEqual(dump(self.db), before)
+        self.assertEqual(self.confirm(token)[0], 200)          # de controle stond nog klaar
+
+    def test_hint_tot_en_met_200_mib(self):
+        for size, hint in ((209715199, True), (209715200, True), (209715201, False)):
+            with self.subTest(size=size):
+                token = self.checked()
+                fail = app.CopyFout(app.COPY_UNCERTAIN, OSError(errno.EIO, "I/O error"))
+                with mock.patch.object(app.Restorer, "_auto_copy", return_value=("/kopie.db", size)), \
+                        mock.patch.object(app, "copy_db", side_effect=fail):
+                    status, res = self.confirm(token)
+                self.assertEqual((status, res["reason"]), (500, "restore_uncertain"))
+                self.assertEqual(res["error"].endswith(app.R_AGAIN), hint)
 
     def test_generatietoken(self):
         """Een POST van een pagina van vóór de terugzetting wordt niet uitgevoerd."""

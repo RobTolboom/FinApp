@@ -285,6 +285,16 @@ class FoutenlogTest(JSTestCase):
           return res;""")
         self.assertEqual(out, [True, 0, True, [["/api/errors", "g1"], ["/api/errors", None]]])
 
+    def test_clear_uses_the_token_of_the_log(self):
+        # twee geldige tokens: het wissen hoort bij de getoonde lijst, dus dat van S.errorLog
+        out = self.run1("""
+          confirm = () => true; S.data.generation = "uit-data";
+          S.errorLog = { errors: [entry("MET234")], max: 200, generation: "uit-log" };
+          __replies["/api/errors"] = [ok({ ok: true }), log()];
+          await clearErrorLog();
+          return __fetches.map((f) => f.headers["X-FinApp-Generation"] || null);""")
+        self.assertEqual(out, ["uit-log", None])
+
     def test_failed_start(self):
         # mislukt, mislukt, gelukt: elke keer een nieuwe code, de knop uit
         # tijdens een poging, en #boot-error pas weg na het toepassen
