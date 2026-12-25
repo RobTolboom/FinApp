@@ -12,7 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 APP_DIR = Path(__file__).resolve().parent
 
