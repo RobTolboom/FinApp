@@ -829,7 +829,7 @@ class Controle(RestoreBase):
         # wat FinApp zelf maakt blijft geldig: letterlijke DEFAULT's, de eigen index, autoindexen
         self.assertEqual(self.check(self.backup())[0], 200)
 
-    def test_grenzen_zoals_bij_de_invoer(self):
+    def test_grenzen_voor_de_veiligheid(self):
         b, big = self.backup, 2 ** 53
         part = ("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
                 "VALUES ('Deel', %s, %s, %s, '2020-01-01', 'aflossingsvrij')")
@@ -838,12 +838,13 @@ class Controle(RestoreBase):
         cases = [
             # 10**12 maanden liet de leesproef eindeloos rekenen
             ("looptijd enorm", part % (100000, 3, 10 ** 12), bad % "mortgage_parts.term_months"),
-            ("looptijd te kort", part % (100000, 3, 11), bad % "mortgage_parts.term_months"),
-            ("rente te hoog", part % (100000, 20.5, 360), bad % "mortgage_parts.rate"),
-            ("hoofdsom nul", part % (0, 3, 360), bad % "mortgage_parts.principal"),
-            ("rente negatief", "INSERT INTO mortgage_rates VALUES (1, '2026-01-01', -0.5)",
+            ("looptijd boven 100 jaar", part % (100000, 3, 1201), bad % "mortgage_parts.term_months"),
+            ("looptijd nul", part % (100000, 3, 0), bad % "mortgage_parts.term_months"),
+            ("rente enorm", part % (100000, 1e9, 360), bad % "mortgage_parts.rate"),
+            ("renteherziening enorm", "INSERT INTO mortgage_rates VALUES (1, '2026-01-01', -1e9)",
              bad % "mortgage_rates.rate"),
-            ("restschuld negatief", "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', -1)",
+            ("hoofdsom te groot", part % (big, 3, 360), bad % "mortgage_parts.principal"),
+            ("restschuld te klein", "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', %d)" % -big,
              bad % "mortgage_corrections.balance"),
             ("labelkleur met CSS", "UPDATE labels SET color='red;background:url(x)'", bad % "labels.color"),
             ("labelkleur te kort", "UPDATE labels SET color='#3a6fb'", bad % "labels.color"),
@@ -857,7 +858,7 @@ class Controle(RestoreBase):
              bad % "vacations.id"),
             ("teller op het maximum", "UPDATE sqlite_sequence SET seq=%d WHERE name='imports'" % (2 ** 63 - 1),
              unreadable % "ongeldige teller voor imports"),
-            ("hypotheekpatroon te lang", "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 501),
+            ("hypotheekpatroon te lang", "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 10001),
              unreadable % "instelling mortgage_match heeft een ongeldig type"),
         ]
         for label, sql, message in cases:
@@ -865,16 +866,45 @@ class Controle(RestoreBase):
                 status, res = self.check(b(sql))
                 self.assertEqual((status, res["error"]), (400, message))
                 self.assertUnchanged()
-        # precies op de grenzen: geldig
-        status, res = self.check(b(part % (1, 0, 12), part % (big - 1, 20, 600),
-                                   "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', 0)",
+        # precies op de grenzen: geldig, en mortgage.schedule rekent ermee zonder vast te lopen
+        annuity = part.replace("aflossingsvrij", "annuitair")
+        status, res = self.check(b(part % (1, -100, 1), annuity % (big - 1, 100, 1200), annuity % (-(big - 1), -100, 1200),
+                                   "INSERT INTO mortgage_rates VALUES (2, '2030-01-01', -100), (3, '2030-01-01', 100)",
+                                   "INSERT INTO mortgage_corrections VALUES (1, '2026-01-01', 0), "
+                                   "(2, '2040-01-01', %d)" % -(big - 1),
                                    "UPDATE labels SET color='#ABCdef'", "INSERT INTO assets (name, side) VALUES "
                                    "('Fiets', 'bezit'), ('Lening', 'schuld')",
                                    "UPDATE transactions SET amount=%d WHERE uid='b1'" % -(big - 1),
                                    "UPDATE sqlite_sequence SET seq=%d WHERE name='imports'" % (big - 1),
-                                   "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 500)))
+                                   "INSERT INTO settings VALUES ('mortgage_match', '\"%s\"')" % ("x" * 10000)))
         self.assertEqual(status, 200, res)
         self.assertEqual(self.confirm(res["token"], "cancel"), (200, {"ok": True}))
+        self.assertUnchanged()
+
+    def test_oudere_hypotheekwaarden(self):
+        # vóór #65 nam de app elke positieve looptijd aan, een renteherziening
+        # zonder grens en een negatieve restschuld; de invoer laat ze staan,
+        # dus ook het terugzetten
+        part = ("INSERT INTO mortgage_parts (name, principal, rate, term_months, start, kind) "
+                "VALUES ('Deel', 20000000, 3.1, %d, '2020-01-01', 'annuitair')")
+        path = self.backup(part % 6, part % 840, "INSERT INTO mortgage_rates VALUES (1, '2020-03-01', 25), "
+                           "(2, '2021-01-01', -0.5)", "INSERT INTO mortgage_corrections VALUES (2, '2022-01-01', -100)")
+        status, res = self.restore(path)
+        self.assertEqual(status, 200, res)
+        parts = app.Store(self.db).data()["mortgage"]["parts"]
+        self.assertEqual([(p["term_months"], [r["rate"] for r in p["rates"]], [c["balance"] for c in p["corrections"]])
+                          for p in parts], [(6, [25.0], []), (840, [-0.5], [-100])])
+
+    def test_aantal_objecten(self):
+        # FinApp maakt 34 tabellen en indexen; elk object kost geheugen in de controle
+        own = len(rows(self.backup(), "SELECT name FROM sqlite_master"))
+        extra = lambda n: ";".join("CREATE TABLE x%d (a TEXT)" % i for i in range(n))   # noqa: E731
+        status, res = self.check(self.backup(extra(app.RESTORE_MAX_OBJECTS - own)))
+        self.assertEqual(status, 200, res)
+        self.assertEqual(self.confirm(res["token"], "cancel"), (200, {"ok": True}))
+        status, res = self.check(self.backup(extra(app.RESTORE_MAX_OBJECTS - own + 1)))
+        self.assertEqual((status, res["error"]),
+                         (400, "Dit is geen back-up van FinApp: meer dan 200 tabellen en indexen. Er is niets veranderd."))
         self.assertUnchanged()
 
     def test_ongeldige_utf8(self):

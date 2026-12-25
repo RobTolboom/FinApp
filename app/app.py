@@ -1790,6 +1790,7 @@ RESTORE_CHECK_DEADLINE = 300.0      # seconden voor de hele controle van een bes
 PROGRESS_STEPS = 10000              # SQLite-instructies tussen twee blikken op de klok
 SPACE_MARGIN = 50 * 1024 * 1024     # bovenop 10% van wat er nodig is
 SQLITE_HEADER = b"SQLite format 3\x00"
+RESTORE_MAX_OBJECTS = 200           # tabellen en indexen; FinApp maakt er zelf 34
 
 # Verplichte tabellen per user_version (index). Versie 0 is alles van vóór
 # de schemaversie; vanaf versie 1 de tabellen die SCHEMA sinds de eerste
@@ -1812,12 +1813,14 @@ DATE_COLUMNS = {"transactions": ("date",), "imports": ("date_from", "date_to"), 
                 "balances": ("date",), "valuations": ("date",), "mortgage_parts": ("start",),
                 "mortgage_rates": ("date",), "mortgage_corrections": ("date",)}
 MAX_INT = 2 ** 53 - 1      # het grootste gehele getal dat JavaScript exact kent
-# Dezelfde grenzen als bij de invoer: (laagste, hoogste) of een SQL-voorwaarde
-# voor een fout. Een andere kolom met gehele getallen ligt tussen -MAX_INT en
-# MAX_INT, een id (de naam eindigt op id) tussen 0 en MAX_INT.
-VALUE_RULES = {("mortgage_parts", "term_months"): (Store.TERM_MONTHS_MIN, Store.TERM_MONTHS_MAX),
-               ("mortgage_parts", "rate"): (0, Store.RATE_MAX), ("mortgage_rates", "rate"): (0, Store.RATE_MAX),
-               ("mortgage_parts", "principal"): (1, MAX_INT), ("mortgage_corrections", "balance"): (0, MAX_INT),
+# Grenzen bij het terugzetten: (laagste, hoogste) of een SQL-voorwaarde voor
+# een fout. Ruimer dan bij de invoer (besluit van de eigenaar): alleen wat de
+# veiligheid vraagt, zodat een back-up met oudere waarden (vóór #65) terug kan.
+# De looptijd begrenst de rekenlus van mortgage.schedule. Een andere kolom met
+# gehele getallen ligt tussen -MAX_INT en MAX_INT, een id (de naam eindigt op
+# id) tussen 0 en MAX_INT. Kleur en soort heeft de app nooit anders opgeslagen.
+VALUE_RULES = {("mortgage_parts", "term_months"): (1, 1200),
+               ("mortgage_parts", "rate"): (-100, 100), ("mortgage_rates", "rate"): (-100, 100),
                ("labels", "color"): "%s NOT GLOB '#" + "[0-9a-fA-F]" * 6 + "'",
                ("assets", "side"): "coalesce(%s NOT IN ('bezit', 'schuld'), 1)"}
 
@@ -1837,7 +1840,8 @@ def _is(kind):
 SETTING_CHECKS = {"own_ibans": _texts, "own_names": _texts, "home_places": _texts, "never_learn": _texts,
                   "closed_accounts": _pairs, "renamed_categories": _pairs,
                   "mortgage_split": _is(bool), "home_learn": _is(bool),
-                  "mortgage_match": lambda v: isinstance(v, str) and len(v) <= MORTGAGE_MATCH_MAX}
+                  # vóór #104 had het patroon geen lengtegrens: alleen tegen misbruik
+                  "mortgage_match": lambda v: isinstance(v, str) and len(v) <= 10000}
 
 # Authorizer per fase: (handelingen, PRAGMA's, functies); al het andere,
 # zoals ATTACH, triggers, views en virtuele tabellen, wordt geweigerd.
@@ -2014,6 +2018,8 @@ def inspect_upload(path, guard=None):
     try:
         with contextlib.closing(open_untrusted(_db_uri(path, "ro", immutable=True), AUTH_READ, guard)) as c:
             objects = c.execute("SELECT type, name, sql FROM sqlite_master").fetchall()
+            if len(objects) > RESTORE_MAX_OBJECTS:      # elk object kost geheugen en tijd in de controle
+                raise RestoreFout(R_NOT_FINAPP % ("meer dan %d tabellen en indexen" % RESTORE_MAX_OBJECTS))
             listed = c.execute("PRAGMA table_list").fetchall()       # leeg vóór SQLite 3.37
             if any(t not in ("table", "index") or (sql or "").lstrip().upper().startswith("CREATE VIRTUAL")
                    for t, _, sql in objects) or any(r[2] != "table" for r in listed) \
