@@ -257,6 +257,19 @@ class LogTest(Base):
         self.assertEqual(self.json_req("GET", "/api/errors"),
                          (200, {"errors": [], "max": 200, "generation": self.store.gen_token}))
 
+    def test_token_hoort_bij_de_lijst(self):
+        """#17: wisselt de generatie na het lezen, dan geeft het antwoord het token van tijdens het lezen."""
+        before, run = self.store.gen_token, self.store.errors._run
+
+        def then_switch(fn):
+            res = run(fn)
+            self.store.new_generation()
+            return res
+        with mock.patch.object(self.store.errors, "_run", then_switch):
+            st, res = self.json_req("GET", "/api/errors")
+        self.assertEqual((st, res["generation"]), (200, before))
+        self.assertNotEqual(self.store.gen_token, before)
+
     def test_vanished_database(self):
         """Het log maakt een verdwenen database nooit als leeg bestand opnieuw aan."""
         os.unlink(self.db)
@@ -268,7 +281,7 @@ class LogTest(Base):
         self.assertEqual(os.listdir(self.dir.name), [])
 
     def test_errors_in_the_log_route_only_on_stderr(self):
-        with mock.patch.object(self.store.errors, "list", boom(RuntimeError())):
+        with mock.patch.object(self.store.errors, "listing", boom(RuntimeError())):
             (st, res), err = self.stderr_of(lambda: self.json_req("GET", "/api/errors"))
         code = self.assert_500(st, res)
         self.assertIn("FinApp: onverwachte fout %s bij GET /api/errors (" % code, err)

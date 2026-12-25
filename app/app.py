@@ -2525,7 +2525,13 @@ class ErrorLog:
             pass
 
     def list(self):
-        return self._run(lambda c: [dict(r) for r in c.execute("SELECT * FROM error_log ORDER BY id DESC")])
+        return self.listing()[0]
+
+    def listing(self):
+        """(regels, generatietoken), samen gelezen binnen _db_lock (#17): het
+        token hoort zo altijd bij de getoonde lijst."""
+        return self._run(lambda c: ([dict(r) for r in c.execute("SELECT * FROM error_log ORDER BY id DESC")],
+                                    self.store.gen_token))
 
     def clear(self, token):
         """Wist het log. Een ander generatietoken (#17) komt van een pagina van
@@ -2935,8 +2941,8 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             if path == ERRORS_ROUTE:
                 try:
                     # het token (#17) ook hier: na een mislukte start is er geen /api/data
-                    return self._prepare(200, {"errors": store.errors.list(), "max": ERROR_LOG_MAX,
-                                               "generation": store.gen_token})
+                    errors, token = store.errors.listing()
+                    return self._prepare(200, {"errors": errors, "max": ERROR_LOG_MAX, "generation": token})
                 except TerugzettenBezig as e:
                     return self._prepare(503, {"error": str(e)})
             if path in ("/", "/index.html"):
