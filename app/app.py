@@ -666,10 +666,15 @@ class Store:
         # alleen naar stderr (zie ErrorLog)
         self.restoring = threading.Event()
         self.errors = ErrorLog(self)
-        # #17: revisie (§5 van het plan) en generatie (+1 bij elke vervanging)
+        # #17: revisie (§5 van het plan) en generatie (+1 bij elke vervanging).
+        # gen_token gaat mee in /api/data en wisselt met elke generatie, ook bij
+        # een herstart: een POST met een ander token komt van een oude pagina.
+        # De vlag restoring, generatie en token veranderen alleen onder
+        # _rev_lock, zodat begin_write ze in één keer meet.
         self._rev_lock = threading.Lock()
         self._writer = threading.local()
         self.revision = self.writes_in_flight = self.generation = 0
+        self.gen_token = secrets.token_hex(8)
         self.restore = Restorer(self)
         self._migrate()
 
@@ -678,10 +683,21 @@ class Store:
         c.row_factory = sqlite3.Row
         return c
 
-    def begin_write(self):
+    def begin_write(self, token=None):
+        """Telt een schrijfactie mee; False als token niet het huidige is."""
         with self._rev_lock:
             self.writes_in_flight += 1
             self._writer.generation, self._writer.restoring = self.generation, self.restoring.is_set()
+            return token is None or token == self.gen_token
+
+    def set_restoring(self, on):
+        with self._rev_lock:
+            (self.restoring.set if on else self.restoring.clear)()
+
+    def new_generation(self):
+        with self._rev_lock:
+            self.generation += 1
+            self.gen_token = secrets.token_hex(8)
 
     def end_write(self):
         self._writer.generation = None
@@ -920,6 +936,7 @@ class Store:
         aanroepen: het slot is niet herintredend."""
         today = today or date.today().isoformat()
         with self.lock, self.conn() as c:
+            token = self.gen_token
             cats = self.catalog(c)
             txs = [dict(r) for r in c.execute("SELECT * FROM transactions ORDER BY date DESC, uid")]
             tx_ov = {r["uid"]: r["category"] for r in c.execute("SELECT * FROM tx_overrides")}
@@ -1003,7 +1020,7 @@ class Store:
                          "interest_by_month": mort["interest_by_month"], "repaid_by_month": mort["repaid_by_month"]},
             "recurring_year_end": self._recurring_year_end(txs, cat_of, kind_of, rec_ov, end_date),
             "own_rules": [dict(r, hits=own_hits.get(r["id"], 0)) for r in own_rows],
-            "merchant_rules": merchant_list, "rule_categories": allowed,
+            "merchant_rules": merchant_list, "rule_categories": allowed, "generation": token,
         }
 
     # ------------------------------------------------------------ categoriseren
@@ -2240,11 +2257,11 @@ class Restorer:
                     keep = True
                     raise RestoreFout(R_CHANGED, 409, reason="restore_changed", **self._answer(p))
                 check_space(store.path.parent, confirm_space(_size(store.path), _size(p["path"])))
-                store.restoring.set()
+                store.set_restoring(True)
                 try:
                     return self._replace(p)
                 finally:
-                    store.restoring.clear()
+                    store.set_restoring(False)
             finally:
                 store.lock.release()
         finally:
@@ -2271,9 +2288,9 @@ class Restorer:
         except CopyFout as e:
             if e.outcome == COPY_NOT:
                 raise RestoreFout(R_FAILED % _cause(e), 500) from e
-            store.generation += 1           # wachtende schrijfacties weigeren
+            store.new_generation()          # wachtende schrijfacties weigeren
             raise after(R_UNCERTAIN, "restore_uncertain", e) from e
-        store.generation += 1
+        store.new_generation()
         try:
             self._after_check()
         except Exception as e:
@@ -2613,7 +2630,8 @@ class DataCache:
             gen = self._gen
             if fs is None:
                 self._entry = None
-        return None if fs is None else (gen, today, fs)
+        # het token (#17) staat in het antwoord: een ander token, een ander antwoord
+        return None if fs is None else (gen, today, fs, self.store.gen_token)
 
     def _lookup(self, key):
         if key is None:
@@ -2914,11 +2932,21 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             # is, en vóórdat het antwoord teruggaat. Zo krijgt een GET die de
             # browser daarna doet altijd de wijziging.
             # elk POST dat iets kan wijzigen, telt mee in de revisie (#17)
+            # Een ander generatietoken komt van een pagina van vóór een
+            # terugzetting of herstart: niet uitvoeren. begin_write vergelijkt
+            # het in dezelfde meting als generatie en vlag.
             counted = path in POST_ROUTES and path != ERRORS_ROUTE
+            token = self.headers.get("X-FinApp-Generation")
             if counted:
-                store.begin_write()
+                current = store.begin_write(token)
+            else:
+                current = path not in RESTORE_ROUTES or token is None or token == store.gen_token
             try:
-                res = self._restore(path) if path in RESTORE_ROUTES else self._post(path)
+                if not current:
+                    self.close_connection = True            # de body blijft ongelezen
+                    res = (409, {"error": R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
+                else:
+                    res = self._restore(path) if path in RESTORE_ROUTES else self._post(path)
             finally:
                 if counted:
                     store.end_write()

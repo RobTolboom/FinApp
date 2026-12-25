@@ -1091,9 +1091,10 @@ class Bevestigen(RestoreBase):
                 started, waiting, got = threading.Event(), threading.Event(), []
                 copy, after = hold(during, waiting)
 
-                def begin():
-                    real_begin()
+                def begin(token=None):
+                    ok = real_begin(token)
                     waiting.set()
+                    return ok
 
                 def writer():
                     if started.wait(WAIT):
@@ -1262,6 +1263,38 @@ class Bevestigen(RestoreBase):
         self.store.clock = lambda: start + app.RESTORE_TOKEN_TTL + 1
         self.assertEqual(self.confirm(b), (400, {"error": app.R_EXPIRED}))
         self.assertUnchanged()
+
+    def test_generatietoken(self):
+        """Een POST van een pagina van vóór de terugzetting wordt niet uitgevoerd."""
+        def token():
+            return json.loads(self.get(self.port, "/api/data")[2])["generation"]
+
+        def label(name, t):
+            return self.post("/api/labels", json.dumps({"action": "add", "name": name}).encode(),
+                             None if t is None else {"X-FinApp-Generation": t})
+
+        old = token()
+        self.assertEqual(label("Voor", old)[0], 200)
+        status, res = self.restore(self.backup())
+        self.assertEqual(status, 200, res)
+        new = token()
+        self.assertNotEqual(new, old)
+        self.assertNotEqual(app.Store(self.db).gen_token, new, "na een herstart ook een ander token")
+        restored = dump(self.db)
+        refused = (409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
+        with open(os.path.join(self.other, BACKUP_NAME), "rb") as f:
+            upload = f.read()
+        for name, t in (("oud", old), ("leeg", ""), ("onzin", "é")):
+            with self.subTest(name):
+                self.assertEqual(label("Oud", t), refused)
+                self.assertEqual(self.post("/api/restore/check", upload,
+                                           {"X-Filename": BACKUP_NAME, "X-FinApp-Generation": t}), refused)
+                self.assertEqual(dump(self.db), restored)
+                self.assertEqual(self.leftovers(), [])
+        for name, t in (("juist", new), ("zonder kop", None)):
+            with self.subTest(name):
+                self.assertEqual(label(name, t)[0], 200)
+        self.assertEqual(token(), new)
 
     def test_ruimte_bij_bevestigen(self):
         mb = 1000 * 1000

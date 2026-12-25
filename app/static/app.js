@@ -32,15 +32,18 @@ function toast(msg, ms = 2600) {
 }
 
 // Een melding met een foutcode (#65) blijft 10 seconden staan, zodat er tijd
-// is om de code over te nemen.
+// is om de code over te nemen; "Ververs de pagina" na een terugzetting (#17) ook.
 function toastError(err) {
-  toast(err.message, err.code ? 10000 : 2600);
+  toast(err.message, err.code || (err.data || {}).reason === "restored_meanwhile" ? 10000 : 2600);
 }
 
+// Elke POST draagt het generatietoken van de geladen gegevens (#17): na een
+// terugzetting of een herstart weigert de server een wijziging van een oude pagina.
 async function api(path, body, headers = {}) {
   const opt = body === undefined ? {} : {
     method: "POST",
-    headers: Object.assign({ "X-FinApp": "1" }, body instanceof Blob ? {} : { "Content-Type": "application/json" }, headers),
+    headers: Object.assign({ "X-FinApp": "1" }, S.data && S.data.generation ? { "X-FinApp-Generation": S.data.generation } : {},
+                           body instanceof Blob ? {} : { "Content-Type": "application/json" }, headers),
     body: body instanceof Blob ? body : JSON.stringify(body),
   };
   const r = await fetch(path, opt);
