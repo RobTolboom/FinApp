@@ -92,9 +92,9 @@ soort een eigen domein).
   bekende `Prtry/Cd` van de parser, terugboekredenen). Een onbekende code,
   `Issr` en BIC's worden vervangen.
 - **XML**: alleen het attribuut `Ccy` blijft. Commentaar en
-  verwerkingsinstructies vallen weg. Een onbekend element in de
-  camt-namespace blijft staan, leeg en zonder attributen; een element in een
-  andere namespace valt helemaal weg. Wisselkoersen worden leeggemaakt.
+  verwerkingsinstructies vallen weg. Een onbekend element valt helemaal weg,
+  ook binnen de camt-namespace (zie de review hieronder); wisselkoersen dus
+  ook.
 - **Amex**: alle tekstkolommen worden vervangen, ook `Rekening #`,
   `Referentie`, adres, postcode en aanvullende informatie. Een onbekende
   kolom valt helemaal weg, kop en al. `Land`: `NETHERLANDS…` wordt precies
@@ -145,3 +145,57 @@ CAMT.053 en Amex-CSV.
 - Alle tests slagen op Python 3.9 en de nieuwste Python.
 - `python3 tools/privacy_check.py` slaagt.
 - Het script is nooit op een echt bestand gedraaid tijdens de bouw.
+
+## Na de review van PR #159
+
+Bedreigingsmodel: een bijdrager draait het script op zijn eigen export en
+deelt het resultaat. Een aanvaller op dezelfde computer en vijandige
+bestanden vallen erbuiten. De productiecode mocht per saldo niet groeien.
+
+**Aangepast:**
+- **Datums met tijd.** Een datum met tijd wordt strikt gelezen
+  (`datetime.fromisoformat`, `Z` als `+00:00`) en teruggeschreven als de
+  verschoven datum met `T00:00:00`, zonder tijdzone; de parser leest alleen
+  de datum. Wat niet te lezen is, breekt de run af.
+- **Namespaces.** Alleen precies `urn:iso:std:iso:20022:tech:xsd:camt.053.001.NN`
+  wordt aangenomen. Onbekende elementen vallen helemaal weg, ook binnen de
+  camt-namespace, en blijven niet meer als lege tag staan: ook een
+  elementnaam kan iets verraden. Dit vervangt de eerdere keuze om de tag te
+  laten staan.
+- **Bedragen.** Geen verzameltotaal en geen saldo dat niet nul is, blijft
+  gelijk aan het origineel. Gebeurt dat toch, dan krijgt één deel van de
+  verzameling een cent extra, of het beginpunt van de saldoketen van die
+  rekening, en wordt opnieuw gerekend.
+- **Lekcontrole.** Als vangnet zoekt die nu ook in de hele geserialiseerde
+  uitvoer naar woorden uit vervangen velden, naar cijferreeksen vanaf 6
+  cijfers (buiten bedragen en datums), en naar IBAN's met punten of
+  streepjes.
+- **Opslag.**
+  - Het sleutelbestand mag niet in de uitvoermap staan.
+  - Een bestaande uitvoermap moet 0700 zijn.
+  - Een sleutelbestand met meer dan één naam (`nlink`) wordt geweigerd.
+  - Rechten worden gezet op de open descriptor.
+  - Bij een onderbreking wordt gedeeltelijke uitvoer opgeruimd.
+- **Meldingen.** Een nieuw sleutelbestand wordt in de foutmelding genoemd,
+  zonder pad.
+- **Garanties.** Groepering, datumverschuiving en saldoketen gelden binnen
+  één run met alle bestanden samen; de saldocontrole loopt over alle
+  bestanden, in de volgorde van de keten. Zijn de nepwoorden op, dan breekt
+  het script af. Losse letters en getallen tot drie cijfers schuiven
+  daarvoor een vast aantal plaatsen op, zodat die kleine ruimte nooit
+  opraakt.
+- **Documentatie.** De verschuiving heet niet meer geheim: er zijn 131
+  mogelijkheden.
+
+**Vereenvoudigd:**
+- `TxsSummry` valt altijd weg.
+- De uitleg staat in `CONTRIBUTING.md`.
+- Het XML-pad gaat mee tijdens het doorlopen.
+- Saldi en bedragen worden met dezelfde functies gelezen.
+- Bij Amex vervalt de exacte opmaak van datums en bedragen; de parser leest
+  ze hetzelfde.
+
+**Niet gedaan (bekende beperking):**
+- volledige bescherming tegen een lokale aanvaller (race conditions);
+- UTF-16 (wordt geweigerd);
+- fixtures per bank (hoort bij #9).
