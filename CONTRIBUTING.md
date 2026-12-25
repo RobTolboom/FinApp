@@ -126,6 +126,82 @@ het script noemt in de app toe om de vakantieherkenning te zien. Met
 zie `python3 tools/demo_data.py --help`. Opnieuw beginnen doe je door
 `/tmp/finapp-test.db` te verwijderen.
 
+### Een echte export pseudonimiseren
+
+Werkt de import met jouw bank niet goed, dan helpt de structuur van een echt
+bestand. Deel nooit de echte export zelf. `tools/anonimiseer.py` maakt een
+kopie met dezelfde opbouw:
+
+```bash
+python3 tools/anonimiseer.py ~/Downloads/export.xml ~/Downloads/activity.csv
+```
+
+Wat het script doet:
+
+- **Namen, omschrijvingen, kenmerken en adressen.** Elk woord wordt een vast
+  nepwoord van dezelfde lengte: letters blijven letters in dezelfde hoofd- of
+  kleine letter, cijfers blijven cijfers. Dezelfde tegenpartij krijgt zo
+  steeds dezelfde nepnaam. Losse letters en getallen tot drie cijfers gaan
+  door een vaste, door elkaar gehusselde tabel, zodat de afstanden tussen
+  getallen niet bewaard blijven.
+- **Markeringen** die de import nodig heeft, blijven alleen op hun plek
+  staan: `BEA Nr`, `GEA Nr`, `DD:` voor een datum, en labels zoals `/TRTP/`
+  tussen schuine strepen.
+- **IBAN's** worden ongeldig: de landcode blijft, het controlegetal wordt
+  `00`.
+- **Datums** schuiven een vast aantal hele weken terug, ook datums in de
+  omschrijving. Een tijd na een datum wordt `T00:00:00`.
+- **Bedragen** gaan maal een vaste factor, met per bedrag een kleine vaste
+  afwijking. Een afschrift sluit daarna nog: beginsaldo plus boekingen is het
+  eindsaldo. Een afschrift dat eerst niet sloot, sluit ook nu niet, en een
+  gat tussen afschriften blijft een gat.
+- **Codes** blijven alleen staan als ze op een lijst van toegestane waarden
+  per plek in het bestand staan.
+- **Weggelaten** worden onbekende XML-elementen (met hun naam), elementen
+  uit een andere namespace, attributen behalve de valuta, `TxsSummry` en
+  onbekende Amex-kolommen (kop en al).
+- **Controle.** Daarna leest de parser van FinApp het resultaat, en
+  vergelijkt het script dat met de invoer: dezelfde soorten, dezelfde
+  groepering van tegenpartijen en kenmerken, en sluitende afschriften. Ook
+  zoekt het naar IBAN's en naar tekst uit het origineel. Faalt een controle,
+  dan schrijft het niets.
+
+De uitvoer komt in een nieuwe tijdelijke map, of met `--uit` in een map van
+jou met rechten 0700 die niet in een git-repository staat. De bestanden
+heten `anoniem-1.xml`, `anoniem-2.csv` enzovoort, nooit naar het
+invoerbestand. Het script overschrijft nooit iets. Na afloop toont het
+alleen aantallen en het pad van de uitvoer.
+
+**Eén run met alle bestanden samen.** Dezelfde nepnamen, dezelfde
+datumverschuiving en aansluitende saldi zijn alleen gegarandeerd binnen één
+run. Geef dus alle exports van een periode in één keer op. Met
+`--sleutelbestand PAD` krijg je in een volgende run dezelfde vervangingen.
+Het script maakt dat bestand met rechten 0600 als het nog niet bestaat; het
+mag niet in de uitvoermap staan. Deel het sleutelbestand nooit.
+
+**Gepseudonimiseerd is niet geanonimiseerd.** Woordlengtes, de grootte van
+bedragen, weekdagen, de afstand tussen datums en het aantal boekingen
+blijven zichtbaar. Wie jou kent, kan je soms herkennen aan het patroon van je
+betalingen. Deel daarom een zo klein mogelijke selectie, bijvoorbeeld één
+maand, en kijk het resultaat altijd zelf na voordat je het deelt.
+
+Verder:
+
+- **De datumverschuiving is niet geheim.** Er zijn maar 131 mogelijkheden,
+  dus één bekende datum verraadt haar.
+- **Korte getallen en losse letters.** Een bekend voorbeeld verraadt alleen
+  dat ene getal of die ene letter, niet de rest. Wel krijgt hetzelfde korte
+  getal overal hetzelfde nepgetal.
+- **Categorieën.** De herkenning van categorieën werkt niet op de uitvoer,
+  omdat de namen vervangen zijn.
+- **Kalendermaanden.** Afschriften lopen na het verschuiven niet meer per
+  kalendermaand.
+- **Formaten.** Alleen CAMT.053 en de Amex-CSV in UTF-8 of Windows-1252.
+  Andere formaten en coderingen, zoals UTF-16, worden geweigerd.
+- **Een lokale aanvaller.** Het script controleert mappen en bestanden
+  vlak voordat het ze gebruikt. Wie op dezelfde computer tussendoor een pad
+  verwisselt, kan dat omzeilen; daar beschermt het script niet tegen.
+
 ## Commits signeren
 
 `main` accepteert alleen gesigneerde commits. Ongesigneerde commits op je
