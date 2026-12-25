@@ -9,7 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 
+import engine  # noqa: E402
 import parsers  # noqa: E402
+import rules  # noqa: E402
 
 NS = "urn:iso:std:iso:20022:tech:xsd:camt.053.001.%s"
 IBAN = "NL00DEMO0000000001"
@@ -32,8 +34,9 @@ def ntry(amount="10.00", ccy="EUR", sts="<Sts>BOOK</Sts>", date="<BookgDt><Dt>20
             % (ccy, amount, ind, extra, sts, date, details))
 
 
-def part(name, amount, e2e, form="amtdtls", ccy="EUR", ind=""):
-    """Eén onderdeel (TxDtls) van een verzamelboeking."""
+def part(name, amount, e2e, form="amtdtls", ccy="EUR", ind="", dbtr=None):
+    """Eén onderdeel (TxDtls) van een verzamelboeking. 'dbtr' is de naam van
+    de betaler; standaard dezelfde als die van de ontvanger."""
     if form == "amtdtls":
         amt = '<AmtDtls><TxAmt><Amt Ccy="%s">%s</Amt></TxAmt></AmtDtls>' % (ccy, amount)
     elif form == "amt":
@@ -42,7 +45,8 @@ def part(name, amount, e2e, form="amtdtls", ccy="EUR", ind=""):
         amt = ""
     return ("<TxDtls><Refs><EndToEndId>%s</EndToEndId></Refs>%s"
             "<RltdPties><Cdtr><Nm>%s</Nm></Cdtr><Dbtr><Nm>%s</Nm></Dbtr></RltdPties>"
-            "<RmtInf><Ustrd>Betaling %s</Ustrd></RmtInf></TxDtls>" % (e2e, amt, name, name, name))
+            "<RmtInf><Ustrd>Betaling %s</Ustrd></RmtInf></TxDtls>"
+            % (e2e, amt, name, name if dbtr is None else dbtr, name))
 
 
 def batch(total, parts, ind="DBIT", extra="", separate=False):
@@ -228,9 +232,10 @@ class Verzamelboeking(unittest.TestCase):
         self.assertEqual([t["amount"] for t in r], [-3000, 2000])
 
     def test_terugboeking(self):
+        # CdtDbtInd is de werkelijke richting, ook bij een terugboeking (#127)
         r = parse(batch("30.00", [part("Winkel A", "10.00", "E1"), part("Winkel B", "20.00", "E2")],
                         extra="<RvslInd>true</RvslInd>"))
-        self.assertEqual([t["amount"] for t in r], [1000, 2000])
+        self.assertEqual([t["amount"] for t in r], [-1000, -2000])
 
     def test_twee_gelijke_onderdelen(self):
         r = parse(batch("10.00", [part("Winkel A", "5.00", "E1"), part("Winkel A", "5.00", "E1")]))
@@ -259,6 +264,114 @@ class Verzamelboeking(unittest.TestCase):
                             .replace("Winkel Voorbeeld", "Winkel A")]))
         (een,) = parse(batch("10.00", [part("Winkel A", "10.00", "E1")]))
         self.assertEqual(los["uid"], een["uid"])
+
+
+class Terugboeking(unittest.TestCase):
+    """#127: CdtDbtInd geeft de werkelijke richting van de boeking; RvslInd
+    zegt alleen dat het een terugboeking is. De tegenpartij is die van de
+    oorspronkelijke boeking, zodat de terugboeking dezelfde categorie krijgt."""
+
+    RVSL = "<RvslInd>true</RvslInd>"
+
+    def incasso(self, ind="DBIT", extra=""):
+        """Een incasso van Waterbedrijf Voorbeeld van onze rekening, of de
+        terugboeking ervan."""
+        details = ("<NtryDtls><TxDtls><Refs><EndToEndId>E9</EndToEndId><MndtId>M-0001</MndtId></Refs>"
+                   "<RltdPties><Dbtr><Nm>Rekeninghouder Demo</Nm></Dbtr>"
+                   "<DbtrAcct><Id><IBAN>%s</IBAN></Id></DbtrAcct>"
+                   "<Cdtr><Nm>Waterbedrijf Voorbeeld</Nm><Id><OrgId><Othr><Id>NL00ZZZ000000000001</Id>"
+                   "</Othr></OrgId></Id></Cdtr>"
+                   "<CdtrAcct><Id><IBAN>NL00DEMO0000000099</IBAN></Id></CdtrAcct></RltdPties>"
+                   "<RmtInf><Ustrd>Termijn maart</Ustrd></RmtInf></TxDtls></NtryDtls>" % IBAN)
+        return ntry(amount="100.00", ind=ind, extra=extra, details=details)
+
+    def test_bijschrijving_met_terugboeking_is_positief(self):
+        (t,) = parse(doc([self.incasso("CRDT", self.RVSL)]))
+        self.assertEqual(t["amount"], 10000)
+
+    def test_rvslind_1_is_een_terugboeking(self):
+        # xs:boolean kent naast true en false ook 1 en 0
+        (t,) = parse(doc([self.incasso("CRDT", "<RvslInd>1</RvslInd>")]))
+        self.assertEqual((t["amount"], t["counterparty"]), (10000, "Waterbedrijf Voorbeeld"))
+
+    def test_rvslind_0_is_geen_terugboeking(self):
+        (t,) = parse(doc([self.incasso("CRDT", "<RvslInd>0</RvslInd>")]))
+        self.assertEqual((t["amount"], t["counterparty"]), (10000, "Rekeninghouder Demo"))
+
+    def test_afschrijving_met_terugboeking_is_negatief(self):
+        (t,) = parse(doc([ntry(ind="DBIT", extra=self.RVSL)]))
+        self.assertEqual(t["amount"], -1000)
+
+    def test_tegenpartij_van_teruggeboekte_incasso_is_de_incassant(self):
+        (t,) = parse(doc([self.incasso("CRDT", self.RVSL)]))
+        self.assertEqual(t["counterparty"], "Waterbedrijf Voorbeeld")
+        self.assertEqual(t["counterparty_iban"], "NL00DEMO0000000099")
+        self.assertEqual(t["creditor_id"], "NL00ZZZ000000000001")
+        self.assertEqual(t["tx_type"], "incasso")
+
+    def test_tegenpartij_van_teruggeboekte_bijschrijving_is_de_betaler(self):
+        details = ("<NtryDtls><TxDtls><Refs><EndToEndId>E8</EndToEndId></Refs>"
+                   "<RltdPties><Dbtr><Nm>Klant Voorbeeld</Nm></Dbtr>"
+                   "<DbtrAcct><Id><IBAN>NL00DEMO0000000088</IBAN></Id></DbtrAcct>"
+                   "<Cdtr><Nm>Rekeninghouder Demo</Nm></Cdtr></RltdPties>"
+                   "<RmtInf><Ustrd>Factuur 7</Ustrd></RmtInf></TxDtls></NtryDtls>")
+        heen, terug = parse(doc([ntry(ind="CRDT", details=details),
+                                 ntry(ind="DBIT", extra=self.RVSL, details=details)]))
+        self.assertEqual([heen["amount"], terug["amount"]], [1000, -1000])
+        self.assertEqual(terug["counterparty"], "Klant Voorbeeld")
+        self.assertEqual(terug["counterparty_iban"], "NL00DEMO0000000088")
+
+    def test_uid_van_terugboeking(self):
+        # Alleen het bedrag in de uid verandert ten opzichte van vóór #127;
+        # naam, omschrijving en kenmerk blijven dezelfde invoer.
+        (t,) = parse(doc([self.incasso("CRDT", self.RVSL)]))
+        self.assertEqual(t["uid"], "bank:" + parsers._hash(IBAN, "2026-03-05", 10000, "Waterbedrijf Voorbeeld",
+                                                           "Termijn maart", "E9"))
+
+    def test_uid_van_incasso_na_een_eerdere_terugboeking(self):
+        # Eenmalig gevolg van #127. Vóór de reparatie had een terugboeking
+        # hetzelfde negatieve bedrag als de incasso, en dus dezelfde
+        # hash-invoer: de tweede in het bestand kreeg een volgnummer. Staat de
+        # terugboeking vóór de incasso, dan kreeg de incasso de uid met
+        # volgnummer 2. Nu verschilt het bedrag en krijgt elk de gewone uid;
+        # de uid van de incasso verandert daardoor ook.
+        terug, heen = parse(doc([self.incasso("CRDT", self.RVSL), self.incasso("DBIT")]))
+        k = parsers._hash(IBAN, "2026-03-05", -10000, "Waterbedrijf Voorbeeld", "Termijn maart", "E9")
+        self.assertEqual(heen["uid"], "bank:" + k)
+        self.assertNotEqual(heen["uid"], "bank:" + parsers._hash(k, 2))   # de uid van vóór #127
+        self.assertEqual(terug["uid"], "bank:" + parsers._hash(IBAN, "2026-03-05", 10000, "Waterbedrijf Voorbeeld",
+                                                               "Termijn maart", "E9"))
+
+    def test_incasso_en_terugboeking_vallen_tegen_elkaar_weg(self):
+        heen, terug = parse(doc([self.incasso("DBIT"), self.incasso("CRDT", self.RVSL)]))
+        self.assertEqual(heen["amount"] + terug["amount"], 0)
+        for veld in ("counterparty", "counterparty_iban", "creditor_id", "mandate_id", "merchant_key"):
+            self.assertEqual(heen[veld], terug[veld], veld)
+        self.assertNotEqual(heen["uid"], terug["uid"])
+        cz = engine.Categorizer(rules.catalog(), {}, {}, [IBAN], [])
+        self.assertEqual(cz.categorize(heen), ("Water", "standaardregel"))
+        self.assertEqual(cz.categorize(terug), ("Water", "standaardregel"))
+
+    def test_verzamelboeking_met_terugboeking(self):
+        onderdelen = [part("Winkel A", "10.00", "E1", dbtr="Rekeninghouder Demo"),
+                      part("Winkel B", "20.00", "E2", dbtr="Rekeninghouder Demo")]
+        heen = parse(batch("30.00", onderdelen))
+        terug = parse(batch("30.00", onderdelen, ind="CRDT", extra=self.RVSL))
+        self.assertEqual([(t["counterparty"], t["amount"]) for t in terug],
+                         [("Winkel A", 1000), ("Winkel B", 2000)])
+        self.assertEqual([a["amount"] + b["amount"] for a, b in zip(heen, terug)], [0, 0])
+        self.assertEqual([t["merchant_key"] for t in heen], [t["merchant_key"] for t in terug])
+
+    def test_verzamelboeking_met_terugboeking_en_onderdeel_met_eigen_teken(self):
+        # Oorspronkelijk: per saldo € 10 af, waarvan € 30 af aan Winkel A en
+        # € 20 bij van Klant B. De terugboeking draait elk onderdeel om.
+        heen = parse(batch("10.00", [part("Winkel A", "30.00", "E1", "amt", ind="DBIT", dbtr="Rekeninghouder Demo"),
+                                     part("Rekeninghouder Demo", "20.00", "E2", "amt", ind="CRDT", dbtr="Klant B")]))
+        terug = parse(batch("10.00", [part("Winkel A", "30.00", "E1", "amt", ind="CRDT", dbtr="Rekeninghouder Demo"),
+                                      part("Rekeninghouder Demo", "20.00", "E2", "amt", ind="DBIT", dbtr="Klant B")],
+                            ind="CRDT", extra=self.RVSL))
+        self.assertEqual([(t["counterparty"], t["amount"]) for t in heen], [("Winkel A", -3000), ("Klant B", 2000)])
+        self.assertEqual([(t["counterparty"], t["amount"]) for t in terug], [("Winkel A", 3000), ("Klant B", -2000)])
 
 
 class Amounts(unittest.TestCase):
