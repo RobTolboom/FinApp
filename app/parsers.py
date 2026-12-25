@@ -211,10 +211,11 @@ def parse_camt053(data):
             amt = t(ntry, "c:Amt")
             cents = _entry_amount(amt, iban)
             sign = t(ntry, "c:CdtDbtInd")
+            # CdtDbtInd is de werkelijke richting van de boeking, ook bij een
+            # terugboeking; RvslInd zegt alleen dat het een terugboeking is (#127).
             if sign == "DBIT":
                 cents = -cents
-            if t(ntry, "c:RvslInd") == "true":
-                cents = -cents
+            reversal = t(ntry, "c:RvslInd") == "true"
             bookdate = camt_date(ntry, "c:BookgDt") or camt_date(ntry, "c:ValDt")
             if not bookdate:
                 raise ImportFout("Een boeking op rekening %s heeft geen leesbare boekdatum; "
@@ -233,7 +234,11 @@ def parse_camt053(data):
             for det, cents in parts:
                 e2e = t(det, "c:Refs/c:EndToEndId")
                 mndt = t(det, "c:Refs/c:MndtId")
-                if cents < 0:
+                # De tegenpartij is die van de oorspronkelijke boeking: bij een
+                # afschrijving de ontvanger (Cdtr), bij een bijschrijving de
+                # betaler (Dbtr). Een terugboeking draait de richting om, dus
+                # ook de kant waar de tegenpartij staat (#127).
+                if (cents < 0) != reversal:
                     name = t(det, "c:RltdPties/c:Cdtr/c:Nm")
                     cp_iban = t(det, "c:RltdPties/c:CdtrAcct/c:Id/c:IBAN")
                     cid = t(det, "c:RltdPties/c:Cdtr/c:Id/c:PrvtId/c:Othr/c:Id") or \
