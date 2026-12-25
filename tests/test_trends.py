@@ -561,6 +561,24 @@ class BackupUITests(JSTestCase):
         self.assertLess(vak.index("Vervangt alle gegevens"), vak.index("Dit bestand terugzetten?"))
         self.assertNotIn("Bestand kiezen", vak)
 
+    def test_import_stopt_bij_een_ander_token(self):
+        """#17: wisselt het token na het eerste bestand, of komt restored_meanwhile terug, dan stopt de import."""
+        setup = ("__fetches.length = 0; for (const k in __replies) delete __replies[k];"
+                 "reload = async () => true; S.data.generation = 'oud';"
+                 "const files = ['een.xml', 'twee.xml', 'drie.xml'].map((n) => { const b = new Blob(['x']); b.name = n; return b; });"
+                 "const done = { status: 200, body: { added: 1, duplicates: 0, source: 'bank', from: '2026-01-01', to: '2026-01-31' } };"
+                 "const result = () => [__fetches.map((f) => [f.path, f.headers['X-FinApp-Generation']]),"
+                 " (__el('#import-result').match(/niet ingelezen/g) || []).length];")
+        wissel, geweigerd = self.js(
+            "(async () => {" + setup + "__replies['/api/import'] = [Promise.resolve().then(() => {"
+            " S.data.generation = 'nieuw'; return done; })];"
+            "await importFiles(files); return result(); })()",
+            "(async () => {" + setup + "__replies['/api/import'] = [done, { status: 409, body: { error: 'Ververs',"
+            " reason: 'restored_meanwhile' } }];"
+            "await importFiles(files); return result(); })()")
+        self.assertEqual(wissel, [[["/api/import", "oud"]], 2])
+        self.assertEqual(geweigerd, [[["/api/import", "oud"], ["/api/import", "oud"]], 1])
+
     def test_verloop(self):
         """Kiezen, controleren, bevestigen of annuleren, met fetch en reload() nagebootst."""
         setup = ("S.tab = 'settings'; S.settingsTab = 'storage'; S.restore = null; __fetches.length = 0;"

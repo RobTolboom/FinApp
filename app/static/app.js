@@ -52,6 +52,10 @@ async function api(path, body, headers = {}) {
   return j;
 }
 
+// Koppen met een vastgelegd token, voor een actie die over meerdere verzoeken
+// loopt (#17): wisselt de generatie halverwege, dan krijgt de rest 409.
+const withToken = (token, headers) => Object.assign({}, headers, token ? { "X-FinApp-Generation": token } : {});
+
 // Een fout van de server: message zoals altijd, met de status en de hele
 // JSON erbij (#17), zodat een scherm op een veld als reason kan reageren.
 // Bij een onverwachte fout stuurt de server een foutcode mee (#65).
@@ -1252,7 +1256,7 @@ function saveMortgageSettings(change) {
   S.mPending = (S.mPending || 0) + 1;
   const run = () => {
     const body = Object.assign({ action: "settings" }, S.mSettings);
-    return api("/api/mortgage", body, token ? { "X-FinApp-Generation": token } : {}).then((r) => {
+    return api("/api/mortgage", body, withToken(token)).then((r) => {
       if (current()) Object.assign(S.data.settings || (S.data.settings = {}), { mortgage_split: body.split, mortgage_match: body.match });
       return r;
     });
@@ -2020,14 +2024,22 @@ function renderImport() {
 }
 
 async function importFiles(files) {
-  const out = [];
+  const out = [], token = S.data && S.data.generation;
+  let stop = false;
   for (const f of files) {
+    if (stop || (S.data && S.data.generation !== token)) {
+      stop = true;
+      out.push(`<div class="notice"><strong>${esc(f.name)}</strong>: niet ingelezen, want er is intussen een back-up
+        teruggezet. Kijk eerst wat er nu staat en importeer het bestand daarna opnieuw.</div>`);
+      continue;
+    }
     try {
-      const r = await api("/api/import", f, { "X-Filename": encodeURIComponent(f.name) });
+      const r = await api("/api/import", f, withToken(token, { "X-Filename": encodeURIComponent(f.name) }));
       out.push(`<div class="notice info"><strong>${esc(f.name)}</strong>: ${r.added} nieuw, ${r.duplicates} al aanwezig
         (${r.source === "amex" ? "Amex" : "bank"}, ${fmtDate(r.from)} t/m ${fmtDate(r.to)})</div>`);
     } catch (e) {
       out.push(`<div class="notice"><strong>${esc(f.name)}</strong>: ${esc(e.message)}</div>`);
+      stop = (e.data || {}).reason === "restored_meanwhile";
     }
   }
   // mislukt het bijwerken van het overzicht, dan blijven de uitkomsten per
@@ -2904,14 +2916,15 @@ document.addEventListener("click", async (e) => {
       S.sel.clear(); await reload();
     }
     else if (b.dataset.addlabel) {
-      const r = await api("/api/labels", { action: "add", name: $("#l-name").value });
+      const token = S.data.generation;     // aanmaken en koppelen op dezelfde database (#17)
+      const r = await api("/api/labels", { action: "add", name: $("#l-name").value }, withToken(token));
       const vac = $("#l-vac") && $("#l-vac").value;
       if (vac) {
         // Het label bestaat al; mislukt het koppelen, dan toch herladen zodat
         // het label zichtbaar is en de gebruiker het niet opnieuw aanmaakt.
         try {
           const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
-          const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" });
+          const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" }, withToken(token));
           toast(`Label aangemaakt met ${done.count} transacties`);
         } catch (err) {
           toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`, err.code ? 10000 : 2600);
