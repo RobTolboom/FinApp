@@ -612,7 +612,8 @@ class StoreTest(unittest.TestCase):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         self.addCleanup(c.close)
         c.request("POST", path, body=json.dumps(body), headers={
-            "Host": "127.0.0.1:%d" % port, "X-FinApp": "1", "Content-Type": "application/json"})
+            "Host": "127.0.0.1:%d" % port, "X-FinApp": "1", "Content-Type": "application/json",
+            "X-FinApp-Generation": self.store.gen_token})
         r = c.getresponse()
         return r.status, json.loads(r.read().decode("utf-8"))
 

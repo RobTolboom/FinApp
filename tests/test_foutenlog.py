@@ -49,7 +49,7 @@ class Base(HttpBase):
         self.addCleanup(s.close)
         head = "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n" % (method, path, port)
         if finapp:
-            head += "X-FinApp: 1\r\n"
+            head += "X-FinApp: 1\r\nX-FinApp-Generation: %s\r\n" % self.store.gen_token
         for k, v in (headers or {}).items():
             head += "%s: %s\r\n" % (k, v)
         if method == "POST":
@@ -212,7 +212,7 @@ class LogTest(Base):
     def test_cap(self):
         for n, expected in ((199, 199), (200, 200), (201, 200), (205, 200)):
             with self.subTest(n=n):
-                self.store.errors.clear()
+                self.store.errors.clear(self.store.gen_token)
                 for i in range(n):
                     self.record("C%05d" % i)
                 codes = [r["code"] for r in self.rows()]
@@ -254,7 +254,21 @@ class LogTest(Base):
         self.assertEqual(self.json_req("POST", "/api/errors", body=b'{"action": "wis"}')[0], 400)
         self.assertEqual(len(self.rows()), 2)
         self.assertEqual(self.json_req("POST", "/api/errors", body=clear), (200, {"ok": True}))
-        self.assertEqual(self.json_req("GET", "/api/errors"), (200, {"errors": [], "max": 200}))
+        self.assertEqual(self.json_req("GET", "/api/errors"),
+                         (200, {"errors": [], "max": 200, "generation": self.store.gen_token}))
+
+    def test_token_hoort_bij_de_lijst(self):
+        """#17: wisselt de generatie na het lezen, dan geeft het antwoord het token van tijdens het lezen."""
+        before, run = self.store.gen_token, self.store.errors._run
+
+        def then_switch(fn):
+            res = run(fn)
+            self.store.new_generation()
+            return res
+        with mock.patch.object(self.store.errors, "_run", then_switch):
+            st, res = self.json_req("GET", "/api/errors")
+        self.assertEqual((st, res["generation"]), (200, before))
+        self.assertNotEqual(self.store.gen_token, before)
 
     def test_vanished_database(self):
         """Het log maakt een verdwenen database nooit als leeg bestand opnieuw aan."""
@@ -267,7 +281,7 @@ class LogTest(Base):
         self.assertEqual(os.listdir(self.dir.name), [])
 
     def test_errors_in_the_log_route_only_on_stderr(self):
-        with mock.patch.object(self.store.errors, "list", boom(RuntimeError())):
+        with mock.patch.object(self.store.errors, "listing", boom(RuntimeError())):
             (st, res), err = self.stderr_of(lambda: self.json_req("GET", "/api/errors"))
         code = self.assert_500(st, res)
         self.assertIn("FinApp: onverwachte fout %s bij GET /api/errors (" % code, err)
@@ -284,7 +298,7 @@ class LockTest(Base):
                 c = sqlite3.connect(self.db, isolation_level=None)
                 self.addCleanup(c.close)
                 c.execute("PRAGMA journal_mode=%s" % mode)
-                self.store.errors.clear()
+                self.store.errors.clear(self.store.gen_token)
                 # Store.lock vast bij een andere thread: de fout komt toch in de tabel
                 self.assertTrue(self.store.lock.acquire(timeout=WAIT))
                 try:

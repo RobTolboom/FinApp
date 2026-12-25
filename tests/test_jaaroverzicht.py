@@ -624,6 +624,56 @@ class Projecttotalen(JSTestCase):
         self.assertEqual(out, [[True, False, True], [True, False, False], [True, False, False], [True, False, True]])
 
 
+class Ontsnappen(JSTestCase):
+    """#17: de kleur van een label en de soort van een post komen uit de
+    database, ook uit een teruggezette back-up, en gaan dus door esc()."""
+
+    def test_labelkleur_en_soort(self):
+        bad = '#000" onclick="x'
+        labels = [dict(LABELS[0], color=bad)]
+        d = data(base() + [tx("2026-03-02", -2000, "Boodschappen", labels=[7])], end="2026-11-30", labels=labels)
+        nw = nw_data(networth={"accounts": [], "assets": [dict(ASSET, side="<b>bezit</b>")]})
+        out = self.run_js([
+            {"data": d, "expr": "labelChips(S.data.transactions.find((t) => t.labels.length))"},
+            {"data": d, "expr": "renderProjects(); __el('#tab-projects')"},
+            {"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"},
+            {"data": nw, "expr": "localToday = () => '2026-11-20'; S.editAsset = null; S.partDetail = null;"
+                                 " renderNetworth(); __el('#tab-networth')"}])
+        for html in out[:3]:
+            self.assertIn("#000&quot; onclick=&quot;x", html)
+            self.assertNotIn('onclick="x', html)
+        self.assertIn("&lt;b&gt;bezit&lt;/b&gt;", out[3])
+        self.assertNotIn("<b>bezit", out[3])
+
+
+class Schermfout(JSTestCase):
+    """#17: een teruggezette back-up kan NULL bevatten waar de app dat zelf
+    nooit opslaat. Mislukt het tekenen van een scherm toch, dan vervangt een
+    melding de inhoud en blijven er geen oude knoppen met oude id's staan."""
+
+    IMP = {"id": 12, "filename": "demo.xml", "source": "bank", "imported_at": "2026-11-29T10:00:00", "added": 3,
+           "duplicates": 0, "date_from": "2026-11-01", "date_to": "2026-11-28"}
+
+    # het nep-element van de driver kent geen addEventListener
+    STUB = "for (const s of ['#drop', '#file']) document.querySelector(s).addEventListener = () => {};"
+
+    def test_import_zonder_tijdstip(self):
+        d = data(base(), end="2026-11-30", imports=[dict(self.IMP, imported_at=None)])
+        html = self.run_js([{"data": d, "expr": self.STUB + " renderImport(); __el('#tab-import')"}])[0]
+        self.assertIn("<td>onbekend</td>", html)
+        self.assertIn('data-delimport="12"', html)
+
+    def test_scherm_dat_gooit(self):
+        expr = ("(() => { " + self.STUB + " const errors = []; console.error = (e) => errors.push(String(e));"
+                " S.tab = 'import'; render(); const before = __el('#tab-import');"
+                " S.data.imports = [Object.assign({}, S.data.imports[0], { imported_at: 5 })];"
+                " render(); const after = __el('#tab-import');"
+                " return [before.includes('data-delimport=\"12\"'), after.includes('data-delimport'),"
+                " after.includes('Dit scherm kon niet'), errors.length]; })()")
+        out = self.run_js([{"data": data(base(), end="2026-11-30", imports=[dict(self.IMP)]), "expr": expr}])[0]
+        self.assertEqual(out, [True, False, True, 1])
+
+
 class Hypotheekpatroon(JSTestCase):
     """#104: het hypotheekpatroon zoekt letterlijk. Bevat het opgeslagen
     patroon tekens die in een regex iets betekenden, dan staat er onder het
@@ -726,6 +776,28 @@ class VermogenPosten(JSTestCase):
         self.assertIn("de woning tegen de WOZ- of taxatiewaarde", panel)
         self.assertIn("Ingelezen bankrekeningen staan er al vanzelf bij; voeg ze niet nog eens toe.", panel)
         self.assertIn('placeholder="Bijv. Beleggingsrekening"', panel)
+
+
+class VermogenGeneratie(JSTestCase):
+    """#17: een verzoek in de wachtrij van saveMortgageSettings gaat met het
+    token van het moment van klikken, ook als het token intussen wisselt;
+    het antwoord verandert S.data.settings dan niet, en de wachtrij is leeg."""
+
+    def test_wachtrij_houdt_het_oude_token(self):
+        expr = ("(async () => {" + NW_RESET +
+                "render = () => {}; buildPeriodSelect = () => {};"
+                "S.data.generation = 'oud'; const first = later();"
+                "__replies['/api/mortgage'] = [first, ok({ ok: true })];"
+                "const a = saveMortgageSettings({ split: false }), b = saveMortgageSettings({ match: 'LENING' });"
+                "await flush();"
+                "S.reloadSeq = 1; applyData(1, Object.assign({}, S.data, { generation: 'nieuw',"
+                " settings: Object.assign({}, S.data.settings) }));"
+                "const queue = [S.mSettings ?? null, S.mPending, S.mQueue ?? null];"
+                "first.done(ok({ ok: true })); await a; await b; await flush();"
+                "return [__fetches.filter((f) => f.path === '/api/mortgage').map((f) => f.headers['X-FinApp-Generation']),"
+                " S.data.settings.mortgage_split, S.data.settings.mortgage_match, queue, S.mPending]; })()")
+        out = self.run_js([{"data": nw_data(), "expr": expr}])[0]
+        self.assertEqual(out, [["oud", "oud"], True, "HYPOTHE", [None, 0, None], 0])
 
 
 class VermogenVerwijderen(JSTestCase):

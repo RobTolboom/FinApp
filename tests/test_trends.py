@@ -14,6 +14,7 @@ Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
 import calendar
+import json
 import os
 import re
 import sys
@@ -377,6 +378,20 @@ class ReloadVolgorde(JSTestCase):
         # het oude antwoord tekent niets; het nieuwe precies één keer
         self.assertEqual(out, [False, True, True, True, 0, 0, True, True, None, True, 1, 1])
 
+    def test_ander_token_wist_bewerkingen(self):
+        # #17: na een terugzetting wijzen open bewerkingen naar rijen van de vorige database
+        ks, d = dataset(12)
+        out = self.run_js([{"data": d, "expr":
+            "render = () => {}; buildPeriodSelect = () => {};"
+            "const set = () => { S.ruleForm = { id: 3 }; S.ruleFormShown = S.ruleForm; S.sel = new Set(['t1']);"
+            " S.bulkLabel = 2; S.editAsset = 4; S.editPart = 5; S.partDetail = 6; S.mMatchDraft = 'HYPO'; };"
+            "const kept = () => [S.ruleForm, S.ruleFormShown, S.sel.size, S.bulkLabel, S.editAsset, S.editPart, S.partDetail, S.mMatchDraft ?? null];"
+            "S.data.generation = 'oud'; set(); S.reloadSeq = 1;"
+            "applyData(1, Object.assign({}, S.data)); const same = kept();"
+            "applyData(1, Object.assign({}, S.data, { generation: 'nieuw' }));"
+            "[same, kept()]"}])[0]
+        self.assertEqual(out, [[{"id": 3}, {"id": 3}, 1, 2, 4, 5, 6, "HYPO"], [None, None, 0, None, None, None, None, None]])
+
     def test_volgnummer_voor_het_wachten(self):
         # fetch antwoordt in de driver nooit; het volgnummer staat er toch al
         out = self.run_js([{"data": {}, "expr":
@@ -480,6 +495,217 @@ class BackupUITests(JSTestCase):
         self.assertNotIn("Maak hier af en toe een back-up van.", html)
         self.assertLess(html.index("<h2>Opslag</h2>"), html.index("<h2>Back-up</h2>"))
 
+
+    # een antwoord van /api/restore/check; verzonnen gegevens
+    SUMMARY = {"token": "t0", "filename": "finapp-<b>.db", "size": 9000000, "latest": 2,
+               "file": {"transactions": 4812, "from": "2017-01-03", "to": "2026-11-28", "imports": 118,
+                        "last_import": "2026-11-29T10:00:00", "own_rules": 12, "version": 1},
+               "live": {"transactions": 5032, "from": "2017-01-03", "to": "2026-12-23", "imports": 121,
+                        "last_import": "2026-12-23T08:00:00", "own_rules": 14, "version": 2}}
+
+    def test_samenvatting(self):
+        empty = dict(self.SUMMARY, file={"transactions": 0, "from": None, "to": None, "imports": 0,
+                                         "last_import": None, "own_rules": 0, "version": 2})
+        rare = dict(self.SUMMARY, file=dict(self.SUMMARY["file"], last_import="<img src=x onerror=alert(1)>"),
+                    live=dict(self.SUMMARY["live"], last_import="2026-12-<b>"))
+        html, leeg, verouderd, bezig, raar = self.js(
+            "restoreSummaryHtml(Object.assign(%s, { until: new Date(2026, 11, 24, 14, 32, 59).getTime() }))"
+            % json.dumps(self.SUMMARY), "restoreSummaryHtml(%s)" % json.dumps(empty),
+            "restoreSummaryHtml(%s)" % json.dumps(dict(self.SUMMARY, changed=True)),
+            "restoreSummaryHtml(%s, true)" % json.dumps(self.SUMMARY), "restoreSummaryHtml(%s)" % json.dumps(rare))
+        for part in ("<h3>Dit bestand terugzetten?</h3>", "<td>finapp-&lt;b&gt;.db (9,0 MB)</td>",
+                     "<td>4.812</td><td>5.032</td>", "<td>3 januari 2017 – 28 november 2026</td>",
+                     "<td>118, laatste op 29 november 2026</td><td>121, laatste op 23 december 2026</td>",
+                     "<td>12</td><td>14</td>", "<td>1, wordt bij terugzetten omgezet naar versie 2</td><td>2</td>",
+                     "Alle gegevens die nu in FinApp staan, worden vervangen.", "Deze controle is geldig tot 14:32.",
+                     'class="danger" data-backup="restore">Terugzetten</button>',
+                     'data-backup="cancel">Annuleren</button>'):
+            self.assertIn(part, html)
+        self.assertNotIn("intussen veranderd", html)
+        self.assertIn("<td>0</td><td>5.032</td>", leeg)
+        self.assertIn("<td>–</td>", leeg)
+        self.assertIn("<td>0</td><td>121, laatste", leeg)
+        self.assertIn("<td>2</td><td>2</td>", leeg)
+        self.assertIn("De gegevens in FinApp zijn intussen veranderd.", verouderd)
+        self.assertIn('data-backup="restore" disabled>Terugzetten…</button>', bezig)
+        self.assertIn('data-backup="cancel" disabled>Annuleren</button>', bezig)
+        self.assertIn("<td>118, laatste op onbekend</td><td>121, laatste op onbekend</td>", raar)
+        self.assertNotIn("<img", raar)
+        self.assertNotIn("<b>", raar)
+
+    def test_terugzetten_in_het_paneel(self):
+        done = {"ok": True, "filename": "a<b>.db", "backup_path": "/data/<i>finapp.backup-v2-x-voor-terugzetten.db",
+                "backup_size": 12300000, "migrated_from": None, "latest": 2}
+        begin, bezig, fout, gelukt, omgezet, niet_ververst, vak = self.js(
+            "backupPanelHtml({})", "backupPanelHtml({ restore: { busy: 'check' } })",
+            "backupPanelHtml({ restore: { error: 'Kapot <i>bestand</i>' } })",
+            "backupPanelHtml({ restore: { done: %s } })" % json.dumps(done),
+            "backupPanelHtml({ restore: { done: %s } })" % json.dumps(dict(done, migrated_from=1)),
+            "backupPanelHtml({ restore: { done: %s, reloadFailed: true } })" % json.dumps(done),
+            "backupPanelHtml({ restore: { summary: %s } })" % json.dumps(self.SUMMARY))
+        self.assertIn("<h3>Back-up terugzetten</h3>", begin)
+        self.assertIn('<input type="file" id="restore-file" accept=".db,.sqlite,.sqlite3" hidden>', begin)
+        self.assertIn('data-backup="choose">Bestand kiezen…</button>', begin)
+        self.assertIn('data-backup="choose" disabled>Bestand controleren…</button>', bezig)
+        self.assertIn('role="alert">Kapot &lt;i&gt;bestand&lt;/i&gt;</div>', fout)
+        self.assertIn("<strong>Back-up teruggezet.</strong>", gelukt)
+        self.assertIn("FinApp toont nu de gegevens uit a&lt;b&gt;.db.", gelukt)
+        self.assertIn('<span class="mono">/data/&lt;i&gt;finapp.backup-v2-x-voor-terugzetten.db</span> (12,3 MB)', gelukt)
+        self.assertNotIn("<i>", gelukt)
+        self.assertIn("ververs dat dan", gelukt)
+        self.assertNotIn("omgezet naar databaseversie", gelukt)
+        self.assertIn("De back-up is omgezet naar databaseversie 2.", omgezet)
+        self.assertIn("Ververs de pagina om de teruggezette gegevens te zien (a&lt;b&gt;.db).", niet_ververst)
+        self.assertNotIn("FinApp toont nu", niet_ververst)
+        self.assertIn("/data/&lt;i&gt;finapp.backup-v2-x-voor-terugzetten.db", niet_ververst)
+        # kop en uitleg blijven boven het vak, zoals op het canvas
+        self.assertLess(vak.index("<h3>Back-up terugzetten</h3>"), vak.index("Vervangt alle gegevens"))
+        self.assertLess(vak.index("Vervangt alle gegevens"), vak.index("Dit bestand terugzetten?"))
+        self.assertNotIn("Bestand kiezen", vak)
+
+    def test_import_stopt_bij_een_ander_token(self):
+        """#17: wisselt het token na het eerste bestand, of komt restored_meanwhile terug, dan stopt de import."""
+        setup = ("__fetches.length = 0; for (const k in __replies) delete __replies[k];"
+                 "reload = async () => true; S.data.generation = 'oud';"
+                 "const files = ['een.xml', 'twee.xml', 'drie.xml'].map((n) => { const b = new Blob(['x']); b.name = n; return b; });"
+                 "const done = { status: 200, body: { added: 1, duplicates: 0, source: 'bank', from: '2026-01-01', to: '2026-01-31' } };"
+                 "const result = () => [__fetches.map((f) => [f.path, f.headers['X-FinApp-Generation']]),"
+                 " (__el('#import-result').match(/niet ingelezen/g) || []).length];")
+        wissel, geweigerd = self.js(
+            "(async () => {" + setup + "__replies['/api/import'] = [Promise.resolve().then(() => {"
+            " S.data.generation = 'nieuw'; return done; })];"
+            "await importFiles(files); return result(); })()",
+            "(async () => {" + setup + "__replies['/api/import'] = [done, { status: 409, body: { error: 'Ververs',"
+            " reason: 'restored_meanwhile' } }];"
+            "await importFiles(files); return result(); })()")
+        self.assertEqual(wissel, [[["/api/import", "oud"]], 2])
+        self.assertEqual(geweigerd, [[["/api/import", "oud"], ["/api/import", "oud"]], 1])
+
+    def test_verloop(self):
+        """Kiezen, controleren, bevestigen of annuleren, met fetch en reload() nagebootst."""
+        setup = ("S.tab = 'settings'; S.settingsTab = 'storage'; S.restore = null; __fetches.length = 0;"
+                 "for (const k in __replies) delete __replies[k];"
+                 "let reloads = 0, reloadOk = true; reload = async () => { reloads++; return reloadOk; };"
+                 "const toastText = () => document.querySelector('#toast').textContent;"
+                 "const file = new Blob(['x']); file.name = 'mijn back-up.db';"
+                 "const sum = %s; const ok = (body) => ({ status: 200, body });"
+                 "const sent = () => __fetches.map((f) => [f.path, f.body, f.headers['X-Filename'] || null]);"
+                 "const later = () => { let done; const p = new Promise((r) => { done = r; }); p.done = done; return p; };"
+                 % json.dumps(self.SUMMARY))
+        done = {"ok": True, "filename": "x.db", "backup_path": "/data/k.db", "backup_size": 1, "migrated_from": None}
+        cases = {
+            "gelukt": "__replies['/api/restore'] = [ok(%s)];"
+                      "await __fire('click', { dataset: { backup: 'restore' } });"
+                      "return [sent(), reloads, toastText(), S.restore.done.latest, !!S.restore.reloadFailed];"
+                      % json.dumps(done),
+            "niet ververst": "reloadOk = false; __replies['/api/restore'] = [ok(%s)];"
+                             "await __fire('click', { dataset: { backup: 'restore' } });"
+                             "return [reloads, S.restore.reloadFailed];" % json.dumps(done),
+            "verouderd": "const timers = []; setTimeout = (fn, ms) => { timers.push([fn, ms]); return 0; };"
+                         "__replies['/api/restore'] = [{ status: 409, body: Object.assign({}, sum, { token: 't1',"
+                         " error: 'Veranderd', reason: 'restore_changed', live: Object.assign({}, sum.live,"
+                         " { transactions: 5033 }) }) }];"
+                         "await __fire('click', { dataset: { backup: 'restore' } });"
+                         "const n = __fetches.length, held = __el('#tab-settings').includes('data-backup=\"restore\" disabled');"
+                         "await __fire('click', { dataset: { backup: 'restore' } });"
+                         "const second = __fetches.length - n;"
+                         "const [fn, ms] = timers.find((t) => t[1] === 1000); fn();"
+                         "return [S.restore.summary.changed, S.restore.summary.token, S.restore.summary.live.transactions,"
+                         " reloads, __el('#tab-settings').includes('intussen veranderd'), held, second,"
+                         " !!S.restore.hold, __el('#tab-settings').includes('data-backup=\"restore\">Terugzetten')];",
+            "vervangen, controle mislukt": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Teruggezet <b>maar</b>',"
+                                           " reason: 'restore_replaced_check_failed' } }];"
+                                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                                           "return [S.restore, reloads];",
+            "onzeker, verversen mislukt": "reloadOk = false; __replies['/api/restore'] = [{ status: 500, body: {"
+                                          " error: 'Mogelijk gelukt.', reason: 'restore_uncertain' } }];"
+                                          "await __fire('click', { dataset: { backup: 'restore' } });"
+                                          "return [S.restore, reloads];",
+            "netwerkfout": "__replies['/api/restore'] = [Promise.reject(new TypeError('Failed to fetch'))];"
+                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                           "return [S.restore, reloads];",
+            "kapotte JSON": "__replies['/api/restore'] = [{ status: 200, get body() { throw new SyntaxError('x'); } }];"
+                            "await __fire('click', { dataset: { backup: 'restore' } });"
+                            "return [S.restore, reloads];",
+            "onvolledig, verversen mislukt": "reloadOk = false; __replies['/api/restore'] = [ok({ ok: true, filename: 'x.db' })];"
+                                             "await __fire('click', { dataset: { backup: 'restore' } });"
+                                             "return [S.restore, reloads];",
+            "tweede klik": "const p = later(); __replies['/api/restore'] = [p, ok(%s)];"
+                           "const first = __fire('click', { dataset: { backup: 'restore' } });"
+                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                           "const n = __fetches.length; p.done(ok(%s)); await first;"
+                           "return [n, __fetches.length, !!S.restore.done];" % (json.dumps(done), json.dumps(done)),
+            "ander tabblad": "const p = later(); __replies['/api/restore'] = [p];"
+                             "const first = __fire('click', { dataset: { backup: 'restore' } });"
+                             "const guard = { prevented: false, preventDefault() { this.prevented = true; } };"
+                             "restoreUnloadGuard(guard);"
+                             "await __fire('click', { dataset: { settab: 'accounts' } });"
+                             "p.done({ status: 500, body: { error: 'Mogelijk gelukt.', reason: 'restore_uncertain' } });"
+                             "await first;"
+                             "await __fire('click', { dataset: { settab: 'storage' } });"
+                             "const after = { prevented: false, preventDefault() { this.prevented = true; } };"
+                             "restoreUnloadGuard(after);"
+                             "return [guard.prevented, S.restore, __el('#tab-settings').includes('Mogelijk gelukt.'),"
+                             " after.prevented];",
+            # een ander tabblad terwijl de reload loopt (stap A, punt 6): de melding blijft
+            "tabblad tijdens de reload": "let release; reload = () => { reloads++; return new Promise((r) => { release = r; }); };"
+                                         "__replies['/api/restore'] = [ok(%s)];"
+                                         "const first = __fire('click', { dataset: { backup: 'restore' } });"
+                                         "for (let i = 0; i < 200 && !release; i++) await Promise.resolve();"
+                                         "await __fire('click', { dataset: { settab: 'accounts' } });"
+                                         "const during = !!(S.restore && S.restore.done);"
+                                         "release(reloadOk); await first;"
+                                         "await __fire('click', { dataset: { settab: 'storage' } });"
+                                         "const html = __el('#tab-settings'), kept = [during, S.restore && S.restore.done.backup_path,"
+                                         " !!(S.restore && S.restore.reloadFailed), html.includes('Ververs de pagina om de teruggezette'),"
+                                         " html.includes('/data/k.db')];"
+                                         "await __fire('click', { dataset: { settab: 'accounts' } });"
+                                         "return kept.concat([S.restore === null]);" % json.dumps(done),
+            "niets veranderd": "__replies['/api/restore'] = [{ status: 500, body: { error: 'Mislukt', code: 'ABC234' } }];"
+                               "await __fire('click', { dataset: { backup: 'restore' } });"
+                               "return [S.restore, reloads];",
+            "annuleren": "await __fire('click', { dataset: { backup: 'cancel' } });"
+                         "return [sent(), S.restore];",
+        }
+        exprs = ["(async () => {" + setup +
+                 "__replies['/api/restore/check'] = [ok(sum)];"
+                 "await __fire('change', { id: 'restore-file', files: [file] });"
+                 "return [sent(), S.restore.summary.token, __el('#tab-settings').includes('Dit bestand terugzetten?')];})()"]
+        # een leeg of ongeldig antwoord: de uitkomst is onbekend
+        for name, extra in (("lege bestandsnaam", {"filename": ""}), ("leeg pad", {"backup_path": ""}),
+                            ("grootte 0", {"backup_size": 0}), ("grootte negatief", {"backup_size": -1})):
+            cases[name] = ("__replies['/api/restore'] = [ok(%s)];"
+                           "await __fire('click', { dataset: { backup: 'restore' } });"
+                           "return [S.restore, reloads];" % json.dumps(dict(done, **extra)))
+        exprs += ["(async () => {" + setup + "S.restore = { summary: sum };" + c + "})()" for c in cases.values()]
+        failed = ("(async () => {" + setup + "S.restore = { summary: sum }; reloadOk = false;"
+                  + cases["tabblad tijdens de reload"] + "})()")
+        out = dict(zip(["kiezen"] + list(cases) + ["tabblad, reload mislukt"], self.js(*(exprs + [failed]))))
+        self.assertEqual(out["kiezen"], [[["/api/restore/check", "(bestand)", "mijn%20back-up.db"]], "t0", True])
+        self.assertEqual(out["gelukt"], [[["/api/restore", {"action": "confirm", "token": "t0"}, None]], 1,
+                                         "Back-up teruggezet", 2, False])
+        self.assertEqual(out["niet ververst"], [1, True])
+        self.assertEqual(out["verouderd"], [True, "t1", 5033, 0, True, True, 0, False, True])
+        self.assertEqual(out["vervangen, controle mislukt"], [{"error": "Teruggezet <b>maar</b>"}, 1])
+        self.assertEqual(out["onzeker, verversen mislukt"],
+                         [{"error": "Mogelijk gelukt. Ververs de pagina om te zien welke gegevens er nu staan."}, 1])
+        self.assertEqual(out["niets veranderd"], [{"error": "Mislukt"}, 0])
+        unknown = self.js("RESTORE_UNKNOWN")[0]
+        self.assertIn("Controleer wat er nu in FinApp staat voordat je opnieuw terugzet.", unknown)
+        self.assertEqual(out["netwerkfout"], [{"error": unknown}, 1])
+        self.assertEqual(out["kapotte JSON"], [{"error": unknown}, 1])
+        self.assertEqual(out["onvolledig, verversen mislukt"],
+                         [{"error": unknown + " Ververs de pagina om te zien welke gegevens er nu staan."}, 1])
+        self.assertEqual(out["tweede klik"], [1, 1, True])
+        # een onzekere uitkomst blijft staan, ook na een ander tabblad; tijdens het bevestigen waarschuwt sluiten
+        self.assertEqual(out["ander tabblad"], [True, {"error": "Mogelijk gelukt."}, True, False])
+        # tijdens de reload blijft de melding staan; is die gelukt, dan wist het volgende tabblad
+        # (terug naar Opslag) haar; is die mislukt, dan blijven waarschuwing en pad staan
+        self.assertEqual(out["tabblad tijdens de reload"], [True, None, False, False, False, True])
+        self.assertEqual(out["tabblad, reload mislukt"], [True, "/data/k.db", True, True, True, False])
+        for name in ("lege bestandsnaam", "leeg pad", "grootte 0", "grootte negatief"):
+            self.assertEqual(out[name], [{"error": unknown}, 1], name)
+        self.assertEqual(out["annuleren"], [[["/api/restore", {"action": "cancel", "token": "t0"}, None]], {}])
 
 if __name__ == "__main__":
     unittest.main()
