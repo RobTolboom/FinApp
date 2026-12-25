@@ -162,6 +162,23 @@ class Correctie(unittest.TestCase):
         self.assertEqual(len(s), 120)
         self.assertEqual(s[-1]["balance"], 0)
 
+    def test_lineair_na_correctie(self):
+        """#133: na een correctie wordt de restschuld gelijk verdeeld over de
+        resterende termijnen. 12.000 euro, 6% (0,5% per maand), 12 maanden:
+        1.000 euro aflossing per maand. Na de derde termijn (2024-04) zou de
+        restschuld 9.000 zijn; de correctie zet die op 6.300, dus 2.700 extra.
+        Daarna 6.300 / 9 resterende termijnen = 700 per maand."""
+        s = mortgage.schedule(part("lineair", principal=1200000, rate=6.0, term=12), (), [corr("2024-04-30", 630000)])
+        apr = row(s, "2024-04")
+        self.assertEqual((apr["interest"], apr["repayment"], apr["extra"], apr["balance"]), (5000, 100000, 270000, 630000))
+        may = row(s, "2024-05")
+        self.assertEqual(may["interest"], 3150)                            # 6.300 x 0,5%
+        self.assertEqual(may["repayment"], 70000)
+        self.assertEqual(may["balance"], 560000)
+        self.assertTrue(all(r["repayment"] == 70000 for r in s[3:]))
+        self.assertEqual(len(s), 12)
+        self.assertEqual((s[-1]["month"], s[-1]["balance"]), ("2025-01", 0))  # looptijd blijft gelijk
+
     def test_vroege_en_latere_correctie_samen(self):
         p = part()
         c = [corr("2024-01-20", 19000000), corr("2025-01-31", 18000000)]
