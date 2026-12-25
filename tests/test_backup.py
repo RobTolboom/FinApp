@@ -1280,6 +1280,9 @@ class Bevestigen(RestoreBase):
         new = token()
         self.assertNotEqual(new, old)
         self.assertNotEqual(app.Store(self.db).gen_token, new, "na een herstart ook een ander token")
+        with contextlib.closing(sqlite3.connect(self.db)) as c, c:
+            c.execute("INSERT INTO error_log (at, code, method, route, error_type, message, traceback, version)"
+                      " VALUES ('2026-12-24T13:05:09Z', 'K7Q2MX', 'POST', '/api/exclude', 'RuntimeError', '', '', '')")
         restored = dump(self.db)
         refused = (409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
         with open(os.path.join(self.other, BACKUP_NAME), "rb") as f:
@@ -1287,6 +1290,7 @@ class Bevestigen(RestoreBase):
         for name, t in (("oud", old), ("leeg", ""), ("onzin", "é")):
             with self.subTest(name):
                 self.assertEqual(label("Oud", t), refused)
+                self.assertEqual(self.post(app.ERRORS_ROUTE, b'{"action": "clear"}', {"X-FinApp-Generation": t}), refused)
                 self.assertEqual(self.post("/api/restore/check", upload,
                                            {"X-Filename": BACKUP_NAME, "X-FinApp-Generation": t}), refused)
                 self.assertEqual(dump(self.db), restored)
@@ -1294,6 +1298,9 @@ class Bevestigen(RestoreBase):
         for name, t in (("juist", new), ("zonder kop", None)):
             with self.subTest(name):
                 self.assertEqual(label(name, t)[0], 200)
+        self.assertEqual(self.post(app.ERRORS_ROUTE, b'{"action": "clear"}', {"X-FinApp-Generation": new}),
+                         (200, {"ok": True}))
+        self.assertEqual(rows(self.db, "SELECT count(*) FROM error_log"), [(0,)])
         self.assertEqual(token(), new)
 
     def test_ruimte_bij_bevestigen(self):

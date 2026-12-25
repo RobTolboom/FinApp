@@ -2508,8 +2508,15 @@ class ErrorLog:
     def list(self):
         return self._run(lambda c: [dict(r) for r in c.execute("SELECT * FROM error_log ORDER BY id DESC")])
 
-    def clear(self):
-        self._run(lambda c: c.execute("DELETE FROM error_log"))
+    def clear(self, token=None):
+        """Wist het log. Een ander generatietoken (#17) komt van een pagina van
+        vóór een terugzetting: binnen _db_lock gecontroleerd, waar de vlag
+        restoring al is gelezen, dus vlak vóór de DELETE."""
+        def run(c):
+            if token is not None and token != self.store.gen_token:
+                raise RestoreFout(R_RESTORED_MEANWHILE, 409, reason="restored_meanwhile")
+            c.execute("DELETE FROM error_log")
+        self._run(run)
 
     def wait_idle(self, timeout):
         """Voor #17: wacht tot een lopende logactie klaar is. True als dat op tijd lukte."""
@@ -3106,7 +3113,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
                     if body.get("action") != "clear":
                         raise InvoerFout("Onbekende actie")
                     try:
-                        store.errors.clear()
+                        store.errors.clear(self.headers.get("X-FinApp-Generation"))
                     except TerugzettenBezig as e:
                         return (503, {"error": str(e)})
                     return (200, {"ok": True})
