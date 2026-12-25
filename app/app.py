@@ -1812,6 +1812,26 @@ NOT_NULL_COLUMNS = {"transactions": ("date", "amount"), "balances": ("amount",),
 DATE_COLUMNS = {"transactions": ("date",), "imports": ("date_from", "date_to"), "vacations": ("start", "end"),
                 "balances": ("date",), "valuations": ("date",), "mortgage_parts": ("start",),
                 "mortgage_rates": ("date",), "mortgage_corrections": ("date",)}
+
+
+def _old_date(parse):
+    """Een datum zoals de invoer vóór #124 hem aannam: wat parse (op deze
+    Python) leest, met het jaar tussen 1900 en 2200. De waarde blijft zoals ze is."""
+    def ok(v):
+        try:
+            return isinstance(v, str) and parsers.DATE_MIN.year <= parse(v).year <= parsers.DATE_MAX.year
+        except ValueError:
+            return False
+    return ok
+
+
+# Vakanties, waarderingen en de hypotheek sloegen de datum op zoals ingevoerd
+# (gecontroleerd met fromisoformat); transacties, saldi en imports altijd strikt.
+_ISO_DATETIME, _ISO_DATE = _old_date(datetime.fromisoformat), _old_date(date.fromisoformat)
+OLD_DATES = {("vacations", "start"): _ISO_DATETIME, ("vacations", "end"): _ISO_DATETIME,
+             ("valuations", "date"): _ISO_DATE, ("mortgage_parts", "start"): _ISO_DATE,
+             ("mortgage_rates", "date"): _ISO_DATE, ("mortgage_corrections", "date"): _ISO_DATE}
+
 MAX_INT = 2 ** 53 - 1      # het grootste gehele getal dat JavaScript exact kent
 # Grenzen bij het terugzetten: (laagste, hoogste) of een SQL-voorwaarde voor
 # een fout. Ruimer dan bij de invoer (besluit van de eigenaar): alleen wat de
@@ -2017,7 +2037,8 @@ def inspect_upload(path, guard=None):
             raise RestoreFout(R_NOT_DB)
     try:
         with contextlib.closing(open_untrusted(_db_uri(path, "ro", immutable=True), AUTH_READ, guard)) as c:
-            objects = c.execute("SELECT type, name, sql FROM sqlite_master").fetchall()
+            objects = c.execute("SELECT type, name, sql FROM sqlite_master LIMIT ?",
+                                (RESTORE_MAX_OBJECTS + 1,)).fetchall()
             if len(objects) > RESTORE_MAX_OBJECTS:      # elk object kost geheugen en tijd in de controle
                 raise RestoreFout(R_NOT_FINAPP % ("meer dan %d tabellen en indexen" % RESTORE_MAX_OBJECTS))
             listed = c.execute("PRAGMA table_list").fetchall()       # leeg vóór SQLite 3.37
@@ -2098,7 +2119,7 @@ def _check_values(c, table, cols):
                 raise RestoreFout(R_UNREADABLE % ("ongeldige waarde in %s.%s" % (table, name)))
     for name in DATE_COLUMNS.get(table, ()):
         for (v,) in c.execute('SELECT "%s" FROM "%s" WHERE "%s" IS NOT NULL' % (name, table, name)):
-            if not parsers.valid_date(v):
+            if not OLD_DATES.get((table, name), parsers.valid_date)(v):
                 raise RestoreFout(R_UNREADABLE % ("ongeldige datum in %s.%s" % (table, name)))
 
 

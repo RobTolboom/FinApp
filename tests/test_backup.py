@@ -895,6 +895,37 @@ class Controle(RestoreBase):
         self.assertEqual([(p["term_months"], [r["rate"] for r in p["rates"]], [c["balance"] for c in p["corrections"]])
                           for p in parts], [(6, [25.0], []), (840, [-0.5], [-100])])
 
+    def test_oudere_datums(self):
+        # vóór #124 sloegen vakanties op wat datetime.fromisoformat las, en
+        # waarderingen en de hypotheek wat date.fromisoformat las (op 3.11+
+        # ook 20260102); de waarde blijft ongewijzigd. Vrije tekst kon via
+        # het scherm niet ontstaan en blijft geweigerd.
+        unreadable = "De gegevens in dit bestand kan FinApp niet lezen (%s). Er is niets veranderd."
+        for label, sql, message in [
+                ("vrije tekst", "INSERT INTO valuations VALUES (1, 'gisteren', 100)", "ongeldige datum in valuations.date"),
+                ("geen datum", "INSERT INTO vacations (name, start, end) VALUES ('x', '2026-13-45', '2026-12-31')",
+                 "ongeldige datum in vacations.start"),
+                ("jaar buiten het bereik", "INSERT INTO vacations (name, start, end) VALUES ('x', '1899-12-31T10:00', "
+                 "'2026-12-31')", "ongeldige datum in vacations.start"),
+                # een NULL in een primaire sleutel weigerde build_fresh al
+                ("datum ontbreekt", "INSERT INTO valuations VALUES (1, NULL, 100)", "ongeldige waarde in valuations.date"),
+                ("transactie niet strikt", "UPDATE transactions SET date='2026-01-01T10:00:00' WHERE uid='b1'",
+                 "ongeldige datum in transactions.date")]:
+            with self.subTest(label):
+                status, res = self.check(self.backup(sql))
+                self.assertEqual((status, res["error"]), (400, unreadable % message))
+                self.assertUnchanged()
+        val = "20260102" if sys.version_info >= (3, 11) else "2026-01-02"
+        path = self.backup("INSERT INTO vacations (name, start, end) VALUES ('Zon', '2026-01-01T10:00:00', "
+                           "'2026-01-05T09:00:00')", "INSERT INTO assets (name, side) VALUES ('Fiets', 'bezit')",
+                           "INSERT INTO valuations VALUES (1, '2026-01-01', 100), (1, '%s', 200)" % val)
+        status, res = self.restore(path)
+        self.assertEqual(status, 200, res)
+        d = app.Store(self.db).data()
+        self.assertEqual([(v["start"], v["end"]) for v in d["vacations"]],
+                         [("2026-01-01T10:00:00", "2026-01-05T09:00:00")])
+        self.assertEqual(rows(self.db, "SELECT date FROM valuations ORDER BY value"), [("2026-01-01",), (val,)])
+
     def test_aantal_objecten(self):
         # FinApp maakt 34 tabellen en indexen; elk object kost geheugen in de controle
         own = len(rows(self.backup(), "SELECT name FROM sqlite_master"))
