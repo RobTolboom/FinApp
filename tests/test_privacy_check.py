@@ -131,8 +131,8 @@ class PrivacyCheckRepo(unittest.TestCase):
         for iban in ibans:
             for form in (iban, grouped(iban)):
                 for case in (str.upper, str.lower, mixed):
-                    for word in (" van", " op", " is", "", ".", ", en"):
-                        lines.append("rekening %s%s de klant\n" % (case(form), word))
+                    for after in (" van de klant", " op", " is", ".", ", en", ""):
+                        lines.append("rekening %s%s\n" % (case(form), after))    # "": regeleinde
         self.add("notitie.txt", "".join(lines))
         reported = {int(p.split(":")[1]) for p in self.problems()}
         missed = [lines[n - 1].strip() for n in range(1, len(lines) + 1) if n not in reported]
@@ -142,6 +142,12 @@ class PrivacyCheckRepo(unittest.TestCase):
         # Langer dan de lengte van het land, en het controlegetal klopt niet
         # meer: een ander nummer.
         self.add("notitie.txt", "%s7 en %sx\n" % (self.iban, self.iban.lower()))
+        self.assertEqual(self.problems(), [])
+
+    def test_iban_met_letter_of_cijfer_ervoor_telt_niet(self):
+        # Vastgeplakt aan een ander woord of nummer: zoals vroeger geen treffer.
+        self.add("notitie.txt", "x%s 7%s x%s 7%s\n"
+                 % (self.iban, self.iban, self.iban.lower(), self.iban.lower()))
         self.assertEqual(self.problems(), [])
 
     def test_extra_nul_na_het_controlegetal(self):
