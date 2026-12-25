@@ -39,8 +39,17 @@ async function api(path, body, headers = {}) {
   };
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || "Er ging iets mis");
+  if (!r.ok) throw apiError(r.status, j);
   return j;
+}
+
+// Een fout van de server: message zoals altijd, met de status en de hele
+// JSON erbij (#17), zodat een scherm op een veld als reason kan reageren.
+function apiError(status, j) {
+  const err = new Error((j && j.error) || "Er ging iets mis");
+  err.status = status;
+  err.data = j || {};
+  return err;
 }
 
 async function reload() {
@@ -943,6 +952,10 @@ function labelStats(id) {
 }
 
 function renderProjects() {
+  const st = S.data.settings || {};
+  // De zin over gesplitste termijnen alleen als de splitsing echt iets doet:
+  // aan én minstens één leningdeel, zoals "Maandtermijn splitsen" op Vermogen (#118)
+  const splitOn = st.mortgage_split && ((S.data.mortgage || {}).parts || []).length > 0;
   const labels = S.data.labels || [];
   const meta = catMeta();
   const vacs = S.data.vacations || [];
@@ -991,7 +1004,7 @@ function renderProjects() {
             <li>Een transactie kan meerdere labels hebben, en een label staat los van de categorie.</li>
           </ol>
           <p class="muted" style="font-size:12.5px">Het totaal is uitgaven min terugbetalingen (zoals Tikkies). Uitgesloten posten tellen hier wel mee, zodat bijvoorbeeld een label "Auto" ook de aankoop bevat.</p>
-          ${(S.data.settings || {}).mortgage_split ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
+          ${splitOn ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
         </div>
       </div>
     </div>`;
@@ -1185,10 +1198,20 @@ function mortgagePanel() {
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px">
       <input type="checkbox" id="m-split" ${st.mortgage_split ? "checked" : ""} style="margin-top:3px">
       <span>Splits de hypotheekbetaling op je rekening in rente (blijft een uitgave onder <em>Huur &amp; hypotheek</em>) en aflossing (vermogensopbouw, telt niet mee als uitgave).
-      Herkend aan de tekst <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:110px;padding:2px 6px"> in de omschrijving.
-      <button class="link small" data-savemsettings="1">opslaan</button></span>
-    </label>` : ""}
+      Herkend aan de tekst hieronder in de tegenpartij of omschrijving; meerdere zoekteksten scheid je met |, bijvoorbeeld HYPOTHE|LENING.
+      <span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px">
+        <input type="text" id="m-match" value="${esc(st.mortgage_match || "HYPOTHE")}" style="width:24ch;max-width:100%;box-sizing:border-box;padding:2px 6px" aria-label="Zoektekst voor de hypotheektermijn">
+        <button class="link small" data-savemsettings="1">opslaan</button></span></span>
+    </label>
+    ${mortgageMatchNote(st.mortgage_match) ? `<p class="notice info" style="margin:8px 0 0">Het hypotheekpatroon zoekt nu letterlijk, zonder verschil tussen hoofd- en kleine letters. Tekens als . * ( ) [ ] en \\ zijn gewone tekens; alleen | betekent 'of'. Controleer of je hypotheektermijnen nog worden gesplitst en pas het patroon zo nodig aan.</p>` : ""}` : ""}
   </div>`;
+}
+
+// Het hypotheekpatroon zoekt letterlijk (#104); bevat het tekens die in een
+// regex iets betekenden, dan legt een melding uit hoe het nu werkt. Alleen |
+// (of) en gewone tekens zoals - geven geen melding.
+function mortgageMatchNote(pattern) {
+  return /[.*+?^${}()[\]\\]/.test(pattern || "");
 }
 
 function lineChart(series) {
@@ -2328,14 +2351,71 @@ function settingsStorage() {
     <div class="panel">
       <h2>Opslag</h2>
       <p class="muted" style="font-size:13px;margin-bottom:0">Database: <span class="mono">${esc(S.data.db_path)}</span><br>
-        Maak hier af en toe een back-up van. ${esc(networkText())}</p>
+        Maak af en toe een back-up, hieronder. ${esc(networkText())}</p>
       <p class="muted" style="font-size:13px;margin-bottom:0">${versionHtml()}
         · codehash <span class="mono" title="${esc(S.data.code_hash)}">${esc(S.data.code_hash.length === 64 ? S.data.code_hash.slice(0, 12) + "…" : S.data.code_hash)}</span>
         · ${changesLink()}<br>
         ${dev ? "Alleen om te testen, met een kopie van je database: een ontwikkelversie kan onaf zijn en hoort bij geen release."
               : "Vergelijk de codehash met die bij de release op GitHub om na te gaan of hier precies die code draait."}
         De hash hoort bij de code waarmee FinApp is gestart; herstart FinApp na bijwerken.</p>
+    </div>
+    ${backupPanelHtml({ busy: S.backupBusy, error: S.backupError })}`;
+}
+
+/* ---------- Back-up (#17). Zuivere functies, zodat ze zonder fetch te testen zijn. */
+
+function backupPanelHtml(state) {
+  const st = state || {};
+  return `
+    <div class="panel" id="backup-panel">
+      <h2>Back-up</h2>
+      <p class="muted" style="font-size:13px;margin-top:-4px">Een back-up is een kopie van al je gegevens in FinApp:
+        transacties, categorieën en regels, labels, vakanties, vermogen, hypotheek en instellingen.
+        Bewaar hem op een veilige plek.</p>
+      <div class="notice">Het bestand bevat al je financiële gegevens, met rekeningnummers en namen van tegenpartijen.
+        Deel het niet en bewaar het niet onversleuteld in de cloud.</div>
+      <button class="primary" data-backup="download"${st.busy ? " disabled" : ""}>${st.busy ? "Back-up maken…" : "Back-up downloaden"}</button>
+      ${st.error ? `<div class="notice" role="alert" style="margin:14px 0 0">${esc(st.error)}</div>` : ""}
     </div>`;
+}
+
+// De bestandsnaam uit Content-Disposition (filename="…"); anders
+// finapp-backup-JJJJ-MM-DD-UUMM.db met de tijd van deze computer.
+function backupFileName(header, now) {
+  const m = /filename="([^"\\/]+)"/.exec(header || "");
+  if (m) return m[1];
+  const d = now || new Date(), p = (n) => String(n).padStart(2, "0");
+  return `finapp-backup-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.db`;
+}
+
+async function downloadBackup() {
+  if (S.backupBusy) return;
+  S.backupBusy = true; S.backupError = null;
+  renderStorageIfOpen();
+  try {
+    const r = await fetch("/api/backup", { headers: { "X-FinApp": "1" } });
+    if (!r.ok) throw apiError(r.status, await r.json().catch(() => ({})));
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = backupFileName(r.headers.get("Content-Disposition"), new Date());
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // pas later vrijgeven: de browser moet het bestand nog wegschrijven
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast("Download gestart");
+  } catch (err) {
+    S.backupError = err.message || "De back-up kon niet worden gemaakt.";
+  } finally {
+    S.backupBusy = false;
+    renderStorageIfOpen();
+  }
+}
+
+function renderStorageIfOpen() {
+  if (S.tab === "settings" && S.settingsTab === "storage") renderSettings();
 }
 
 function ownAccountSuggestions() {
@@ -2362,7 +2442,8 @@ document.addEventListener("click", async (e) => {
   try {
     if (b.dataset.tab) { S.tab = b.dataset.tab; render(); }
     else if (b.dataset.goto) { S.tab = b.dataset.goto; if (b.dataset.settab) S.settingsTab = b.dataset.settab; render(); }
-    else if (b.dataset.settab) { S.settingsTab = b.dataset.settab; renderSettings(); }
+    else if (b.dataset.settab) { S.settingsTab = b.dataset.settab; S.backupError = null; renderSettings(); }
+    else if (b.dataset.backup === "download") await downloadBackup();
     else if (b.dataset.ruleadd) openRuleForm({ id: null, pattern: "", category: "", sign: "", source: "" });
     else if (b.dataset.ruleedit) {
       const r = (S.data.own_rules || []).find((x) => x.id === +b.dataset.ruleedit);

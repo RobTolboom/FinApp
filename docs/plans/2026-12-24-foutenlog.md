@@ -70,6 +70,39 @@ voor alle POST-routes.
 Branch `fix/invoerfout`, met `git switch -c` vanaf `main` (lost #65 maar
 gedeeltelijk op); in de pull request `Zie #65`. Geen schemawijziging.
 
+### Splitsing in 1A en 1B (besloten op 2026-12-24)
+
+De eigenaar vond PR #122 te groot. Na een volledige review door Codex is
+deel 1 in twee PR's gesplitst:
+
+- **1A, PR #122** (`fix/invoerfout`): `InvoerFout`, `_field`, de algemene
+  conversies, `_read_body`, `_post`, `_safe_trace` en `_report_unexpected`,
+  de lengtecontrole en de parserwijzigingen. Voor de hypotheek alleen wat
+  nodig is om een gewone conversiefout geen 500 te laten worden: geen getal,
+  niet eindig, of een looptijd die bij `* 12` overloopt (`isfinite`, zonder
+  grens van 10.000 jaar). De bestaande controle van main ("Controleer
+  bedrag, rente en looptijd") blijft. Na de review komen er bij:
+  - een losse surrogaat (zoals `\ud800`) in tekst of een sleutel van een
+    JSON-verzoek is een 400; opgeslagen liet die `/api/data` blijvend
+    mislukken;
+  - `_number` zet alleen om; alleen de rente mag één `%` aan het eind
+    hebben (`1%5`, `3%%` en een looptijd met `%` zijn een 400);
+  - `split` via `_field(..., bool)`;
+  - `/api/delete_import` met een eigen `if`; een route zonder afhandeling
+    geeft 404;
+  - rond `Content-Length` alleen spatie en tab.
+- **1B** (`fix/hypotheekgrenzen`, na de merge van 1A): de grenzen
+  hieronder onder *Grenzen voor de hypotheek* (looptijd 12–600 maanden,
+  rente 0–20 % gecontroleerd vóór het afronden op 4 decimalen, hoofdsom
+  groter dan 0, correctie 0 of meer, datums 1900–2200 via `_mortgage_date`),
+  de uitzondering voor ongewijzigde historische velden, *Dit leningdeel
+  bestaat niet meer* via één helper, en de drempel voor een heel kleine
+  rente in `mortgage.py`.
+
+Drie oudere fouten die Codex vond (een vakantiedatum met tijdzone geeft een
+500, Vermogen accepteert bij toevoegen een ongeldige datum, een Amex-regel
+zonder bedrag wordt € 0) staan in #124 en vallen buiten 1A en 1B.
+
 ### Ontwerp
 
 **`InvoerFout(ValueError)`** voor invoer die de gebruiker of de browser moet
@@ -96,8 +129,9 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
   `ValueError` en `OverflowError` vangt en `inf`/`nan` weigert;
   `re.compile` → `re.error` wordt `InvoerFout("Ongeldig patroon")`. Dit punt
   vervalt zodra PR #120 (#104, het hypotheekpatroon letterlijk) gemerged is;
-  dan is er geen `re.compile` meer.
-- **Grenzen voor de hypotheek**, vóór het opslaan, elk een `InvoerFout`.
+  dan is er geen `re.compile` meer. (#120 is gemerged en in deze branch
+  opgenomen; de lengtegrens van #104 geeft nu een `InvoerFout`.)
+- **Grenzen voor de hypotheek** (deel 1B), vóór het opslaan, elk een `InvoerFout`.
   Zonder grens laat `_number()` extreem grote eindige waarden door: dan kan
   `years * 12` overlopen, en een enorme looptijd laat `mortgage.schedule()`
   bij het laden van `/api/data` in de praktijk vastlopen.
@@ -115,6 +149,17 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
     na een extra aflossing kan; een negatieve restschuld blijft geweigerd.
   - **Datums** (`start`, de datum van een renteherziening en van een
     correctie): van 1900-01-01 tot en met 2200-12-31.
+  - **Rente afgerond** op 4 decimalen bij het opslaan (leningdelen en
+    `add_rate`): bij een heel kleine rente (`1e-14`) is `1 + i == 1` en gaf
+    `mortgage.schedule()` een `ZeroDivisionError` bij het laden. Een
+    looptijd van 0 is een fout; alleen leeg of weggelaten wordt 30 jaar.
+  - **Besluit na de review (2026-12-24): bestaande leningdelen.** Bij
+    `update_part` worden velden die gelijk zijn aan de opgeslagen waarde niet
+    opnieuw tegen deze grenzen gecontroleerd; een gewijzigd veld moet er wel
+    binnen vallen. Zo blijft een ouder deel (bijvoorbeeld 6 maanden of 51
+    jaar) bewerkbaar als alleen de naam verandert. De looptijd wordt in
+    maanden vergeleken, omdat het formulier jaren stuurt: komt die terug op
+    `term_months`, dan telt hij als ongewijzigd.
 - `int(body["id"])` overal → `_field(body, "id", int)`.
 - `fromisoformat` (vakanties, hypotheek, vermogen): eerst `_field(..., str)`.
 - `save_settings`: `own_ibans` en `own_names` als lijst van tekst.
@@ -142,7 +187,12 @@ zijn: "Ongeldig verzoek: verwacht een JSON-object".
 (datum, bedrag, structuur, codering) een `ImportFout` zijn. Een fout in de
 parser zelf wordt een 500.
 
-**Lengte**: één gedeelde `_read_body(route)` vóór elk `rfile.read()`:
+**Lengte**: één gedeelde `_read_body(route)` vóór elk `rfile.read()`, binnen
+de foutafhandeling van `_post` (een verbroken verbinding tijdens het lezen
+geeft geen antwoord en is geen onverwachte fout):
+
+- een verzoek met `Transfer-Encoding` → 400; bij elke weigering waarbij de
+  body ongelezen blijft, sluit de server de verbinding (`close_connection`);
 
 - precies één kop `Content-Length`, `[0-9]{1,12}`; ontbreekt hij, staat hij
   er twee keer of is hij iets anders → 400 "Ongeldige lengte van het
@@ -189,7 +239,16 @@ vastgelegd*), zonder vrije tekst.
      JSON-route en `/api/import`: `-1`, `abc`, `1e3`, `+5`, leeg, `"9" *
      5000`, ontbrekend, dubbel → 400; precies de grens → geen 413, één
      byte meer → 413; te weinig bytes → 400; `0` → lege body;
-   - een verwachte `ImportFout` → 400; een fout in de parser → 500.
+   - een verwachte `ImportFout` → 400; een fout in de parser → 500;
+   - na de hercontrole: `update_part`, `delete_part`, `add_rate` en
+     `add_corr` voor een leningdeel dat niet (meer) bestaat → 400 *Dit
+     leningdeel bestaat niet meer; ververs de pagina*, tabellen ongewijzigd;
+     het patroon `a{999…}` (5000 negens) → *Ongeldig patroon* (vervallen
+     na de merge van #120: het patroon is nu letterlijk, een te lang
+     patroon is een 400 *hooguit 500 tekens*); XML met
+     `encoding="shift_jis"` → 400 bij import en `[]` uit `camt_balances`;
+     een opgeslagen rente `1e-14` (ook bij een lineair deel dat annuïtair
+     wordt) → hetzelfde schema als bij rente 0.
 
 ## Deel 2: foutenlog (PR 2)
 
@@ -410,7 +469,8 @@ opnieuw openen door #17).
 ## Omvang
 
 Wel: `app/app.py`, `app/parsers.py` (alleen nalopen en waar nodig
-`ImportFout`), `app/static/app.js`, `app/static/index.html`,
+`ImportFout`), `app/mortgage.py` (alleen deel 1B, zie hieronder),
+`app/static/app.js`, `app/static/index.html`,
 `app/static/style.css`, `tests/jsdriver.py`, de tests hierboven.
 
 Niet: een logbestand of dependency; een toegangslog; een omzetting in
@@ -547,3 +607,14 @@ Deel 2:
 2. **Twee PR's**: deel 1 op `fix/invoerfout`, deel 2 op `feat/foutenlog`.
 3. **400 bij een POST zonder `Content-Length`**, voor alle POST-routes.
 4. **Knop *Opnieuw proberen*** bij een mislukte start.
+5. **`mortgage.py` hoort bij deel 1** (na de hercontrole van PR 1). Een
+   extreem kleine rente die al in de database staat of via een
+   renteherziening binnenkomt, zoals `1e-14`, geeft `1 + i == 1` en dus een
+   deling door 0 in de annuïteitenberekening, waardoor `/api/data` niet
+   meer laadt. Vlak daarboven is de formule onnauwkeurig (bij `1.4e-13` %
+   bleef er 2.430,82 restschuld over). `schedule()` rekent een maandrente
+   onder `1e-9` daarom als nulrente, via de bestaande tak voor rente 0;
+   daarboven, ook bij de kleinste invoerbare rente van 0,0001 %, blijft de
+   gewone formule ongewijzigd. Er is maar één plek met die deling. (Deel 1B.)
+6. **Splitsing van deel 1** in 1A (#122) en 1B (`fix/hypotheekgrenzen`);
+   zie *Splitsing in 1A en 1B*. Oudere fouten buiten deze PR's: #124.
