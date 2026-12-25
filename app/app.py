@@ -684,11 +684,11 @@ class Store:
         return c
 
     def begin_write(self, token=None):
-        """Telt een schrijfactie mee; False als token niet het huidige is."""
+        """Telt een schrijfactie mee; False als token niet het huidige is (of ontbreekt)."""
         with self._rev_lock:
             self.writes_in_flight += 1
             self._writer.generation, self._writer.restoring = self.generation, self.restoring.is_set()
-            return token is None or token == self.gen_token
+            return token == self.gen_token
 
     def set_restoring(self, on):
         with self._rev_lock:
@@ -2527,12 +2527,12 @@ class ErrorLog:
     def list(self):
         return self._run(lambda c: [dict(r) for r in c.execute("SELECT * FROM error_log ORDER BY id DESC")])
 
-    def clear(self, token=None):
+    def clear(self, token):
         """Wist het log. Een ander generatietoken (#17) komt van een pagina van
         vóór een terugzetting: binnen _db_lock gecontroleerd, waar de vlag
         restoring al is gelezen, dus vlak vóór de DELETE."""
         def run(c):
-            if token is not None and token != self.store.gen_token:
+            if token != self.store.gen_token:
                 raise RestoreFout(R_RESTORED_MEANWHILE, 409, reason="restored_meanwhile")
             c.execute("DELETE FROM error_log")
         self._run(run)
@@ -2965,7 +2965,7 @@ def make_handler(store, port, lan=False, extra_hosts=(), auth=None, cache=None):
             token = self.headers.get("X-FinApp-Generation")
             self._writing = False
             try:
-                if path in RESTORE_ROUTES and not (token is None or token == store.gen_token):
+                if path in RESTORE_ROUTES and token != store.gen_token:
                     self.close_connection = True            # de body blijft ongelezen
                     res = (409, {"error": R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
                 else:

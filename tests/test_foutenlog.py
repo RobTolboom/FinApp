@@ -49,7 +49,7 @@ class Base(HttpBase):
         self.addCleanup(s.close)
         head = "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n" % (method, path, port)
         if finapp:
-            head += "X-FinApp: 1\r\n"
+            head += "X-FinApp: 1\r\nX-FinApp-Generation: %s\r\n" % self.store.gen_token
         for k, v in (headers or {}).items():
             head += "%s: %s\r\n" % (k, v)
         if method == "POST":
@@ -212,7 +212,7 @@ class LogTest(Base):
     def test_cap(self):
         for n, expected in ((199, 199), (200, 200), (201, 200), (205, 200)):
             with self.subTest(n=n):
-                self.store.errors.clear()
+                self.store.errors.clear(self.store.gen_token)
                 for i in range(n):
                     self.record("C%05d" % i)
                 codes = [r["code"] for r in self.rows()]
@@ -285,7 +285,7 @@ class LockTest(Base):
                 c = sqlite3.connect(self.db, isolation_level=None)
                 self.addCleanup(c.close)
                 c.execute("PRAGMA journal_mode=%s" % mode)
-                self.store.errors.clear()
+                self.store.errors.clear(self.store.gen_token)
                 # Store.lock vast bij een andere thread: de fout komt toch in de tabel
                 self.assertTrue(self.store.lock.acquire(timeout=WAIT))
                 try:

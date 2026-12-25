@@ -83,6 +83,7 @@ class HttpBase(unittest.TestCase):
         c.putrequest("POST", path, skip_host=True, skip_accept_encoding=True)
         c.putheader("Host", "127.0.0.1:%d" % self.port)
         c.putheader("X-FinApp", "1")
+        c.putheader("X-FinApp-Generation", self.store.gen_token)
         for k, v in (headers or {}).items():
             c.putheader(k, v)
         for n in ([str(len(raw))] if lengths is None else lengths):
@@ -98,7 +99,8 @@ class HttpBase(unittest.TestCase):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         self.addCleanup(s.close)
         s.sendall(b"POST " + path + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n" % self.port
-                  + (b"X-FinApp: 1\r\n" if finapp else b"") + request)
+                  + (b"X-FinApp: 1\r\nX-FinApp-Generation: %s\r\n" % self.store.gen_token.encode()
+                     if finapp else b"") + request)
         if close:
             s.shutdown(socket.SHUT_WR)
         data = b""
@@ -461,7 +463,8 @@ class LengthTest(HttpBase):
         # body als volgend verzoek worden gelezen
         self.srv.RequestHandlerClass.protocol_version = "HTTP/1.1"
         smuggled = (b"POST /api/exclude HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n"
-                    b"Content-Length: 30\r\n\r\n{\"uid\": \"t1\", \"exclude\": true}" % self.port)
+                    b"X-FinApp-Generation: %s\r\nContent-Length: 30\r\n\r\n{\"uid\": \"t1\", \"exclude\": true}"
+                    % (self.port, self.store.gen_token.encode()))
         n = b"Content-Length: %d\r\n\r\n" % len(smuggled)
         cases = [(b"/api/exclude", True, b"Content-Length: abc\r\n\r\n", 400),
                  (b"/api/exclude", True, b"Transfer-Encoding: chunked\r\n\r\n", 400),

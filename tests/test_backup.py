@@ -642,8 +642,9 @@ class RestoreBase(Base):
     def post(self, path, body, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
         try:
-            h = {"X-FinApp": "1"}
+            h = {"X-FinApp": "1", "X-FinApp-Generation": self.store.gen_token}
             h.update(headers or {})
+            h = {k: v for k, v in h.items() if v is not None}      # None: die kop niet sturen
             if self.auth:
                 h["Authorization"] = self.auth
             conn.request("POST", path, body=body, headers=h)
@@ -690,8 +691,8 @@ class RestoreBase(Base):
         return int(head.split()[1]), json.loads(body)
 
     def head(self, path, *lines):
-        return ("POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\n%s\r\n"
-                % (path, self.port, "".join(x + "\r\n" for x in lines))).encode()
+        return ("POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-FinApp: 1\r\nX-FinApp-Generation: %s\r\n%s\r\n"
+                % (path, self.port, self.store.gen_token, "".join(x + "\r\n" for x in lines))).encode()
 
 
 class Controle(RestoreBase):
@@ -1282,7 +1283,7 @@ class Bevestigen(RestoreBase):
 
         def label(name, t):
             return self.post("/api/labels", json.dumps({"action": "add", "name": name}).encode(),
-                             None if t is None else {"X-FinApp-Generation": t})
+                             {"X-FinApp-Generation": t})
 
         old = token()
         self.assertEqual(label("Voor", old)[0], 200)
@@ -1298,7 +1299,8 @@ class Bevestigen(RestoreBase):
         refused = (409, {"error": app.R_RESTORED_MEANWHILE, "reason": "restored_meanwhile"})
         with open(os.path.join(self.other, BACKUP_NAME), "rb") as f:
             upload = f.read()
-        for name, t in (("oud", old), ("leeg", ""), ("onzin", "é")):
+        # zonder kop: precies wat een pagina van vóór deze versie stuurt (alleen X-FinApp: 1)
+        for name, t in (("oud", old), ("leeg", ""), ("onzin", "é"), ("zonder kop", None)):
             with self.subTest(name):
                 self.assertEqual(label("Oud", t), refused)
                 self.assertEqual(self.post(app.ERRORS_ROUTE, b'{"action": "clear"}', {"X-FinApp-Generation": t}), refused)
@@ -1306,9 +1308,7 @@ class Bevestigen(RestoreBase):
                                            {"X-Filename": BACKUP_NAME, "X-FinApp-Generation": t}), refused)
                 self.assertEqual(dump(self.db), restored)
                 self.assertEqual(self.leftovers(), [])
-        for name, t in (("juist", new), ("zonder kop", None)):
-            with self.subTest(name):
-                self.assertEqual(label(name, t)[0], 200)
+        self.assertEqual(label("juist", new)[0], 200)
         self.assertEqual(self.post(app.ERRORS_ROUTE, b'{"action": "clear"}', {"X-FinApp-Generation": new}),
                          (200, {"ok": True}))
         self.assertEqual(rows(self.db, "SELECT count(*) FROM error_log"), [(0,)])
