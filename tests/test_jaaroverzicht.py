@@ -1,5 +1,6 @@
 """Tests voor het tabblad Jaaroverzicht (#100): welke maanden meetellen
-(yearMonths), de bedragen (yearSums), vermogen en hypotheek (networthAt,
+(yearMonths), de bedragen (yearSums), de grafiek Maandritme met tot vier
+jaren (yearBars, #164), vermogen en hypotheek (networthAt,
 networthYear, mortgageYear), vaste lasten per jaarultimo (fixedYear),
 vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
 Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
@@ -209,6 +210,101 @@ class Bedragen(JSTestCase):
                  tx("2026-02-05", 5000, "Terugbetalingen (Tikkie e.d.)", labels=[7])]
         r = self.sums(data(base() + extra, end="2026-11-30"))
         self.assertEqual(r["labels"], {"7": {"cost": 70000, "refunds": 5000}})
+
+
+class Maandritme(JSTestCase):
+    """De grafiek Maandritme toont het gekozen jaar naast tot drie eerdere
+    jaren met gegevens (#164); de tabellen blijven bij het vorige jaar."""
+    BARS = ("(() => { const ym = yearMonths(%r), r = yearSums(ym);"
+            " return [ym.barYears.map((b) => [b.y, b.months.length]), r.pastExpByMonth, r.cat, yearBars(ym, r)]; })()")
+
+    def bars(self, d, Y):
+        return self.run_js([{"data": d, "expr": self.BARS % Y}])[0]
+
+    def counts(self, svg):
+        return [svg.count('class="%s"' % c) for c in ("bar-prev3", "bar-prev2", "bar-prev", "bar-exp")]
+
+    def test_aantal_jaren(self):
+        d = data(base(first="2022-01"), end="2026-11-30")
+        years, _, _, svg = self.bars(d, "2026")
+        self.assertEqual(years, [["2023", 12], ["2024", 12], ["2025", 12]])
+        self.assertEqual(self.counts(svg), [12, 12, 12, 11])
+        self.assertIn('aria-label="Uitgaven per maand in 2026 naast 2023, 2024 en 2025"', svg)
+        self.assertIn("<title>januari: 2023 € 100,00, 2024 € 100,00, 2025 € 100,00, 2026 € 100,00</title>",
+                      svg.replace("\u00a0", " "))
+        # nooit meer dan drie eerdere jaren, ook als er meer zijn
+        self.assertEqual([y for y, _ in self.bars(d, "2025")[0]], ["2022", "2023", "2024"])
+        self.assertEqual(self.bars(d, "2023")[0], [["2022", 12]])
+        years, _, _, svg = self.bars(d, "2022")
+        self.assertEqual(years, [])
+        self.assertEqual(self.counts(svg), [0, 0, 0, 12])
+        self.assertIn('aria-label="Uitgaven per maand in 2022"', svg)
+
+    def test_onvolledig_eerste_jaar(self):
+        d = data(base(first="2023-10"), end="2026-11-30")
+        years, past, _, svg = self.bars(d, "2026")
+        self.assertEqual(years, [["2023", 3], ["2024", 12], ["2025", 12]])
+        self.assertEqual(self.counts(svg), [3, 12, 12, 11])
+        self.assertNotIn("2023-09", past)
+        self.assertIn("<title>januari: 2023 geen gegevens, 2024", svg)
+        # december 2026 heeft nog geen gegevens: één melding, boven de staven van eerdere jaren
+        self.assertEqual(svg.count('class="barnote">nog geen<'), 1)
+
+    def test_bedragen_en_vergelijking(self):
+        extra = [tx("2023-03-12", -5000, "Boodschappen"), tx("2024-05-12", -7000, "Boodschappen", excluded=True),
+                 tx("2024-05-13", 80000, "Salaris")]
+        d = data(base(first="2023-01") + extra, end="2026-11-30")
+        _, past, cat, _ = self.bars(d, "2026")
+        self.assertEqual(past["2023-03"], 15000)
+        self.assertEqual(past["2024-05"], 10000)   # uitgesloten en inkomsten tellen niet
+        self.assertEqual(past["2025-03"], 10000)
+        # de vergelijking per categorie gaat alleen over 2025 en 2026
+        self.assertEqual(cat["Boodschappen"], {"cur": 11 * 10000, "prev": 11 * 10000})
+
+    def test_jaar_zonder_transacties_ertussen(self):
+        # 2024 ontbreekt helemaal: het valt weg, ook al ligt het binnen de reeks
+        d = data([t for t in base(first="2023-01") if not t["date"].startswith("2024")], end="2026-11-30")
+        years, past, _, svg = self.bars(d, "2026")
+        self.assertEqual([y for y, _ in years], ["2023", "2025"])
+        self.assertNotIn("2024-01", past)
+        self.assertEqual(self.counts(svg), [12, 0, 12, 11])
+        self.assertNotIn("2024", svg)
+
+    def test_alleen_terugbetalingen(self):
+        # 2026 heeft geen uitgaven, 2025 alleen een netto terugbetaling: de as
+        # krijgt een gewone stap en niet tienduizenden lijnen
+        txs = [t for t in base(first="2025-01") if t["category"] == "Salaris"]
+        txs.append(tx("2025-04-10", 100000, "Boodschappen"))
+        _, past, _, svg = self.bars(data(txs, end="2026-11-30"), "2026")
+        self.assertEqual(past["2025-04"], -100000)
+        self.assertLess(svg.count('class="gridline"'), 12)
+        self.assertNotIn("NaN", svg)
+        self.assertNotIn("undefined", svg)
+
+    def test_inkomsten_van_oudere_jaren_tellen_niet_mee(self):
+        extra = [tx("2023-06-25", 999900, "Salaris"), tx("2024-06-25", 999900, "Salaris")]
+        d = data(base(first="2023-01") + extra, end="2026-11-30")
+        r = self.run_js([{"data": d, "expr": "yearSums(yearMonths('2026')).incCat"}])[0]
+        self.assertEqual(r["Salaris"], {"cur": 11 * 300000, "prev": 11 * 300000})
+
+    def test_render_legenda_en_tabellen(self):
+        d = data(base(first="2022-01"), end="2026-11-30")
+        html = self.run_js([{"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        self.assertIn("uitgaven per maand, 2026 naast 2023, 2024 en 2025", html)
+        legend = re.search(r'<div class="legend" style="margin-top:10px">(.*?)</div>', html).group(1)
+        self.assertEqual(re.findall(r'<i class="(sw-[a-z0-9]+)"></i>(\d{4})', legend),
+                         [("sw-prev3", "2023"), ("sw-prev2", "2024"), ("sw-prev", "2025"), ("sw-exp", "2026")])
+        self.assertIn("Per hoofdgroep ten opzichte van 2025", html)
+        cmp_table = re.search(r'<table class="cmp">(.*?)</table>', html, re.S).group(1)
+        self.assertIn('<th class="num">2025</th>', cmp_table)
+        self.assertNotIn("2024", cmp_table)
+
+    def test_eerste_jaar_zonder_vorig_jaar(self):
+        d = data(base(first="2026-01"), end="2026-11-30")
+        html = self.run_js([{"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]
+        legend = re.search(r'<div class="legend" style="margin-top:10px">(.*?)</div>', html).group(1)
+        self.assertEqual(legend, '<span><i class="sw-exp"></i>2026</span>')
+        self.assertIn("uitgaven per maand, 2026</span>", html)
 
 
 class VermogenEnHypotheek(JSTestCase):

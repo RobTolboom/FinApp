@@ -1366,7 +1366,10 @@ function yearChoices() {
    de eerste maand met gegevens, tot en met de laatste volledige maand, met
    dezelfde grens als Per kalenderjaar. 'partial' zijn de onvolledige maanden
    van dat jaar, 'common' de maandnummers ("01".."12") die in Y en Y−1 allebei
-   volledig zijn: alleen daarover gaat de vergelijking met het vorige jaar. */
+   volledig zijn: alleen daarover gaat de vergelijking met het vorige jaar.
+   'barYears' zijn de tot drie eerdere jaren met transacties, oudste eerst,
+   alleen voor de grafiek Maandritme (#164); een jaar zonder transacties
+   ertussen valt weg. */
 function yearMonths(Y) {
   const d = S.data, txs = d.transactions;
   const firstKey = monthKey(txs[txs.length - 1].date), endKey = monthKey(d.end_date);
@@ -1381,27 +1384,33 @@ function yearMonths(Y) {
   const partStart = addMonths(lastFull, 1) > `${Y}-01` ? addMonths(lastFull, 1) : `${Y}-01`;
   const partEnd = `${Y}-12` < endKey ? `${Y}-12` : endKey;
   const partial = partStart <= partEnd ? monthsBetween(partStart, partEnd) : [];
-  return { Y, prevY, months, prevMonths, partial, lastFull, common: months.map((k) => k.slice(5)).filter((m) => prevNums.has(m)) };
+  const txYears = new Set(yearChoices());
+  const barYears = [3, 2, 1].map((n) => String(+Y - n)).filter((y) => txYears.has(y))
+    .map((y) => ({ y, months: y === prevY ? prevMonths : span(y) })).filter((b) => b.months.length);
+  return { Y, prevY, months, prevMonths, partial, lastFull, barYears, common: months.map((k) => k.slice(5)).filter((m) => prevNums.has(m)) };
 }
 
 /* Alle bedragen van het Jaaroverzicht in één ronde over de transacties,
    volgens de rekenregels in het plan: uitgaven −Σ amount, inkomsten Σ amount,
-   uitgesloten posten en overboekingen tellen niet mee in de gewone cijfers. */
+   uitgesloten posten en overboekingen tellen niet mee in de gewone cijfers.
+   'pastExpByMonth' zijn de uitgaven per maand van de eerdere jaren in de
+   grafiek (ym.barYears); de rest vergelijkt alleen met het vorige jaar. */
 function yearSums(ym) {
   const { Y, prevY } = ym;
-  const cur = new Set(ym.months), prev = new Set(ym.prevMonths);
+  const pastMonths = ym.barYears.flatMap((b) => b.months);
+  const cur = new Set(ym.months), past = new Set(pastMonths);
   const comCur = new Set(ym.common.map((m) => `${Y}-${m}`)), comPrev = new Set(ym.common.map((m) => `${prevY}-${m}`));
   const r = {
-    exp: 0, inc: 0, expByMonth: {}, prevExpByMonth: {}, cat: Object.create(null), incCat: Object.create(null),
+    exp: 0, inc: 0, expByMonth: {}, pastExpByMonth: {}, cat: Object.create(null), incCat: Object.create(null),
     excl: { n: 0, total: 0, cats: new Set() }, gifts: 0, decl: { n: 0, total: 0 },
     charity: 0, care: 0, taxIn: 0, merch: {}, oneoff: [], labels: {},
   };
   ym.months.forEach((k) => (r.expByMonth[k] = 0));
-  ym.prevMonths.forEach((k) => (r.prevExpByMonth[k] = 0));
+  pastMonths.forEach((k) => (r.pastExpByMonth[k] = 0));
   const careSet = new Set(YEAR.care);
   for (const t of S.data.transactions) {
-    const k = monthKey(t.date), inCur = cur.has(k), inPrev = prev.has(k);
-    if (!inCur && !inPrev) continue;
+    const k = monthKey(t.date), inCur = cur.has(k), inPast = past.has(k);
+    if (!inCur && !inPast) continue;
     // projecten: zoals op het tabblad Projecten tellen uitgesloten posten mee,
     // en een gesplitste hypotheektermijn met de hele termijn (labelAmount, #81)
     if (inCur && t.labels && t.labels.length) {
@@ -1419,7 +1428,7 @@ function yearSums(ym) {
     const com = comCur.has(k) ? "cur" : comPrev.has(k) ? "prev" : null;
     if (t.kind === "expense") {
       const v = -t.amount;
-      if (inPrev) r.prevExpByMonth[k] += v;
+      if (inPast) r.pastExpByMonth[k] += v;
       if (com) (r.cat[t.category] = r.cat[t.category] || { cur: 0, prev: 0 })[com] += v;
       if (!inCur) continue;
       r.exp += v; r.expByMonth[k] += v;
@@ -1567,34 +1576,46 @@ const pctChange = (cur, prev) => (prev > 0 ? `${cur >= prev ? "+" : "−"}${Math
 const money = (v) => (v < 0 ? "−" + eur(-v, 1) : eur(v, 1));
 const signed = (v, round = 1) => (v === 0 ? "gelijk" : `${v > 0 ? "+" : "−"}${eur(Math.abs(v), round)}`);
 
-/* Maandritme: per maand de uitgaven van Y naast die van Y−1. */
+/* Maandritme (#164): per maand een staaf voor het gekozen jaar en voor elk
+   van de tot drie eerdere jaren met gegevens, oudste links en het lichtst. */
+const barClass = (ym, y) => (y === ym.Y ? "bar-exp" : ["", "bar-prev", "bar-prev2", "bar-prev3"][+ym.Y - +y]);
+const barYearsText = (ym) => {
+  const ys = ym.barYears.map((b) => b.y);
+  return ys.length ? `${ym.Y} naast ${ys.length === 1 ? ys[0] : `${ys.slice(0, -1).join(", ")} en ${ys[ys.length - 1]}`}` : ym.Y;
+};
+
 function yearBars(ym, sums) {
-  const W = 1120, H = 222, pl = 64, pr = 16, pt = 12, pb = 26;
-  const curK = (m) => `${ym.Y}-${m}`, prevK = (m) => `${ym.prevY}-${m}`;
+  const W = 1120, H = 222, pl = 64, pr = 16, pt = 12, pb = 26, gap = 2;
   const nums = MONTHS.map((_, i) => String(i + 1).padStart(2, "0"));
   const val = (map, k) => (k in map ? map[k] : null);
-  const all = nums.flatMap((m) => [val(sums.expByMonth, curK(m)) || 0, val(sums.prevExpByMonth, prevK(m)) || 0]);
-  const { step, top } = axisScale(Math.max(1, ...all));
+  const past = ym.barYears.map((b) => b.y), n = past.length + 1;
+  const pastVal = (y, m) => val(sums.pastExpByMonth, `${y}-${m}`), curVal = (m) => val(sums.expByMonth, `${ym.Y}-${m}`);
+  const all = nums.flatMap((m) => [curVal(m) || 0, ...past.map((y) => pastVal(y, m) || 0)]);
+  // de stap volgt de grootste staaf, boven of onder de nullijn: anders wordt
+  // hij bij alleen terugbetalingen 1 cent en de as eindeloos lang
+  const { step, top } = axisScale(Math.max(1, ...all, -Math.min(0, ...all)));
   // een maand met meer terugbetaald dan uitgegeven krijgt een staaf onder de nullijn
   const bottom = -Math.ceil(-Math.min(0, ...all) / step) * step;
   const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - bottom));
+  const cw = (W - pl - pr) / 12, bw = Math.min(28, (cw * 0.8 - gap * (n - 1)) / n);
   const bar = (cls, x, v) => `<rect class="${cls}" x="${x}" y="${Math.min(y(v), y(0))}" width="${bw}" height="${Math.abs(y(0) - y(v))}" rx="2"/>`;
-  const cw = (W - pl - pr) / 12, bw = Math.min(28, cw * 0.32);
   const part = new Set(ym.partial);
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Uitgaven per maand in ${ym.Y} naast ${ym.prevY}">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(`Uitgaven per maand in ${barYearsText(ym)}`)}">`;
   for (let v = bottom; v <= top; v += step) {
     s += `<line class="gridline" x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end">${esc(EUR0.format(v / 100))}</text>`;
   }
   nums.forEach((m, i) => {
-    const x0 = pl + cw * i + cw / 2 - bw - 1, a = val(sums.prevExpByMonth, prevK(m)), b = val(sums.expByMonth, curK(m));
-    const tip = `${MONTHS_FULL[i]}: ${ym.prevY} ${a == null ? "geen gegevens" : eur(a)}, ${ym.Y} ${b == null ? (part.has(curK(m)) ? "onvolledig" : "nog geen gegevens") : eur(b)}`;
+    const mid = pl + cw * i + cw / 2, x0 = mid - (n * bw + (n - 1) * gap) / 2;
+    const pv = past.map((py) => pastVal(py, m)), b = curVal(m), curK = `${ym.Y}-${m}`;
+    const tip = `${MONTHS_FULL[i]}: ${past.map((py, j) => `${py} ${pv[j] == null ? "geen gegevens" : eur(pv[j])}`).join(", ")}${past.length ? ", " : ""}`
+      + `${ym.Y} ${b == null ? (part.has(curK) ? "onvolledig" : "nog geen gegevens") : eur(b)}`;
     s += `<g class="hover"><title>${esc(tip)}</title><rect x="${pl + cw * i}" y="${pt}" width="${cw}" height="${H - pt - pb}" fill="transparent"/>`;
-    if (a) s += bar("bar-prev", x0, a);
-    if (b) s += bar("bar-exp", x0 + bw + 2, b);
-    // boven de staaf van het vorige jaar, zodat de tekst die niet raakt
-    else if (b == null) s += `<text x="${x0 + bw + 2}" y="${(a > 0 ? y(a) : y(0)) - 6}" text-anchor="middle" class="barnote">${part.has(curK(m)) ? "onvolledig" : "nog geen"}</text>`;
-    s += `</g><text x="${pl + cw * i + cw / 2}" y="${H - 8}" text-anchor="middle">${MONTHS[i]}</text>`;
+    past.forEach((py, j) => { if (pv[j]) s += bar(barClass(ym, py), x0 + j * (bw + gap), pv[j]); });
+    if (b) s += bar("bar-exp", x0 + past.length * (bw + gap), b);
+    // boven de hoogste staaf van de eerdere jaren, zodat de tekst die niet raakt
+    else if (b == null) s += `<text x="${mid}" y="${Math.max(pt, y(Math.max(0, ...pv.map((v) => v || 0))) - 6)}" text-anchor="middle" class="barnote">${part.has(curK) ? "onvolledig" : "nog geen"}</text>`;
+    s += `</g><text x="${mid}" y="${H - 8}" text-anchor="middle">${MONTHS[i]}</text>`;
   });
   return s + "</svg>";
 }
@@ -1681,8 +1702,8 @@ function renderYear() {
 
     <div class="panel">
       <div class="row spread"><h2 style="margin:0">Maandritme</h2>
-        <span class="muted" style="font-size:13px">uitgaven per maand, ${esc(Y)} naast ${esc(ym.prevY)}</span></div>
-      <div class="legend" style="margin-top:10px"><span><i class="sw-prev"></i>${esc(ym.prevY)}</span><span><i class="sw-exp"></i>${esc(Y)}</span></div>
+        <span class="muted" style="font-size:13px">uitgaven per maand, ${esc(barYearsText(ym))}</span></div>
+      <div class="legend" style="margin-top:10px">${[...ym.barYears.map((b) => b.y), Y].map((y) => `<span><i class="${barClass(ym, y).replace("bar-", "sw-")}"></i>${esc(y)}</span>`).join("")}</div>
       <div class="scroll-x">${yearBars(ym, sums)}</div>
     </div>
 
