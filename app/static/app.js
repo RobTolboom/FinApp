@@ -1061,6 +1061,24 @@ function valueAt(valuations, day) {
   return v;
 }
 
+/* Waarde van een zelf ingevoerde post op 'day' voor het verloop (#171).
+   Tussen twee waarderingen loopt de waarde lineair, naar rato van de dagen,
+   afgerond op hele centen; precies op een waardering geldt die waarde, na
+   de laatste waardering blijft die gelden en vóór de eerste is er nog geen
+   waarde (null, telt als 0). Waarderingen na 'today' tellen nog niet mee, zodat
+   het vermogen van nu gelijk blijft aan de lijst met de laatst ingevoerde
+   waarden. De waarderingen staan oplopend op datum (de server sorteert). */
+function valueOn(valuations, day, today) {
+  let prev = null;
+  for (const x of valuations) {
+    if (x.date > today) break;
+    if (x.date <= day) { prev = x; continue; }
+    if (!prev) return null;
+    return Math.round(prev.value + ((x.value - prev.value) * dayDiff(prev.date, day)) / dayDiff(prev.date, x.date));
+  }
+  return prev ? prev.value : null;
+}
+
 function monthEnd(k) {
   const [y, m] = k.split("-").map(Number);
   return `${k}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
@@ -1068,9 +1086,9 @@ function monthEnd(k) {
 
 /* Vermogen aan het eind van maand k (in de lopende maand: vandaag). Per
    rekening het saldo (null als het nog niet bekend is: de reeks begint bij de
-   eerste transactie), per post de laatst ingevoerde waarde (null als die er
-   toen nog niet was), de restschuld van de hypotheek (null zonder
-   leningdelen; 0 vóór de start) en de totalen. Onbekende delen tellen in de
+   eerste transactie), per post de waarde volgens valueOn (geleidelijk tussen
+   twee waarderingen; null als er toen nog geen waarde was), de restschuld
+   van de hypotheek (null zonder leningdelen; 0 vóór de start) en de totalen. Onbekende delen tellen in de
    totalen als 0, zoals in de grafiek; 'complete' zegt of alle rekeningen een
    bekend saldo hadden. Gebruikt door Vermogen en het Jaaroverzicht (#100). */
 function networthAt(k, today = localToday()) {
@@ -1080,7 +1098,7 @@ function networthAt(k, today = localToday()) {
   const hasMort = Object.keys(mbal).length > 0;
   const day = k === today.slice(0, 7) ? today : monthEnd(k);
   const accounts = accts.map((a) => ({ account: a.account, value: k in a.monthly ? a.monthly[k] : null }));
-  const posts = assets.map((a) => ({ id: a.id, name: a.name, side: a.side, value: valueAt(a.valuations, day) }));
+  const posts = assets.map((a) => ({ id: a.id, name: a.name, side: a.side, value: valueOn(a.valuations, day, today) }));
   const mortgage = hasMort ? mbal[k] || 0 : null;
   let assetsSum = 0, debt = mortgage || 0;
   accounts.forEach((a) => (assetsSum += a.value || 0));
@@ -1100,7 +1118,7 @@ function renderNetworth() {
   const hasMort = Object.keys(mbal).length > 0;
   // maandreeks: vanaf het eerste bekende punt van een rekening of vermogensonderdeel. Een
   // onderdeel dat later begint, telt mee vanaf zijn eerste waarde.
-  const starts = [...accts.map((a) => Object.keys(a.monthly)[0]), ...assets.filter((a) => a.valuations.length).map((a) => a.valuations[0].date.slice(0, 7))].filter(Boolean).sort();
+  const starts = [...accts.map((a) => Object.keys(a.monthly)[0]), ...assets.filter((a) => a.valuations.length && a.valuations[0].date <= today).map((a) => a.valuations[0].date.slice(0, 7))].filter(Boolean).sort();
   const months = starts.length ? monthsBetween(starts[0], today.slice(0, 7)) : [];
   const series = months.map((k) => networthAt(k, today));
   const last = series[series.length - 1];
@@ -1113,7 +1131,7 @@ function renderNetworth() {
   const needBalances = !accts.length && S.data.sources.bank;
 
   $("#tab-networth").innerHTML = `
-    ${needBalances ? `<div class="notice">Het saldo van je betaalrekening is nog niet bekend. Importeer je laatste CAMT.053-bestand van Van Lanschot nog een keer (tabblad Importeren); dubbele transacties worden overgeslagen, maar het eindsaldo wordt dan opgeslagen.</div>` : ""}
+    ${needBalances ? `<div class="notice">Het saldo van je betaalrekening is nog niet bekend. Importeer je laatste CAMT.053-bestand van je bank nog een keer (tabblad Importeren); dubbele transacties worden overgeslagen, maar het eindsaldo wordt dan opgeslagen.</div>` : ""}
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)">
       <div class="kpi accent"><div class="l">Netto vermogen</div><div class="v">${last ? eur(last.net, 1) : "–"}</div>
         <div class="h">${yearAgo && last ? `${last.net - yearAgo.net >= 0 ? "+" : "−"}${eur(Math.abs(last.net - yearAgo.net), 1)} t.o.v. een jaar geleden` : "bezittingen min schulden"}</div></div>
@@ -1126,7 +1144,7 @@ function renderNetworth() {
         ${series.length > 1 ? lineChart(series) : `<p class="muted">${assets.length
           ? `Er is nog maar één meetpunt. Voer bij <em>bijwerken</em> ook een eerdere waarde in (bijvoorbeeld per 1 januari) voor elke post, dan verschijnt hier het verloop.`
           : "Voeg bezittingen en schulden toe om het verloop te zien."}</p>`}
-        <p class="muted" style="font-size:12px;margin:8px 0 0">Tussen twee waarderingen geldt steeds de laatst ingevoerde waarde. De grafiek begint bij de eerste maand waarin een rekening of post een waarde heeft; een post die later begint, telt mee vanaf zijn eerste waarde.
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Tussen twee waarderingen van een post loopt de waarde geleidelijk (naar rato van de dagen) van de ene naar de andere; na de laatste waardering geldt die waarde. De grafiek begint bij de eerste maand waarin een rekening of post een waarde heeft; een post die later begint, telt mee vanaf zijn eerste waarde.
           Het betaalrekeningsaldo is teruggerekend vanaf het laatste eindsaldo in je bankexport.</p>
       </div>
       <div>
@@ -1749,7 +1767,7 @@ function renderYear() {
       </div>
       <div class="panel">
         <h2>Vermogen en hypotheek</h2>
-        ${nw ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Op 31 december ${esc(ym.prevY)} en ${full ? `op 31 december ${esc(Y)}` : `aan het eind van de gegevens (${fmtDate(nw.endDay)})`}.</p>
+        ${nw ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Op 31 december ${esc(ym.prevY)} en ${full ? `op 31 december ${esc(Y)}` : `aan het eind van de gegevens (${fmtDate(nw.endDay)})`}. Tussen twee waarderingen is de waarde van een post geschat.</p>
         <div class="scroll-x"><table class="compact"><tr><th></th><th class="num">Begin</th><th class="num">Eind</th><th class="num">Verschil</th></tr>
           ${nw.rows.map((r) => {
             const sg = r.side === "schuld" ? -1 : 1, f = (v) => (v == null ? "–" : (sg < 0 && v ? "−" : "") + eur(v, 1));
@@ -2079,7 +2097,7 @@ function renderImport() {
       <div class="panel">
         <h2>Exports ophalen</h2>
         <ol class="steps">
-          <li><strong>Van Lanschot:</strong> transacties downloaden in het formaat <em>CAMT.053</em> (.xml). Periodes mogen overlappen; dubbele transacties worden automatisch overgeslagen.</li>
+          <li><strong>Je bank:</strong> transacties downloaden in het formaat <em>CAMT.053</em> (.xml). Periodes mogen overlappen; dubbele transacties worden automatisch overgeslagen.</li>
           <li><strong>American Express:</strong> Overzichten &amp; Transacties, kies per jaar of per periode en download als <em>CSV</em>.</li>
           <li>Importeer daarna maandelijks de nieuwe periode. De bestanden zelf worden niet bewaard, alleen de transacties.</li>
         </ol>
