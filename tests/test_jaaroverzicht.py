@@ -5,7 +5,8 @@ geleidelijk tussen waarderingen, #171; networthYear, mortgageYear), vaste
 lasten per jaarultimo (fixedYear), vakanties (vacationsYear), meldingen
 (yearWarnings), doorklikken naar Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
-Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
+Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten,
+en het afronden en weer openen van een project (#174).
 En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
 uitleg en namen bij de posten (#137), bevestigen en melden bij verwijderen
 (#138; ook voor een vakantie onder Instellingen) en het vinkje Maandtermijn
@@ -873,6 +874,121 @@ class Projecttotalen(JSTestCase):
                  data(whole, labels=LABELS, settings=on, mortgage=mort)]    # leningdeel, alleen ongesplitste termijn
         out = self.run_js([{"data": d, "expr": expr} for d in cases])
         self.assertEqual(out, [[True, False, True], [True, False, False], [True, False, False], [True, False, True]])
+
+
+class ProjectAfronden(JSTestCase):
+    """#174: open projecten bovenaan, afgeronde in een ingeklapt blok; afronden,
+    weer openen en verwijderen sturen het juiste verzoek en melden het."""
+
+    RESET = ("__fetches.length = 0; for (const k in __replies) delete __replies[k];"
+             "document.querySelector('#toast').textContent = ''; S.tab = 'projects';"
+             "const asked = []; const answer = (a) => { confirm = (m) => { asked.push(m); return a; }; };"
+             "const toastText = () => document.querySelector('#toast').textContent;"
+             "const sent = () => __fetches.map((f) => [f.path, f.body]);")
+
+    def labels(self, *archived):
+        return [dict(LABELS[0], archived_at=archived[0] if archived else None),
+                dict(LABELS[1], archived_at=archived[1] if len(archived) > 1 else None),
+                {"id": 9, "name": "Fietsreis", "color": "#33aa66", "archived_at": archived[2] if len(archived) > 2 else None}]
+
+    def txs(self):
+        return base() + [tx("2026-03-02", -2000, "Boodschappen", labels=[7]),
+                         tx("2025-06-01", -30000, "Boodschappen", labels=[8]),
+                         tx("2026-05-01", -4500, "Boodschappen", labels=[9])]
+
+    def render(self, labels, steps="", open_=False):
+        d = data(self.txs(), end="2026-11-30", labels=labels)
+        expr = ("(() => {" + self.RESET + "S.openArchivedLabels = %s; renderProjects();" % json.dumps(open_)
+                + steps + " return __el('#tab-projects'); })()")
+        return self.run_js([{"data": d, "expr": expr}])[0]
+
+    def test_ingeklapt_blok(self):
+        html = self.render(self.labels(None, "2027-05-03", "2027-06-10"))
+        self.assertIn('data-archivedlabels="1" aria-expanded="false"><span', html)
+        self.assertNotIn("aria-controls", html)
+        self.assertIn("Afgeronde projecten (2)", html)
+        self.assertIn("Verbouwing", html)
+        self.assertNotIn("Zolder", html)
+        self.assertNotIn("Fietsreis", html)
+        self.assertIn('data-archivelabel="7">Afronden</button>', html)
+        self.assertNotIn("data-reopenlabel", html)
+
+    def test_uitgeklapt_blok(self):
+        html = self.render(self.labels(None, "2027-05-03", "2027-06-10"), steps=
+                           "__fire('click', { dataset: { archivedlabels: '1' } });")
+        self.assertIn('aria-expanded="true" aria-controls="archived-projects"', html)
+        block = html[html.index('id="archived-projects"'):]
+        # de laatst afgeronde eerst, met de datum, het totaal en Weer openen
+        self.assertLess(block.index("Fietsreis"), block.index("Zolder"))
+        self.assertIn("afgerond op 3 mei 2027", block)
+        self.assertIn("afgerond op 10 jun 2027", block)
+        self.assertIn('data-reopenlabel="8">Weer openen</button>', block)
+        self.assertIn('data-labelfilter="8">Transacties bekijken</button>', block)
+        self.assertIn('data-renamelabel="8"', block)
+        self.assertIn('data-dellabel="8"', block)
+        self.assertNotIn("data-archivelabel", block)
+        self.assertIn('<h2 style="margin:0" class="muted">', block)
+        self.assertIn(self.run_js([{"data": data(base()), "expr": "eur(30000, 1)"}])[0], block)
+
+    def test_lege_toestanden(self):
+        none = self.render([])
+        self.assertIn("Nog geen projecten", none)
+        self.assertNotIn("Afgeronde projecten", none)
+        all_done = self.render(self.labels("2027-01-01", "2027-01-02", "2027-01-03"))
+        self.assertIn("Geen open projecten", all_done)
+        self.assertNotIn("Nog geen projecten", all_done)
+        self.assertIn("Afgeronde projecten (3)", all_done)
+
+    def handle(self, labels, dataset, answer=True):
+        d = data(self.txs(), end="2026-11-30", labels=labels)
+        expr = ("(async () => {" + self.RESET + "answer(%s);"
+                "__replies['/api/labels'] = [{ status: 200, body: { ok: true } }];"
+                "__replies['/api/data'] = [{ status: 200, body: __case.data }];"
+                "await __fire('click', { dataset: %s });"
+                "return [asked, sent(), toastText()]; })()" % (json.dumps(answer), json.dumps(dataset)))
+        return self.run_js([{"data": d, "expr": expr}])[0]
+
+    def test_afronden_en_weer_openen(self):
+        asked, sent, msg = self.handle(self.labels(), {"archivelabel": "7"})
+        self.assertEqual(asked, [])
+        self.assertEqual(sent, [["/api/labels", {"action": "archive", "id": 7}], ["/api/data", None]])
+        self.assertEqual(msg, "Project Verbouwing afgerond. Je vindt het onder Afgeronde projecten.")
+        asked, sent, msg = self.handle(self.labels(None, "2027-05-03"), {"reopenlabel": "8"})
+        self.assertEqual(sent, [["/api/labels", {"action": "reopen", "id": 8}], ["/api/data", None]])
+        self.assertEqual(msg, "Project Zolder staat weer bij de open projecten.")
+
+    def test_verwijderen_vraagt_en_wijst_op_afronden(self):
+        asked, sent, msg = self.handle(self.labels(), {"dellabel": "7"}, answer=False)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("Project Verbouwing verwijderen?", asked[0])
+        self.assertIn("Het totaal en de koppeling met de transacties verdwijnen", asked[0])
+        self.assertIn("Afronden", asked[0])
+        self.assertEqual([sent, msg], [[], ""])
+        asked, sent, msg = self.handle(self.labels(), {"dellabel": "7"})
+        self.assertEqual(sent, [["/api/labels", {"action": "delete", "id": 7}], ["/api/data", None]])
+        self.assertEqual(msg, "Project Verbouwing verwijderd")
+        # een afgerond project: geen advies om af te ronden
+        asked, sent, msg = self.handle(self.labels(None, "2027-05-03"), {"dellabel": "8"}, answer=False)
+        self.assertIn("Project Zolder verwijderen?", asked[0])
+        self.assertNotIn("Afronden", asked[0])
+
+    def test_jaaroverzicht_toont_afgerond(self):
+        # een afgerond project telt mee in de jaren met uitgaven, met "afgerond" erachter
+        d = data(self.txs(), end="2026-11-30", labels=self.labels(None, "2027-05-03", "2026-12-01"))
+        out = self.run_js([{"data": d, "expr": "S.year = %r; renderYear(); __el('#tab-year')" % y} for y in ("2026", "2025")])
+        y2026 = out[0][out[0].index("<h3 style=\"margin-top:0\">Projecten</h3>"):]
+        y2026 = y2026[:y2026.index("</table>")]
+        self.assertIn("Verbouwing</td>", y2026)
+        self.assertIn('Fietsreis <span class="muted" style="font-size:12px">afgerond</span></td>', y2026)
+        self.assertNotIn("Zolder", y2026)
+        self.assertIn('Zolder <span class="muted" style="font-size:12px">afgerond</span></td>', out[1])
+        # de bedragen veranderen niet door afronden, ook niet in een jaar met
+        # alleen een terugbetaling
+        txs = self.txs() + [tx("2024-04-01", 1500, "Terugbetalingen (Tikkie e.d.)", labels=[9])]
+        sums = [self.run_js([{"data": data(txs, end="2026-11-30", labels=ls), "expr": SUMS % y} for y in ("2024", "2025", "2026")])
+                for ls in (self.labels(), self.labels("2027-01-01", "2027-01-02", "2027-01-03"))]
+        self.assertEqual([r["labels"] for r in sums[0]], [r["labels"] for r in sums[1]])
+        self.assertEqual(sums[0][0]["labels"], {"9": {"cost": 0, "refunds": 1500}})
 
 
 class Ontsnappen(JSTestCase):

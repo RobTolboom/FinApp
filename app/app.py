@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS vacations (id INTEGER PRIMARY KEY AUTOINCREMENT, name
 CREATE TABLE IF NOT EXISTS balances (account TEXT, date TEXT, kind TEXT, amount INTEGER, PRIMARY KEY (account, date, kind));
 CREATE TABLE IF NOT EXISTS assets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, side TEXT, sort INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS valuations (asset_id INTEGER, date TEXT, value INTEGER, PRIMARY KEY (asset_id, date));
-CREATE TABLE IF NOT EXISTS labels (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, color TEXT);
+CREATE TABLE IF NOT EXISTS labels (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, color TEXT, archived_at TEXT);
 CREATE TABLE IF NOT EXISTS tx_labels (uid TEXT, label_id INTEGER, PRIMARY KEY (uid, label_id));
 CREATE TABLE IF NOT EXISTS mortgage_parts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, principal INTEGER,
     rate REAL, term_months INTEGER, start TEXT, kind TEXT);
@@ -486,7 +486,16 @@ def _migrate_3(c):
         c.execute("ALTER TABLE transactions ADD COLUMN reversal INTEGER NOT NULL DEFAULT 0")
 
 
-MIGRATIONS = [_migrate_1, _migrate_2, _migrate_3]
+def _migrate_4(c):
+    """Kolom archived_at in labels (#174): de datum (JJJJ-MM-DD) waarop een
+    project is afgerond, of NULL zolang het open is. Bestaande labels blijven
+    open; staat de kolom er al, dan blijft een waarde erin zoals hij is."""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(labels)")}
+    if "archived_at" not in cols:
+        c.execute("ALTER TABLE labels ADD COLUMN archived_at TEXT")
+
+
+MIGRATIONS = [_migrate_1, _migrate_2, _migrate_3, _migrate_4]
 # Een nieuwe omzetting vraagt ook (#17): een regel in REQUIRED_TABLES, en
 # breidt AUTH_WORK uit als ze een handeling of functie gebruikt die daar
 # nog niet in staat (de hersteltest in tests/test_backup.py merkt dat op).
@@ -1498,27 +1507,39 @@ class Store:
             if act == "add":
                 name = (_field(body, "name", str, required=False) or "").strip()
                 if not name:
-                    raise InvoerFout("Geef het label een naam")
+                    raise InvoerFout("Geef het project een naam")
                 n = c.execute("SELECT COUNT(*) FROM labels").fetchone()[0]
                 try:
                     cur = c.execute("INSERT INTO labels (name, color) VALUES (?,?)",
                                     (name, LABEL_COLORS[n % len(LABEL_COLORS)]))
                 except sqlite3.IntegrityError:
-                    raise InvoerFout("Er bestaat al een label met deze naam")
+                    raise InvoerFout("Er bestaat al een project met deze naam")
                 return {"ok": True, "id": cur.lastrowid}
             if act == "rename":
                 name = (_field(body, "name", str, required=False) or "").strip()
                 if not name:
-                    raise InvoerFout("Geef het label een naam")
+                    raise InvoerFout("Geef het project een naam")
                 lid = _field(body, "id", int)
                 try:
                     c.execute("UPDATE labels SET name=? WHERE id=?", (name, lid))
                 except sqlite3.IntegrityError:
-                    raise InvoerFout("Er bestaat al een label met deze naam")
+                    raise InvoerFout("Er bestaat al een project met deze naam")
             elif act == "delete":
                 lid = _field(body, "id", int)
                 c.execute("DELETE FROM tx_labels WHERE label_id=?", (lid,))
                 c.execute("DELETE FROM labels WHERE id=?", (lid,))
+            elif act in ("archive", "reopen"):
+                # Afronden (#174) houdt de eerste datum; nog eens afronden of
+                # openen verandert niets. Een onbekend id (bijv. net verwijderd
+                # in een ander venster) krijgt een duidelijke melding.
+                lid = _field(body, "id", int)
+                if not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
+                    raise InvoerFout("Dit project bestaat niet meer; laad de pagina opnieuw")
+                if act == "archive":
+                    c.execute("UPDATE labels SET archived_at=? WHERE id=? AND archived_at IS NULL",
+                              (date.today().isoformat(), lid))
+                else:
+                    c.execute("UPDATE labels SET archived_at=NULL WHERE id=?", (lid,))
             else:
                 raise InvoerFout("Onbekende actie")
         return {"ok": True}
@@ -1532,7 +1553,7 @@ class Store:
         try:
             lid = _field(body, "label_id", int)
         except InvoerFout:
-            raise InvoerFout("Ongeldig label")
+            raise InvoerFout("Ongeldig project")
         try:
             raw = _field(body, "uids", list, required=False) or []
         except InvoerFout:
@@ -1544,9 +1565,13 @@ class Store:
         count = 0
         with self.lock, self.conn() as c:
             # Een label dat intussen (bijv. in een ander venster) is verwijderd,
-            # krijgt geen nieuwe rijen. Weghalen mag altijd.
-            if not remove and not c.execute("SELECT 1 FROM labels WHERE id=?", (lid,)).fetchone():
-                raise InvoerFout("Dit label bestaat niet meer; laad de pagina opnieuw")
+            # krijgt geen nieuwe rijen; weghalen mag dan wel. Een afgerond
+            # label (#174) blijft zoals het is: niet toekennen en niet afhalen.
+            row = c.execute("SELECT archived_at FROM labels WHERE id=?", (lid,)).fetchone()
+            if row is None and not remove:
+                raise InvoerFout("Dit project bestaat niet meer; laad de pagina opnieuw")
+            if row is not None and row[0] is not None:
+                raise InvoerFout("Dit project is afgerond. Open het eerst weer op Projecten.")
             # per 500, onder de limiet van SQLite voor het aantal parameters
             for i in range(0, len(uids), 500):
                 part = uids[i:i + 500]
@@ -1814,12 +1839,13 @@ RESTORE_MAX_OBJECTS = 200           # tabellen en indexen; FinApp maakt er zelf 
 _FIRST_TABLES = ("transactions", "imports", "tx_overrides", "merchant_rules", "recurring_overrides",
                  "categories", "settings", "tx_flags", "vacations", "balances", "assets", "valuations",
                  "labels", "tx_labels", "mortgage_parts", "mortgage_rates", "mortgage_corrections")
-REQUIRED_TABLES = [("transactions",), _FIRST_TABLES, _FIRST_TABLES, _FIRST_TABLES]
+REQUIRED_TABLES = [("transactions",), _FIRST_TABLES, _FIRST_TABLES, _FIRST_TABLES, _FIRST_TABLES]
 # (tabel, kolom) die na de omzettingen een ander type of een andere
 # primaire sleutel mag hebben dan in de eigen SCHEMA. Leeg: bij het bouwen
 # getoetst aan elke versie van SCHEMA in git (aa832aa, dbd9cc5, 5006894,
 # d6b8013), en daar wijkt na _migrate_1 geen kolom af. _migrate_3 voegt
-# transactions.reversal toe met hetzelfde type als in SCHEMA (#153).
+# transactions.reversal toe met hetzelfde type als in SCHEMA (#153),
+# _migrate_4 labels.archived_at (#174).
 HISTORICAL_COLUMN_EXCEPTIONS = frozenset()
 
 # Waarden die de app nodig heeft, bovenop de controle op type per kolom.
@@ -1828,7 +1854,7 @@ NOT_NULL_COLUMNS = {"transactions": ("date", "amount"), "balances": ("amount",),
                     "vacations": ("start", "end")}
 DATE_COLUMNS = {"transactions": ("date",), "imports": ("date_from", "date_to"), "vacations": ("start", "end"),
                 "balances": ("date",), "valuations": ("date",), "mortgage_parts": ("start",),
-                "mortgage_rates": ("date",), "mortgage_corrections": ("date",)}
+                "mortgage_rates": ("date",), "mortgage_corrections": ("date",), "labels": ("archived_at",)}
 MAX_INT = 2 ** 53 - 1      # het grootste gehele getal dat JavaScript exact kent
 # Grenzen bij het terugzetten: (laagste, hoogste) of een SQL-voorwaarde voor
 # een fout. Ruimer dan bij de invoer (besluit van de eigenaar): alleen wat de

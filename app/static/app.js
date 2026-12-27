@@ -88,6 +88,9 @@ function applyData(seq, data) {
     S.mSettings = S.mQueue = undefined; S.mPending = 0;      // de wachtrij van saveMortgageSettings
   }
   S.data = data;
+  // geen open projecten meer (#174): de selectie en de keuzes vervallen, ook
+  // als Transacties niet in beeld is, zodat ze niet terugkomen na Weer openen
+  if (!openLabels().length) { S.sel = new Set(); S.bulkLabel = null; S.labelMenu = null; }
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
   S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
   buildPeriodSelect();
@@ -966,28 +969,32 @@ function labelMap() {
   return m;
 }
 
+/* De open labels (#174): alleen daarmee ken je toe of haal je af. Een
+   afgerond label (archived_at gezet) houdt zijn transacties en totaal. */
+const openLabels = () => (S.data.labels || []).filter((l) => !l.archived_at);
+
 function labelChips(t) {
   const m = labelMap();
   return (t.labels || []).filter((id) => m[id]).map((id) =>
-    `<span class="tag label" style="--lc:${esc(m[id].color)}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
+    `<span class="tag label" style="--lc:${esc(m[id].color)}" data-labelfilter="${id}" title="Toon alle transacties van dit project">${esc(m[id].name)}</span>`).join("");
 }
 
-/* Label per regel (#168): de knop "+ label" bij de labelchips klapt in de
-   cel een blok uit met alle labels (S.labelMenu is de uid). Een label kiezen
-   kent het toe of haalt het eraf, alleen voor die ene transactie. Niet op
-   berekende regels en niet zonder labels; dat bepaalt renderTx. */
+/* Label per regel (#168): de knop "+ project" bij de labelchips klapt in de
+   cel een blok uit met de open labels (S.labelMenu is de uid). Een label
+   kiezen kent het toe of haalt het eraf, alleen voor die ene transactie.
+   Niet op berekende regels en niet zonder open labels; dat bepaalt renderTx. */
 const labelMenuName = (t) => `${t.counterparty || "(onbekend)"} op ${fmtDate(t.date)}`;
 
 function labelMenuButton(t, i) {
   const open = S.labelMenu === t.uid;
   return `<button class="link small labeladd" data-labelmenu="${esc(t.uid)}" aria-expanded="${open}"${open ? ` aria-controls="lm-${i}"` : ""}
-    aria-label="Label kiezen voor ${esc(labelMenuName(t))}">+ label</button>`;
+    aria-label="Project kiezen voor ${esc(labelMenuName(t))}">+ project</button>`;
 }
 
 function labelMenuHtml(t, i, labels) {
   if (S.labelMenu !== t.uid) return "";
   const has = new Set(t.labels || []);
-  return `<div class="labelmenu" id="lm-${i}" role="group" aria-label="Labels van ${esc(labelMenuName(t))}">${labels.map((l) =>
+  return `<div class="labelmenu" id="lm-${i}" role="group" aria-label="Projecten van ${esc(labelMenuName(t))}">${labels.map((l) =>
     `<button style="--lc:${esc(l.color)}" data-labeltoggle="${l.id}" data-labeltx="${esc(t.uid)}" aria-pressed="${has.has(l.id)}"><span class="check" aria-hidden="true">✓</span>${esc(l.name)}</button>`).join("")}</div>`;
 }
 
@@ -1009,6 +1016,23 @@ function closeLabelMenu(focus) {
   if (focus) btn.focus();
 }
 
+/* /api/tx_labels; weigert de server (#174: het project is intussen
+   afgerond of verwijderd, bijvoorbeeld in een ander tabblad), dan de melding
+   en meteen herladen, zodat het menu en de bulkactie weer kloppen. Geeft
+   dan null. */
+async function postTxLabels(body) {
+  try {
+    return await api("/api/tx_labels", body);
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    toastError(err);
+    try { await reload(); } catch (e) {
+      toast(`${err.message} Vernieuwen lukte niet; laad de pagina opnieuw.`, 10000);
+    }
+    return null;
+  }
+}
+
 /* Kent een label toe aan of haalt het van één transactie (#168), via
    /api/tx_labels met één uid. Het blok sluit na de keuze. Na het herladen
    gaat de focus terug op de knop, maar alleen als hij daar nog stond en er
@@ -1020,9 +1044,10 @@ async function toggleTxLabel(uid, labelId) {
   closeLabelMenu(true);
   if (!t || !l) return;
   const remove = (t.labels || []).includes(labelId), idx = list.indexOf(t);
-  const r = await api("/api/tx_labels", { label_id: labelId, uids: [uid], action: remove ? "remove" : "add" });
-  toast(!r.count ? `Niets gewijzigd: deze transactie had label ${l.name} ${remove ? "al niet meer" : "al"}`
-    : remove ? `Label ${l.name} van deze transactie gehaald` : `Label ${l.name} toegekend`);
+  const r = await postTxLabels({ label_id: labelId, uids: [uid], action: remove ? "remove" : "add" });
+  if (!r) return;
+  toast(!r.count ? `Niets gewijzigd: deze transactie had project ${l.name} ${remove ? "al niet meer" : "al"}`
+    : remove ? `Project ${l.name} van deze transactie gehaald` : `Project ${l.name} toegekend`);
   const a = document.activeElement, btn = findLabelButton(uid), seq = S.focusSeq;
   const refocus = !a || a === document.body || (btn && a === btn);
   if (!(await reload()) || !refocus || S.focusSeq !== seq) return;
@@ -1053,6 +1078,10 @@ function labelStats(id) {
   return { txs, cost, refunds, net: cost - refunds, byCat, from: dates[0], to: dates[dates.length - 1] };
 }
 
+/* Projecten: bovenaan de open projecten, gesorteerd op de laatste
+   transactie; daaronder, ingeklapt, de afgeronde (#174), de laatst afgeronde
+   eerst. Of dat blok open staat, onthoudt S.openArchivedLabels zolang de
+   pagina open is. */
 function renderProjects() {
   const st = S.data.settings || {};
   // De zin over gesplitste termijnen alleen als de splitsing echt iets doet:
@@ -1061,36 +1090,51 @@ function renderProjects() {
   const labels = S.data.labels || [];
   const meta = catMeta();
   const vacs = S.data.vacations || [];
-  const cards = labels.map((l) => ({ l, s: labelStats(l.id) })).sort((a, b) => (b.s.to || "").localeCompare(a.s.to || ""));
-  $("#tab-projects").innerHTML = `
-    <div class="grid2">
-      <div>
-        ${cards.length ? cards.map(({ l, s }) => {
-          // per hoofdgroep: tinten van één groep zijn naast elkaar niet te onderscheiden
-          const bySec = Object.create(null);
-          for (const [c, v] of Object.entries(s.byCat)) bySec[sectionOf(c, meta)] = (bySec[sectionOf(c, meta)] || 0) + v;
-          const cats = Object.entries(bySec).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-          const tot = cats.reduce((a, [, v]) => a + v, 0) || 1;
-          const secColor = (g) => ((S.data.sections || []).find((x) => x.name === g) || {}).color || "#999";
-          return `<div class="panel project">
+  const secColor = (g) => ((S.data.sections || []).find((x) => x.name === g) || {}).color || "#999";
+  const cards = labels.filter((l) => !l.archived_at).map((l) => ({ l, s: labelStats(l.id) }))
+    .sort((a, b) => (b.s.to || "").localeCompare(a.s.to || ""));
+  const done = labels.filter((l) => l.archived_at).map((l) => ({ l, s: labelStats(l.id) }))
+    .sort((a, b) => b.l.archived_at.localeCompare(a.l.archived_at));
+  const card = ({ l, s }) => {
+    // per hoofdgroep: tinten van één groep zijn naast elkaar niet te onderscheiden
+    const bySec = Object.create(null);
+    for (const [c, v] of Object.entries(s.byCat)) bySec[sectionOf(c, meta)] = (bySec[sectionOf(c, meta)] || 0) + v;
+    const cats = Object.entries(bySec).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const tot = cats.reduce((a, [, v]) => a + v, 0) || 1;
+    const archived = !!l.archived_at;
+    return `<div class="panel project${archived ? " archived" : ""}">
             <div class="row" style="justify-content:space-between;align-items:baseline">
-              <h2 style="margin:0"><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</h2>
+              <h2 style="margin:0"${archived ? ' class="muted"' : ""}><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</h2>
               <div class="v num" style="font-size:20px;font-weight:650">${eur(s.net, 1)}</div>
             </div>
-            <p class="muted" style="font-size:12.5px;margin:4px 0 10px">${s.txs.length} transacties${s.from ? ` · ${fmtDate(s.from)} t/m ${fmtDate(s.to)}` : ""}${s.refunds ? ` · ${eur(s.refunds)} terugontvangen` : ""}</p>
+            <p class="muted" style="font-size:12.5px;margin:4px 0 ${archived ? 2 : 10}px">${s.txs.length} transacties${s.from ? ` · ${fmtDate(s.from)} t/m ${fmtDate(s.to)}` : ""}${s.refunds ? ` · ${eur(s.refunds)} terugontvangen` : ""}</p>
+            ${archived ? `<p class="muted" style="font-size:12.5px;margin:0 0 10px">afgerond op ${esc(fmtDate(l.archived_at))}</p>` : ""}
             ${cats.length ? `<div class="stackbar">${cats.map(([c, v]) => `<span style="width:${(v / tot) * 100}%;background:${secColor(c)}" title="${esc(c)}: ${eur(v)}"></span>`).join("")}</div>
-            <div class="stacklegend">${cats.map(([c, v]) => `<span><i style="background:${secColor(c)}"></i>${esc(c)} ${eur(v, 1)}</span>`).join("")}</div>` : '<p class="muted">Nog geen uitgaven met dit label.</p>'}
+            <div class="stacklegend">${cats.map(([c, v]) => `<span><i style="background:${secColor(c)}"></i>${esc(c)} ${eur(v, 1)}</span>`).join("")}</div>` : '<p class="muted">Nog geen uitgaven met dit project.</p>'}
             <div class="row" style="margin-top:10px;gap:14px">
               <button class="link small" data-labelfilter="${l.id}">Transacties bekijken</button>
+              ${archived ? `<button class="link small" data-reopenlabel="${l.id}">Weer openen</button>`
+                : `<button class="link small" data-archivelabel="${l.id}">Afronden</button>`}
               <button class="link small" data-renamelabel="${l.id}">Hernoemen</button>
               <button class="link small" data-dellabel="${l.id}">Verwijderen</button>
             </div>
           </div>`;
-        }).join("") : `<div class="panel empty"><strong>Nog geen labels</strong>Maak rechts een label aan, bijvoorbeeld voor een reis of de auto.</div>`}
+  };
+  const openDone = !!S.openArchivedLabels;
+  $("#tab-projects").innerHTML = `
+    <div class="grid2">
+      <div>
+        ${cards.length ? cards.map(card).join("")
+          : labels.length ? `<div class="panel empty"><strong>Geen open projecten</strong>Alle projecten zijn afgerond. Maak rechts een nieuw project aan, of open er een weer onder <em>Afgeronde projecten</em>.</div>`
+          : `<div class="panel empty"><strong>Nog geen projecten</strong>Maak rechts een project aan, bijvoorbeeld voor een reis of de auto.</div>`}
+        ${done.length ? `<div class="panel">
+          <button class="grouptoggle" data-archivedlabels="1" aria-expanded="${openDone}"${openDone ? ' aria-controls="archived-projects"' : ""}><span class="caret" aria-hidden="true">${openDone ? "▾" : "▸"}</span><strong>Afgeronde projecten (${done.length})</strong></button>
+        </div>
+        ${openDone ? `<div id="archived-projects">${done.map(card).join("")}</div>` : ""}` : ""}
       </div>
       <div>
         <div class="panel">
-          <h2>Nieuw label</h2>
+          <h2>Nieuw project</h2>
           <div class="row">
             <input type="text" id="l-name" placeholder="Bijv. Zuid-Afrika 2026" style="flex:1;min-width:160px">
             <button class="primary" data-addlabel="1">Aanmaken</button>
@@ -1101,12 +1145,13 @@ function renderProjects() {
         <div class="panel">
           <h2>Zo werkt het</h2>
           <ol class="steps">
-            <li>Maak een label aan voor een reis of project.</li>
-            <li>Ga naar <em>Transacties</em>, zoek bijvoorbeeld op "riksja" of kies <em>Alles</em> als periode, vink de transacties aan en kies <em>Label toekennen</em>.</li>
-            <li>Een transactie kan meerdere labels hebben, en een label staat los van de categorie.</li>
+            <li>Maak een project aan, bijvoorbeeld voor een reis of een verbouwing.</li>
+            <li>Ga naar <em>Transacties</em>, zoek bijvoorbeeld op "riksja" of kies <em>Alles</em> als periode, vink de transacties aan en kies <em>Project toekennen</em>. Voor één transactie kan het ook met <em>+ project</em>.</li>
+            <li>Een transactie kan bij meerdere projecten horen, en een project staat los van de categorie.</li>
+            <li>Is een project klaar, kies dan <em>Afronden</em>: het houdt zijn transacties en totaal en telt mee in het Jaaroverzicht, maar je kunt het pas weer toekennen na <em>Weer openen</em>.</li>
           </ol>
-          <p class="muted" style="font-size:12.5px">Het totaal is uitgaven min terugbetalingen (zoals Tikkies). Uitgesloten posten tellen hier wel mee, zodat bijvoorbeeld een label "Auto" ook de aankoop bevat.</p>
-          ${splitOn ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de gelabelde regel alleen het rentedeel.</p>` : ""}
+          <p class="muted" style="font-size:12.5px">Het totaal is uitgaven min terugbetalingen (zoals Tikkies). Uitgesloten posten tellen hier wel mee, zodat bijvoorbeeld een project "Auto" ook de aankoop bevat.</p>
+          ${splitOn ? `<p class="muted" style="font-size:12.5px">Bij een gesplitste hypotheektermijn telt een project de hele termijn mee, rente en aflossing samen. Bij <em>Transacties</em> zie je op de regel met het project alleen het rentedeel.</p>` : ""}
         </div>
       </div>
     </div>`;
@@ -1914,7 +1959,7 @@ function renderYear() {
           ${topTx.length ? `<table class="compact">${topTx.map((t) => `<tr><td class="muted" style="font-size:12.5px;white-space:nowrap">${fmtDate(t.date)}</td>
             <td>${esc(t.counterparty)}</td><td class="num">${eur(-t.amount, 1)}</td></tr>`).join("")}</table>` : '<p class="muted">Geen eenmalige uitgaven.</p>'}</div>
         <div><h3 style="margin-top:0">Projecten</h3>
-          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
+          ${projects.length ? `<table class="compact">${projects.map(({ l, net: n }) => `<tr><td><span class="dot" style="background:${esc(l.color)}"></span>${esc(l.name)}${l.archived_at ? ' <span class="muted" style="font-size:12px">afgerond</span>' : ""}</td><td class="num">${eur(n, 1)}</td></tr>`).join("")}</table>
             <p class="muted" style="font-size:12px">Netto in deze maanden; uitgesloten posten tellen hier mee, zoals bij Projecten.</p>` : '<p class="muted">Geen projecten in deze maanden.</p>'}</div>
       </div>
     </div>`;
@@ -2052,7 +2097,9 @@ function renderTx() {
   const r = periodRange();
   const cats = S.data.categories;
   const q = f.q.trim().toLowerCase();
-  const labels = S.data.labels || [];
+  // alle labels voor het filter, de melding en de chips; de open labels
+  // (#174) voor alles waarmee je toekent: vinkjes, bulkbalk en "+ project"
+  const labels = S.data.labels || [], open = openLabels(), done = labels.filter((l) => l.archived_at);
   // een labelfilter op een label dat niet meer bestaat, vervalt
   if (f.label && !labels.some((l) => l.id === +f.label)) f.label = "";
   // een labelfilter gaat over alle periodes; het maandfilter geldt dan niet
@@ -2079,12 +2126,15 @@ function renderTx() {
   // valt uit de selectie, zodat een bulkactie nooit onzichtbare rijen raakt.
   const selectable = shown.filter((t) => !t.synthetic);
   const visible = new Set(selectable.map((t) => t.uid));
-  for (const uid of [...S.sel]) if (!visible.has(uid) || !labels.length) S.sel.delete(uid);
+  for (const uid of [...S.sel]) if (!visible.has(uid) || !open.length) S.sel.delete(uid);
   S.txList = selectable;
   // het labelblok van een regel die uit beeld is, vervalt (#168)
-  if (S.labelMenu && (!labels.length || !visible.has(S.labelMenu))) S.labelMenu = null;
-  // het gekozen label blijft staan als de lijst opnieuw wordt opgebouwd (#78)
-  if (!labels.some((l) => l.id === S.bulkLabel)) S.bulkLabel = labels.length ? labels[0].id : null;
+  if (S.labelMenu && (!open.length || !visible.has(S.labelMenu))) S.labelMenu = null;
+  // het gekozen label blijft staan als de lijst opnieuw wordt opgebouwd (#78);
+  // is het afgerond of weg, dan het eerste open label (#174)
+  if (!open.some((l) => l.id === S.bulkLabel)) S.bulkLabel = open.length ? open[0].id : null;
+  const labelOpt = (l) => `<option value="${l.id}" ${+f.label === l.id ? "selected" : ""}>${esc(l.name)}</option>`;
+  const shownLabel = labelMap()[+f.label] || {};
   const main = mainCardholder();
   const catOpts = (sel) => groupedOptions(cats, sel);
 
@@ -2092,40 +2142,41 @@ function renderTx() {
     <div class="panel">
       <div class="filters">
         <input type="search" id="f-q" placeholder="Zoek op naam of omschrijving" value="${esc(f.q)}">
-        <select id="f-month" aria-label="Maand" ${f.label ? 'disabled title="Een labelfilter geldt voor alle periodes"' : ""}><option value="">Alle maanden</option>${f.label ? "" : txMonthOptions(r).map(([k, l]) => `<option value="${k}" ${f.month === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select id="f-month" aria-label="Maand" ${f.label ? 'disabled title="Een projectfilter geldt voor alle periodes"' : ""}><option value="">Alle maanden</option>${f.label ? "" : txMonthOptions(r).map(([k, l]) => `<option value="${k}" ${f.month === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select id="f-cat"><option value="">Alle categorieën</option>${groupedOptions(cats, f.cat, { groups: true })}</select>
         <select id="f-source"><option value="">Bank en Amex</option><option value="bank" ${f.source === "bank" ? "selected" : ""}>Bank</option><option value="amex" ${f.source === "amex" ? "selected" : ""}>Amex</option></select>
         <select id="f-flow"><option value="">In en uit</option><option value="out" ${f.flow === "out" ? "selected" : ""}>Alleen uitgaand</option><option value="in" ${f.flow === "in" ? "selected" : ""}>Alleen inkomend</option><option value="excl" ${f.flow === "excl" ? "selected" : ""}>Uitgesloten van gemiddelden</option></select>
-        ${labels.length ? `<select id="f-label"><option value="">Alle labels</option>${labels.map((l) => `<option value="${l.id}" ${+f.label === l.id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>` : ""}
+        ${labels.length ? `<select id="f-label" aria-label="Project"><option value="">Alle projecten</option>${open.map(labelOpt).join("")}${done.length ? `<optgroup label="Afgerond">${done.map(labelOpt).join("")}</optgroup>` : ""}</select>` : ""}
         <label><input type="checkbox" id="f-fixed" ${f.fixedOnly ? "checked" : ""}> alleen vaste lasten</label>
         <span class="count">${list.length} transacties · saldo ${eur(sum)}</span>
       </div>
       <label class="muted" style="font-size:12.5px;display:flex;gap:6px;align-items:center;margin-bottom:10px">
         <input type="checkbox" id="f-apply" ${S.applyToMerchant ? "checked" : ""}>
         Categoriewijziging geldt voor alle transacties van dezelfde tegenpartij (ook toekomstige)</label>
-      ${f.label ? `<div class="notice info">Transacties met label <strong>${esc((labelMap()[+f.label] || {}).name || "")}</strong>, over alle periodes. <button class="link small" data-clearlabel="1">Filter wissen</button></div>` : ""}
-      ${labels.length ? `<div class="bulkbar ${S.sel.size ? "active" : ""}">
-        <span>${S.sel.size ? `${S.sel.size} geselecteerd` : "Vink transacties aan om een label toe te kennen"}</span>
-        <select id="bulk-label">${labels.map((l) => `<option value="${l.id}" ${l.id === S.bulkLabel ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
-        <button data-bulklabel="add" ${S.sel.size ? "" : "disabled"}>Label toekennen</button>
-        <button data-bulklabel="remove" ${S.sel.size ? "" : "disabled"}>Label verwijderen</button>
+      ${f.label ? `<div class="notice info">Transacties van project <strong>${esc(shownLabel.name || "")}</strong>${shownLabel.archived_at ? " (afgerond)" : ""}, over alle periodes. <button class="link small" data-clearlabel="1">Filter wissen</button></div>` : ""}
+      ${open.length ? `<div class="bulkbar ${S.sel.size ? "active" : ""}">
+        <span>${S.sel.size ? `${S.sel.size} geselecteerd` : "Vink transacties aan om een project toe te kennen"}</span>
+        <select id="bulk-label" aria-label="Project">${open.map((l) => `<option value="${l.id}" ${l.id === S.bulkLabel ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
+        <button data-bulklabel="add" ${S.sel.size ? "" : "disabled"}>Project toekennen</button>
+        <button data-bulklabel="remove" ${S.sel.size ? "" : "disabled"}>Project weghalen</button>
         ${S.sel.size ? '<button class="link small" data-clearsel="1">selectie wissen</button>' : ""}
-      </div>` : `<p class="muted" style="font-size:12.5px">Tip: maak bij <em>Projecten</em> een label aan om transacties te groeperen per reis of project.</p>`}
+      </div>` : labels.length ? `<p class="muted" style="font-size:12.5px">Tip: alle projecten zijn afgerond. Open er een weer bij <em>Projecten</em>, of maak daar een nieuw project aan.</p>`
+        : `<p class="muted" style="font-size:12.5px">Tip: maak bij <em>Projecten</em> een project aan om transacties te groeperen, bijvoorbeeld per reis of verbouwing.</p>`}
       <table>
-        <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} zichtbare transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
+        <tr>${open.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} zichtbare transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
         ${shown.map((t, i) => `<tr>
-          ${labels.length ? `<td>${t.synthetic ? "" : `<input type="checkbox" class="selbox" data-sel="${esc(t.uid)}" ${S.sel.has(t.uid) ? "checked" : ""}>`}</td>` : ""}
+          ${open.length ? `<td>${t.synthetic ? "" : `<input type="checkbox" class="selbox" data-sel="${esc(t.uid)}" ${S.sel.has(t.uid) ? "checked" : ""}>`}</td>` : ""}
           <td class="num" style="text-align:left">${fmtDate(t.date)}</td>
           <td>${esc(t.counterparty || "(onbekend)")}
             <span class="tag">${t.source === "amex" ? "Amex" + (t.cardholder && t.cardholder !== main ? " · " + esc(t.cardholder) : "") : esc(t.tx_type || "bank")}</span>
             ${t.group ? '<span class="tag fixed">vast</span>' : ""}
             ${t.excluded ? '<span class="tag warn">uitgesloten</span>' : ""}
             ${t.reason.startsWith("vakantie") ? `<span class="tag">${esc(t.reason)}</span>` : ""}
-            ${labelChips(t)}${labels.length && !t.synthetic ? labelMenuButton(t, i) : ""}
+            ${labelChips(t)}${open.length && !t.synthetic ? labelMenuButton(t, i) : ""}
             ${t.synthetic ? '<span class="tag">berekend deel van de termijn</span>' : ""}
             ${t.split_repayment ? `<span class="tag" title="Totale termijn ${eur(t.orig_amount)}">rente e.d.; ${eur(t.split_repayment)} aflossing apart</span>` : ""}
             <div class="desc" title="${esc(t.description)}">${esc(t.description)}${t.foreign_amt ? " · " + esc(t.foreign_amt) : ""}</div>
-            ${labels.length && !t.synthetic ? labelMenuHtml(t, i, labels) : ""}</td>
+            ${open.length && !t.synthetic ? labelMenuHtml(t, i, open) : ""}</td>
           <td>${t.synthetic ? `<span class="muted" style="font-size:12.5px">${esc(t.category)}</span>`
             : `<select data-uid="${esc(t.uid)}" title="Bron: ${esc(t.reason)}">${catOpts(t.category)}</select>`}</td>
           <td class="num ${t.amount > 0 ? "pos" : "neg"}">${eur(t.amount)}</td>
@@ -2632,7 +2683,7 @@ function backupPanelHtml(state) {
     <div class="panel" id="backup-panel">
       <h2>Back-up</h2>
       <p class="muted" style="font-size:13px;margin-top:-4px">Een back-up is een kopie van al je gegevens in FinApp:
-        transacties, categorieën en regels, labels, vakanties, vermogen, hypotheek en instellingen.
+        transacties, categorieën en regels, projecten, vakanties, vermogen, hypotheek en instellingen.
         Bewaar hem op een veilige plek.</p>
       <div class="notice">Het bestand bevat al je financiële gegevens, met rekeningnummers en namen van tegenpartijen.
         Deel het niet en bewaar het niet onversleuteld in de cloud.</div>
@@ -3116,7 +3167,7 @@ document.addEventListener("click", async (e) => {
     }
     else if (b.dataset.labeltoggle) {
       // één wijziging tegelijk: een tweede keuze stuurt geen tweede verzoek
-      if (S.labelBusy) { toast("Even wachten: de vorige labelwijziging is nog bezig"); return; }
+      if (S.labelBusy) { toast("Even wachten: de vorige projectwijziging is nog bezig"); return; }
       S.labelBusy = true;
       try { await toggleTxLabel(b.dataset.labeltx, +b.dataset.labeltoggle); } finally { S.labelBusy = false; }
     }
@@ -3125,8 +3176,11 @@ document.addEventListener("click", async (e) => {
       // verkleinen, en de bulkactie mag alleen zichtbare rijen raken (#80)
       flushSearch();
       if (!S.sel.size) { toast("Geen transacties geselecteerd"); return; }
-      const r = await api("/api/tx_labels", { label_id: S.bulkLabel, uids: [...S.sel], action: b.dataset.bulklabel });
-      toast(`${r.count} transacties ${b.dataset.bulklabel === "add" ? "gelabeld" : "ontdaan van label"}`);
+      const l = labelMap()[S.bulkLabel], add = b.dataset.bulklabel === "add";
+      const r = await postTxLabels({ label_id: S.bulkLabel, uids: [...S.sel], action: b.dataset.bulklabel });
+      if (!r) return;
+      const name = l ? `Project ${l.name}` : "Project";
+      toast(add ? `${name} toegekend aan ${r.count} transacties` : `${name} van ${r.count} transacties gehaald`);
       S.sel.clear(); await reload();
     }
     else if (b.dataset.addlabel) {
@@ -3139,11 +3193,11 @@ document.addEventListener("click", async (e) => {
         try {
           const uids = S.data.transactions.filter((t) => t.reason === "vakantie: " + vac).map((t) => t.uid);
           const done = await api("/api/tx_labels", { label_id: r.id, uids, action: "add" }, withToken(token));
-          toast(`Label aangemaakt met ${done.count} transacties`);
+          toast(`Project aangemaakt met ${done.count} transacties`);
         } catch (err) {
-          toast(`Label aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`, err.code ? 10000 : 2600);
+          toast(`Project aangemaakt, maar de transacties koppelen lukte niet: ${err.message}`, err.code ? 10000 : 2600);
         }
-      } else toast("Label aangemaakt");
+      } else toast("Project aangemaakt");
       await reload();
     }
     else if (b.dataset.renamelabel) {
@@ -3152,8 +3206,28 @@ document.addEventListener("click", async (e) => {
       if (name) { await api("/api/labels", { action: "rename", id: l.id, name }); await reload(); }
     }
     else if (b.dataset.dellabel) {
-      if (!confirm("Dit label verwijderen? De transacties zelf blijven bestaan.")) return;
-      await api("/api/labels", { action: "delete", id: +b.dataset.dellabel }); toast("Label verwijderd"); await reload();
+      const l = labelMap()[+b.dataset.dellabel];
+      if (!l || !confirm(`Project ${l.name} verwijderen? Het totaal en de koppeling met de transacties verdwijnen; `
+        + "de transacties zelf blijven bestaan." + (l.archived_at ? "" : " Wil je het project alleen afsluiten, kies dan Afronden."))) return;
+      await api("/api/labels", { action: "delete", id: l.id }); toast(`Project ${l.name} verwijderd`); await reload();
+    }
+    else if (b.dataset.archivelabel || b.dataset.reopenlabel) {
+      // afronden en weer openen (#174)
+      const reopen = !!b.dataset.reopenlabel, l = labelMap()[+(b.dataset.reopenlabel || b.dataset.archivelabel)];
+      if (!l) return;
+      await api("/api/labels", { action: reopen ? "reopen" : "archive", id: l.id });
+      toast(reopen ? `Project ${l.name} staat weer bij de open projecten.`
+        : `Project ${l.name} afgerond. Je vindt het onder Afgeronde projecten.`);
+      await reload();
+    }
+    else if (b.dataset.archivedlabels) {
+      // het blok uit- of inklappen laat de invoer bij Nieuw project staan en
+      // houdt de focus op de knop
+      const keep = ["#l-name", "#l-vac"].map((id) => [id, $(id) && $(id).value]);
+      S.openArchivedLabels = !S.openArchivedLabels; renderProjects();
+      for (const [id, v] of keep) if (v != null && $(id)) $(id).value = v;
+      const btn = $("[data-archivedlabels]");
+      if (btn && btn.focus) btn.focus();
     }
     else if (b.dataset.editasset) { S.editAsset = S.editAsset === +b.dataset.editasset ? null : +b.dataset.editasset; renderNetworth(); }
     else if (b.dataset.savevalue) {

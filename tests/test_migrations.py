@@ -33,6 +33,15 @@ CARD_ROW = ("u1", "bank", "NL00DEMO0000000001", "2026-03-05", -1250, "VOORBEELDS
 PLAIN_ROW = ("u2", "bank", "NL00DEMO0000000001", "2026-03-06", -990, "Verzekeraar Voorbeeld", "",
              "Premie maart", "", "", "", "", "", "INC|VERZEKERAAR VOORBEELD", 1)
 
+# SCHEMA zoals op versie 3: zonder de kolom labels.archived_at (#174), en
+# daarvan afgeleid versie 2: ook zonder transactions.reversal (#153)
+ARCHIVED_COLUMN = ", archived_at TEXT);"
+assert app.SCHEMA.count(ARCHIVED_COLUMN) == 1
+SCHEMA_V3 = app.SCHEMA.replace(ARCHIVED_COLUMN, ");")
+REVERSAL_COLUMN = ",\n    reversal INTEGER NOT NULL DEFAULT 0"
+assert SCHEMA_V3.count(REVERSAL_COLUMN) == 1
+SCHEMA_V2 = SCHEMA_V3.replace(REVERSAL_COLUMN, "")
+
 
 def structure(path):
     """Tabellen en indexen met per tabel de kolommen (naam, type), los van de schrijfwijze van de SQL."""
@@ -282,7 +291,7 @@ class CategoryMigrationTest(unittest.TestCase):
         standaardrijen (plus een oude 'Kinderen & school'), eigen categorieën
         en keuzes."""
         c = sqlite3.connect(self.db)
-        c.executescript(app.SCHEMA)
+        c.executescript(SCHEMA_V2)
         for i, name in enumerate(app._V1_DEFAULTS):
             kind = "income" if name in ("Salaris", "Schenkingen & giften", "Terugbetalingen (Tikkie e.d.)",
                                         "Overige inkomsten") else \
@@ -395,12 +404,6 @@ class CategoryMigrationTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- omzetting 3 (#153)
 
-# SCHEMA zoals op versie 2: zonder de kolom reversal
-REVERSAL_COLUMN = ",\n    reversal INTEGER NOT NULL DEFAULT 0"
-assert app.SCHEMA.count(REVERSAL_COLUMN) == 1
-SCHEMA_V2 = app.SCHEMA.replace(REVERSAL_COLUMN, "")
-
-
 class ReversalMigrationTest(unittest.TestCase):
     """Omzetting 3: de kolom reversal voor terugboekingen. Alle gegevens zijn verzonnen."""
 
@@ -415,7 +418,7 @@ class ReversalMigrationTest(unittest.TestCase):
     def v2_db(self, with_reversal=False):
         """Een database van versie 2 met twee transacties en een handmatige keuze."""
         c = sqlite3.connect(self.db)
-        c.executescript(app.SCHEMA if with_reversal else SCHEMA_V2)
+        c.executescript(SCHEMA_V3 if with_reversal else SCHEMA_V2)
         cols = "uid, source, account, date, amount, counterparty, counterparty_iban, description, tx_type, " \
                "creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id"
         for row in (CARD_ROW, PLAIN_ROW):
@@ -429,7 +432,7 @@ class ReversalMigrationTest(unittest.TestCase):
         self.v2_db()
         before = rows(self.db, "SELECT * FROM transactions ORDER BY uid")
         store = app.Store(self.db)
-        self.assertEqual((version(self.db), store.migrated_from), (3, 2))
+        self.assertEqual((version(self.db), store.migrated_from), (len(app.MIGRATIONS), 2))
         self.assertEqual(self.backups(), [str(store.backup_path)])
         self.assertRegex(os.path.basename(str(store.backup_path)), r"^finapp\.backup-v2-")
         self.assertNotIn("reversal", [n for n, _ in structure(str(store.backup_path))[1]["transactions"]])
@@ -453,7 +456,7 @@ class ReversalMigrationTest(unittest.TestCase):
     def test_version_2_that_already_has_the_column(self):
         self.v2_db(with_reversal=True)
         app.Store(self.db)
-        self.assertEqual(version(self.db), 3)
+        self.assertEqual(version(self.db), len(app.MIGRATIONS))
         self.assertEqual(rows(self.db, "SELECT uid, reversal FROM transactions ORDER BY uid"),
                          [("u1", 0), ("u2", 0)])
 
@@ -464,6 +467,87 @@ class ReversalMigrationTest(unittest.TestCase):
         store = app.Store(self.db)
         self.assertIsNone(store.migrated_from)
         self.assertEqual((self.backups(), rows(self.db, "SELECT * FROM transactions ORDER BY uid")), before)
+
+
+# ---------------------------------------------------------------- omzetting 4 (#174)
+
+class LabelArchiveMigrationTest(unittest.TestCase):
+    """Omzetting 4: de kolom archived_at in labels, om een project af te
+    ronden. Alle gegevens zijn verzonnen."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.db = os.path.join(self.dir.name, "finapp.db")
+
+    def backups(self):
+        return sorted(glob.glob(os.path.join(self.dir.name, "finapp.backup-*.db")))
+
+    def v3_db(self, with_column=False):
+        """Een database van versie 3 met twee labels, drie transacties en hun koppelingen."""
+        c = sqlite3.connect(self.db)
+        c.executescript(SCHEMA_V3)
+        if with_column:
+            c.execute("ALTER TABLE labels ADD COLUMN archived_at TEXT")
+        cols = "uid, source, account, date, amount, counterparty, counterparty_iban, description, tx_type, " \
+               "creditor_id, mandate_id, cardholder, foreign_amt, merchant_key, import_id"
+        third = ("u3",) + CARD_ROW[1:3] + ("2026-04-01", -4200) + CARD_ROW[5:]
+        for row in (CARD_ROW, PLAIN_ROW, third):
+            c.execute("INSERT INTO transactions (%s) VALUES (%s)" % (cols, ",".join("?" * 15)), row)
+        c.execute("INSERT INTO labels (id, name, color) VALUES (3, 'Verbouwing', '#3a6fb3'), (7, 'Fietsreis', '#b36f3a')")
+        c.executemany("INSERT INTO tx_labels VALUES (?,?)", [("u1", 3), ("u3", 3), ("u2", 7), ("u3", 7)])
+        if with_column:
+            c.execute("UPDATE labels SET archived_at='2026-05-03' WHERE id=7")
+        c.execute("PRAGMA user_version = 3")
+        c.commit()
+        c.close()
+
+    def totals(self, store):
+        """Per label de som van de gekoppelde transacties, zoals de app ze krijgt."""
+        out = {}
+        for t in store.data()["transactions"]:
+            for lid in t["labels"]:
+                out[lid] = out.get(lid, 0) + t["amount"]
+        return out
+
+    def test_required_tables_per_version(self):
+        self.assertEqual(len(app.REQUIRED_TABLES), len(app.MIGRATIONS) + 1)
+
+    def test_version_3_gets_the_column_with_backup(self):
+        self.v3_db()
+        self.assertNotIn("archived_at", [n for n, _ in structure(self.db)[1]["labels"]])
+        before_labels = rows(self.db, "SELECT id, name, color FROM labels ORDER BY id")
+        before_links = rows(self.db, "SELECT uid, label_id FROM tx_labels ORDER BY uid, label_id")
+        store = app.Store(self.db)
+        self.assertEqual((version(self.db), store.migrated_from), (len(app.MIGRATIONS), 3))
+        self.assertEqual(self.backups(), [str(store.backup_path)])
+        self.assertRegex(os.path.basename(str(store.backup_path)), r"^finapp\.backup-v3-")
+        self.assertEqual(version(str(store.backup_path)), 3)
+        self.assertNotIn("archived_at", [n for n, _ in structure(str(store.backup_path))[1]["labels"]])
+        # alle labels open; ids, namen, kleuren en koppelingen gelijk
+        self.assertEqual(rows(self.db, "SELECT id, name, color, archived_at FROM labels ORDER BY id"),
+                         [r + (None,) for r in before_labels])
+        self.assertEqual(rows(self.db, "SELECT uid, label_id FROM tx_labels ORDER BY uid, label_id"), before_links)
+        self.assertEqual(self.totals(store), {3: -1250 - 4200, 7: -990 - 4200})
+        self.assertEqual([l["archived_at"] for l in store.data()["labels"]], [None, None])
+        fresh = os.path.join(self.dir.name, "nieuw.db")
+        app.Store(fresh)
+        self.assertEqual(structure(self.db), structure(fresh))
+
+    def test_second_start_does_nothing(self):
+        self.v3_db()
+        app.Store(self.db)
+        before = (self.backups(), rows(self.db, "SELECT * FROM labels ORDER BY id"))
+        store = app.Store(self.db)
+        self.assertIsNone(store.migrated_from)
+        self.assertEqual((self.backups(), rows(self.db, "SELECT * FROM labels ORDER BY id")), before)
+
+    def test_version_3_that_already_has_the_column(self):
+        self.v3_db(with_column=True)
+        app.Store(self.db)
+        self.assertEqual(version(self.db), len(app.MIGRATIONS))
+        self.assertEqual(rows(self.db, "SELECT id, archived_at FROM labels ORDER BY id"),
+                         [(3, None), (7, "2026-05-03")])
 
 
 if __name__ == "__main__":
