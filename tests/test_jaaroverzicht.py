@@ -261,6 +261,32 @@ class Maandritme(JSTestCase):
         # de vergelijking per categorie gaat alleen over 2025 en 2026
         self.assertEqual(cat["Boodschappen"], {"cur": 11 * 10000, "prev": 11 * 10000})
 
+    def test_jaar_zonder_transacties_ertussen(self):
+        # 2024 ontbreekt helemaal: het valt weg, ook al ligt het binnen de reeks
+        d = data([t for t in base(first="2023-01") if not t["date"].startswith("2024")], end="2026-11-30")
+        years, past, _, svg = self.bars(d, "2026")
+        self.assertEqual([y for y, _ in years], ["2023", "2025"])
+        self.assertNotIn("2024-01", past)
+        self.assertEqual(self.counts(svg), [12, 0, 12, 11])
+        self.assertNotIn("2024", svg)
+
+    def test_alleen_terugbetalingen(self):
+        # 2026 heeft geen uitgaven, 2025 alleen een netto terugbetaling: de as
+        # krijgt een gewone stap en niet tienduizenden lijnen
+        txs = [t for t in base(first="2025-01") if t["category"] == "Salaris"]
+        txs.append(tx("2025-04-10", 100000, "Boodschappen"))
+        _, past, _, svg = self.bars(data(txs, end="2026-11-30"), "2026")
+        self.assertEqual(past["2025-04"], -100000)
+        self.assertLess(svg.count('class="gridline"'), 12)
+        self.assertNotIn("NaN", svg)
+        self.assertNotIn("undefined", svg)
+
+    def test_inkomsten_van_oudere_jaren_tellen_niet_mee(self):
+        extra = [tx("2023-06-25", 999900, "Salaris"), tx("2024-06-25", 999900, "Salaris")]
+        d = data(base(first="2023-01") + extra, end="2026-11-30")
+        r = self.run_js([{"data": d, "expr": "yearSums(yearMonths('2026')).incCat"}])[0]
+        self.assertEqual(r["Salaris"], {"cur": 11 * 300000, "prev": 11 * 300000})
+
     def test_render_legenda_en_tabellen(self):
         d = data(base(first="2022-01"), end="2026-11-30")
         html = self.run_js([{"data": d, "expr": "S.year = '2026'; renderYear(); __el('#tab-year')"}])[0]

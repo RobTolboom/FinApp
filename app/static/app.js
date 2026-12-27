@@ -1367,8 +1367,9 @@ function yearChoices() {
    dezelfde grens als Per kalenderjaar. 'partial' zijn de onvolledige maanden
    van dat jaar, 'common' de maandnummers ("01".."12") die in Y en Y−1 allebei
    volledig zijn: alleen daarover gaat de vergelijking met het vorige jaar.
-   'barYears' zijn de tot drie eerdere jaren met gegevens, oudste eerst,
-   alleen voor de grafiek Maandritme (#164). */
+   'barYears' zijn de tot drie eerdere jaren met transacties, oudste eerst,
+   alleen voor de grafiek Maandritme (#164); een jaar zonder transacties
+   ertussen valt weg. */
 function yearMonths(Y) {
   const d = S.data, txs = d.transactions;
   const firstKey = monthKey(txs[txs.length - 1].date), endKey = monthKey(d.end_date);
@@ -1383,8 +1384,9 @@ function yearMonths(Y) {
   const partStart = addMonths(lastFull, 1) > `${Y}-01` ? addMonths(lastFull, 1) : `${Y}-01`;
   const partEnd = `${Y}-12` < endKey ? `${Y}-12` : endKey;
   const partial = partStart <= partEnd ? monthsBetween(partStart, partEnd) : [];
-  const barYears = [3, 2, 1].map((n) => String(+Y - n)).map((y) => ({ y, months: y === prevY ? prevMonths : span(y) }))
-    .filter((b) => b.months.length);
+  const txYears = new Set(yearChoices());
+  const barYears = [3, 2, 1].map((n) => String(+Y - n)).filter((y) => txYears.has(y))
+    .map((y) => ({ y, months: y === prevY ? prevMonths : span(y) })).filter((b) => b.months.length);
   return { Y, prevY, months, prevMonths, partial, lastFull, barYears, common: months.map((k) => k.slice(5)).filter((m) => prevNums.has(m)) };
 }
 
@@ -1574,7 +1576,6 @@ const pctChange = (cur, prev) => (prev > 0 ? `${cur >= prev ? "+" : "−"}${Math
 const money = (v) => (v < 0 ? "−" + eur(-v, 1) : eur(v, 1));
 const signed = (v, round = 1) => (v === 0 ? "gelijk" : `${v > 0 ? "+" : "−"}${eur(Math.abs(v), round)}`);
 
-/* Maandritme: per maand de uitgaven van Y naast die van Y−1. */
 /* Maandritme (#164): per maand een staaf voor het gekozen jaar en voor elk
    van de tot drie eerdere jaren met gegevens, oudste links en het lichtst. */
 const barClass = (ym, y) => (y === ym.Y ? "bar-exp" : ["", "bar-prev", "bar-prev2", "bar-prev3"][+ym.Y - +y]);
@@ -1590,7 +1591,9 @@ function yearBars(ym, sums) {
   const past = ym.barYears.map((b) => b.y), n = past.length + 1;
   const pastVal = (y, m) => val(sums.pastExpByMonth, `${y}-${m}`), curVal = (m) => val(sums.expByMonth, `${ym.Y}-${m}`);
   const all = nums.flatMap((m) => [curVal(m) || 0, ...past.map((y) => pastVal(y, m) || 0)]);
-  const { step, top } = axisScale(Math.max(1, ...all));
+  // de stap volgt de grootste staaf, boven of onder de nullijn: anders wordt
+  // hij bij alleen terugbetalingen 1 cent en de as eindeloos lang
+  const { step, top } = axisScale(Math.max(1, ...all, -Math.min(0, ...all)));
   // een maand met meer terugbetaald dan uitgegeven krijgt een staaf onder de nullijn
   const bottom = -Math.ceil(-Math.min(0, ...all) / step) * step;
   const y = (v) => pt + (H - pt - pb) * ((top - v) / (top - bottom));
@@ -1611,7 +1614,7 @@ function yearBars(ym, sums) {
     past.forEach((py, j) => { if (pv[j]) s += bar(barClass(ym, py), x0 + j * (bw + gap), pv[j]); });
     if (b) s += bar("bar-exp", x0 + past.length * (bw + gap), b);
     // boven de hoogste staaf van de eerdere jaren, zodat de tekst die niet raakt
-    else if (b == null) s += `<text x="${mid}" y="${y(Math.max(0, ...pv.map((v) => v || 0))) - 6}" text-anchor="middle" class="barnote">${part.has(curK) ? "onvolledig" : "nog geen"}</text>`;
+    else if (b == null) s += `<text x="${mid}" y="${Math.max(pt, y(Math.max(0, ...pv.map((v) => v || 0))) - 6)}" text-anchor="middle" class="barnote">${part.has(curK) ? "onvolledig" : "nog geen"}</text>`;
     s += `</g><text x="${mid}" y="${H - 8}" text-anchor="middle">${MONTHS[i]}</text>`;
   });
   return s + "</svg>";
