@@ -1498,7 +1498,7 @@ function fixedYear(ym) {
   // last daar nog niet herkend worden: 'nieuw' alleen met een eerste betaling in Y
   const partPrev = firstKey > `${ym.prevY}-01`;
   const total = (list) => list.filter((x) => x.active).reduce((a, x) => a + x.monthly, 0);
-  const out = { total: total(now), peil: ym.Y === newest ? d.end_date : `${ym.Y}-12-31`, before: null, partPrev, since: firstKey, added: [], back: [], stopped: [], dearer: [] };
+  const out = { total: total(now), peil: ym.Y === newest ? d.end_date : `${ym.Y}-12-31`, before: null, partPrev, since: firstKey, added: [], back: [], stopped: [], dearer: [], cheaper: [] };
   if (!before) return out;
   out.before = total(before);
   const bKey = new Map(before.map((x) => [x.key, x])), bMerch = new Set(before.map((x) => x.merchant_key));
@@ -1514,11 +1514,21 @@ function fixedYear(ym) {
     if (!x.active && b.active) out.stopped.push(x);
     if (x.active && b.active && x.period === b.period && x.amount > b.amount)
       out.dearer.push({ x, old: b.amount, perYear: Math.round((x.amount - b.amount) * x.per_year) });
+    // perYear is hier de besparing per jaar, positief
+    if (x.active && b.active && x.period === b.period && x.amount < b.amount)
+      out.cheaper.push({ x, old: b.amount, perYear: Math.round((b.amount - x.amount) * x.per_year) });
   }
   // actief eind vorig jaar en nu niet meer herkend telt niet als gestopt: een
   // verdwenen sleutel is onzeker (bijvoorbeeld een andere clusterindeling)
-  out.dearer.sort((a, b) => b.perYear - a.perYear);
-  out.added.sort((a, b) => b.monthly - a.monthly);
+  // het hoogste bedrag bovenaan; bij gelijke bedragen op naam, dan op sleutel
+  const byName = (a, b) => a.name.localeCompare(b.name, "nl") || a.key.localeCompare(b.key);
+  const byMonthly = (a, b) => b.monthly - a.monthly || byName(a, b);
+  const byPerYear = (a, b) => b.perYear - a.perYear || byName(a.x, b.x);
+  out.added.sort(byMonthly);
+  out.back.sort(byMonthly);
+  out.stopped.sort(byMonthly);
+  out.dearer.sort(byPerYear);
+  out.cheaper.sort(byPerYear);
   return out;
 }
 
@@ -1678,6 +1688,13 @@ function renderYear() {
   const topMerch = Object.values(sums.merch).filter((m) => m.s > 0).sort((a, b) => b.s - a.s).slice(0, 10);
   const topTx = sums.oneoff.slice(0, 8);
   const fixedName = (x) => `${esc(x.name)} <span class="muted" style="font-size:12px">${esc(x.period.toLowerCase())}</span>`;
+  // Duurder en Goedkoper geworden: dezelfde tabel, met teken en kleur; de
+  // uitleg staat één keer, bij de eerste gevulde tabel
+  const fixedChange = (rows, sign, cls, explain, word) => (!rows.length ? `<p class="muted">Geen vaste lasten ${word} geworden.</p>`
+    : `${explain ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Het gebruikelijke bedrag per keer eind ${esc(Y)} tegenover eind ${esc(ym.prevY)}.</p>` : ""}
+            <div class="scroll-x"><table class="compact"><tr><th>Vaste last</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th class="num">Per jaar</th></tr>
+              ${rows.map((r) => `<tr><td>${fixedName(r.x)}</td><td class="num muted">${eur(r.old)}</td><td class="num">${eur(r.x.amount)}</td><td class="num ${cls}">${sign}${eur(r.perYear)}</td></tr>`).join("")}
+              <tr class="cathead"><td>Samen</td><td></td><td></td><td class="num ${cls}">${sign}${eur(rows.reduce((a, r) => a + r.perYear, 0))}</td></tr></table></div>`);
   const vDates = (v) => {
     const [a, b] = [v.start, v.end];
     return a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)} t/m ${+b.slice(8)} ${monthName(b)}` : `${fmtDate(a)} t/m ${fmtDate(b)}`;
@@ -1767,11 +1784,9 @@ function renderYear() {
         <div>
           <h2>Duurder geworden</h2>
           ${fx.before == null ? '<p class="muted">Nog geen vorig jaar om mee te vergelijken.</p>'
-            : fx.dearer.length ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Het gebruikelijke bedrag per keer eind ${esc(Y)} tegenover eind ${esc(ym.prevY)}.</p>
-            <div class="scroll-x"><table class="compact"><tr><th>Vaste last</th><th class="num">${esc(ym.prevY)}</th><th class="num">${esc(Y)}</th><th class="num">Per jaar</th></tr>
-              ${fx.dearer.map((r) => `<tr><td>${fixedName(r.x)}</td><td class="num muted">${eur(r.old)}</td><td class="num">${eur(r.x.amount)}</td><td class="num up-txt">+${eur(r.perYear)}</td></tr>`).join("")}
-              <tr class="cathead"><td>Samen</td><td></td><td></td><td class="num up-txt">+${eur(fx.dearer.reduce((a, r) => a + r.perYear, 0))}</td></tr></table></div>`
-            : '<p class="muted">Geen vaste lasten duurder geworden.</p>'}
+            : `${fixedChange(fx.dearer, "+", "up-txt", true, "duurder")}
+          <h2 style="margin-top:18px">Goedkoper geworden</h2>
+          ${fixedChange(fx.cheaper, "−", "down-txt", !fx.dearer.length, "goedkoper")}`}
         </div>
       </div>
     </div>

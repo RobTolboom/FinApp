@@ -398,7 +398,8 @@ class VermogenEnHypotheek(JSTestCase):
 
 FIXED = ("(() => { const f = fixedYear(yearMonths(%r)); return { total: f.total, before: f.before, peil: f.peil,"
          " added: f.added.map((x) => x.key), back: f.back.map((x) => x.key), stopped: f.stopped.map((x) => x.key),"
-         " dearer: f.dearer.map((r) => [r.x.key, r.old, r.perYear]) }; })()")
+         " dearer: f.dearer.map((r) => [r.x.key, r.old, r.perYear]),"
+         " cheaper: f.cheaper.map((r) => [r.x.key, r.old, r.perYear]) }; })()")
 
 
 class VasteLasten(JSTestCase):
@@ -427,6 +428,7 @@ class VasteLasten(JSTestCase):
         self.assertEqual(r["back"], ["SPORT"])
         self.assertEqual(r["stopped"], ["KRANT"])
         self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000], ["VERZEKERING", 60000, 6000]])
+        self.assertEqual(r["cheaper"], [])
         self.assertEqual(r["peil"], "2025-12-31")
         self.assertEqual(r["total"], sum(x["monthly"] for x in now if x["active"]))
 
@@ -435,16 +437,55 @@ class VasteLasten(JSTestCase):
         self.assertEqual((r["peil"], r["total"]), ("2026-11-30", 11000))
         self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000]])
 
-    def test_andere_frequentie_is_niet_duurder(self):
-        r = self.fixed("2025", [rec("CLUB", 9000, "Per kwartaal", 4)], [rec("CLUB", 3000)])
-        self.assertEqual(r["dearer"], [])
+    def test_sortering_bij_nieuw_weer_actief_en_gestopt(self):
+        # het hoogste maandbedrag bovenaan, bij gelijke bedragen op naam (niet
+        # op sleutel); gestopt en weer actief met een lager bedrag zijn niet
+        # 'goedkoper geworden'
+        prev = [rec("KRANT", 3000), rec("AAA", 2500, name="Zwembad"), rec("VERZEKERING", 60000, "Jaarlijks", 1),
+                rec("CLUB", 6000, "Per kwartaal", 4, active=False, last="2024-03-05"),
+                rec("BBB", 3000, active=False, last="2024-03-05", name="Zeilclub"),
+                rec("SPORT", 3500, active=False, last="2024-03-05")]
+        stop = dict(active=False, last="2025-04-05")
+        now = [rec("KRANT", 2500, name="Krant", **stop), rec("AAA", 2500, name="Zwembad", **stop),
+               rec("VERZEKERING", 60000, "Jaarlijks", 1, **stop),
+               rec("CLUB", 6000, "Per kwartaal", 4, last="2025-11-05"),
+               rec("BBB", 3000, last="2025-11-05", name="Zeilclub"), rec("SPORT", 3000, last="2025-11-05"),
+               rec("CCC", 2000, first="2025-02-05", name="Water"), rec("DDD", 2000, first="2025-02-05", name="Tuin"),
+               rec("EEE", 4000, first="2025-02-05")]
+        r = self.fixed("2025", now, prev)
+        self.assertEqual(r["stopped"], ["VERZEKERING", "KRANT", "AAA"])
+        self.assertEqual(r["back"], ["SPORT", "BBB", "CLUB"])
+        self.assertEqual(r["added"], ["EEE", "DDD", "CCC"])
+        self.assertEqual(r["cheaper"], [])
+
+    def test_goedkoper_geworden(self):
+        # besparing per jaar positief, de grootste bovenaan, bij gelijke
+        # besparing op naam en daarna op sleutel; duurder en gelijk blijven erbuiten
+        week = 365.25 / 7
+        prev = [rec("BOX", 2500, "Wekelijks", week), rec("ZZZ", 1500, name="Zuivel"), rec("AAA", 1500, name="Zuivel"),
+                rec("VERZEKERING", 66000, "Jaarlijks", 1), rec("ENERGIE", 11000), rec("STREAM", 1299),
+                rec("BBB", 1000, name="Zorg"), rec("WATER", 2000)]
+        now = [rec("BOX", 2400, "Wekelijks", week), rec("ZZZ", 1000, name="Zuivel"), rec("AAA", 1000, name="Zuivel"),
+               rec("VERZEKERING", 60000, "Jaarlijks", 1), rec("ENERGIE", 10000), rec("STREAM", 1299),
+               rec("BBB", 1100, name="Zorg"), rec("WATER", 2100)]
+        r = self.fixed("2025", now, prev)
+        # wekelijks: 100 cent × 365,25 / 7 = 5217,86, afgerond 5218
+        self.assertEqual(r["cheaper"], [["ENERGIE", 11000, 12000], ["VERZEKERING", 66000, 6000],
+                                        ["AAA", 1500, 6000], ["ZZZ", 1500, 6000], ["BOX", 2500, 5218]])
+        self.assertEqual(r["dearer"], [["WATER", 2000, 1200], ["BBB", 1000, 1200]])
+
+    def test_andere_frequentie_is_niet_duurder_of_goedkoper(self):
+        r = self.fixed("2025", [rec("CLUB", 9000, "Per kwartaal", 4), rec("KRANT", 2000, "Per kwartaal", 4)],
+                       [rec("CLUB", 3000), rec("KRANT", 3000)])
+        self.assertEqual((r["dearer"], r["cheaper"]), ([], []))
 
     def test_andere_clusterindeling_is_onzeker(self):
         # dezelfde winkel, ander bedragcluster: niet nieuw en niet gestopt
-        prev = [rec("APPLE|2.99", 299, merchant="APPLE")]
-        now = [rec("APPLE|9.99", 999, merchant="APPLE", first="2025-03-05", last="2025-11-05")]
+        prev = [rec("APPLE|2.99", 299, merchant="APPLE"), rec("FILM|17.99", 1799, merchant="FILM")]
+        now = [rec("APPLE|9.99", 999, merchant="APPLE", first="2025-03-05", last="2025-11-05"),
+               rec("FILM|13.99", 1399, merchant="FILM", first="2025-03-05", last="2025-11-05")]
         r = self.fixed("2025", now, prev)
-        self.assertEqual((r["added"], r["stopped"], r["dearer"]), ([], [], []))
+        self.assertEqual((r["added"], r["stopped"], r["dearer"], r["cheaper"]), ([], [], [], []))
 
     def test_nieuw_vraagt_betaling_in_het_jaar(self):
         # 'actief' aan het eind van het jaar maar laatste betaling ervoor
@@ -454,25 +495,76 @@ class VasteLasten(JSTestCase):
     def test_vorig_jaar_deels_gedekt(self):
         # de gegevens beginnen in juli 2025: wel vergelijken (duurder, gestopt),
         # maar 'nieuw' alleen met een eerste betaling in 2026
-        prev = [rec("ENERGIE", 10000, first="2025-07-05", last="2025-12-05")]
-        now = [rec("ENERGIE", 11000, first="2025-07-05"),
+        prev = [rec("ENERGIE", 10000, first="2025-07-05", last="2025-12-05"),
+                rec("INTERNET", 5000, first="2025-07-05", last="2025-12-05")]
+        now = [rec("ENERGIE", 11000, first="2025-07-05"), rec("INTERNET", 4500, first="2025-07-05"),
                rec("VERZEKERING", 30000, "Jaarlijks", 1, first="2025-09-01", last="2026-09-01"),
                rec("WATER", 2000, first="2026-02-05")]
         r = self.fixed("2026", now, prev, newest=True, first="2025-07")
-        self.assertEqual(r["before"], 10000)
+        self.assertEqual(r["before"], 15000)
         self.assertEqual(r["dearer"], [["ENERGIE", 10000, 12000]])
+        self.assertEqual(r["cheaper"], [["INTERNET", 5000, 6000]])
         self.assertEqual(r["added"], ["WATER"])
 
     def test_te_weinig_maanden_in_vorig_jaar(self):
         # alleen oktober t/m december 2025: niet vergelijken
-        r = self.fixed("2026", [rec("ENERGIE", 11000)], [rec("ENERGIE", 10000)], newest=True, first="2025-10")
+        r = self.fixed("2026", [rec("ENERGIE", 11000), rec("INTERNET", 4500)],
+                       [rec("ENERGIE", 10000), rec("INTERNET", 5000)], newest=True, first="2025-10")
         self.assertIsNone(r["before"])
-        self.assertEqual((r["added"], r["dearer"]), ([], []))
+        self.assertEqual((r["added"], r["dearer"], r["cheaper"]), ([], [], []))
 
     def test_geen_vorig_jaar(self):
         r = self.fixed("2024", [rec("ENERGIE", 10000)], None, first="2024-02")
         self.assertIsNone(r["before"])
         self.assertEqual(r["added"], [])
+
+
+class VasteLastenWeergave(JSTestCase):
+    """De kolom Duurder en Goedkoper geworden in het Jaaroverzicht (#166)."""
+
+    def column(self, *cases):
+        # per geval (eind 2025, eind 2024 of None): de HTML van de rechterkolom
+        expr = ("S.year = '2025'; renderYear(); (() => { const h = __el('#tab-year');"
+                " return h.slice(h.indexOf('<h2>Duurder geworden</h2>'), h.indexOf('<h2>Vakanties</h2>')); })()")
+        runs = []
+        for now, prev in cases:
+            ye = {"2025": now} if prev is None else {"2024": prev, "2025": now}
+            runs.append({"data": data(base(), end="2026-11-30", recurring_year_end=ye), "expr": expr})
+        # eur() zet een harde spatie tussen € en het bedrag
+        return [h.replace("\xa0", " ") for h in self.run_js(runs)]
+
+    def test_goedkoper_onder_duurder(self):
+        both, only_cheaper, empty, none = self.column(
+            ([rec("WATER", 2100), rec("INTERNET", 4500), rec("ENERGIE", 10000)],
+             [rec("WATER", 2000), rec("INTERNET", 5000), rec("ENERGIE", 11000)]),
+            ([rec("ENERGIE", 10000)], [rec("ENERGIE", 11000)]),
+            ([rec("ENERGIE", 10000)], []),
+            ([rec("ENERGIE", 10000)], None))
+        uitleg = "Het gebruikelijke bedrag per keer eind 2025 tegenover eind 2024."
+
+        dearer, cheaper = both.split("Goedkoper geworden</h2>")
+        self.assertIn('<td class="num up-txt">+€ 12,00</td>', dearer)
+        self.assertEqual((dearer.count(uitleg), cheaper.count(uitleg)), (1, 0))
+        # de grootste besparing bovenaan, met min en de kleur voor minder uitgeven
+        self.assertLess(cheaper.index("Energie"), cheaper.index("Internet"))
+        cells = re.findall(r'<td class="num down-txt">([^<]*)</td>', cheaper)
+        self.assertEqual(cells, ["−€ 120,00", "−€ 60,00", "−€ 180,00"])
+        self.assertIn("<td>Samen</td>", cheaper)
+        self.assertNotIn("up-txt", cheaper)
+
+        # alleen goedkoper: de uitleg staat bij de tabel Goedkoper geworden
+        dearer, cheaper = only_cheaper.split("Goedkoper geworden</h2>")
+        self.assertIn("Geen vaste lasten duurder geworden.", dearer)
+        self.assertEqual((dearer.count(uitleg), cheaper.count(uitleg)), (0, 1))
+
+        # een lege stand eind vorig jaar vergelijkt wel: twee lege meldingen
+        self.assertIn("Geen vaste lasten duurder geworden.", empty)
+        self.assertIn("Geen vaste lasten goedkoper geworden.", empty)
+        self.assertNotIn(uitleg, empty)
+
+        # zonder vorig jaar één melding en geen blok Goedkoper geworden
+        self.assertEqual(none.count("Nog geen vorig jaar om mee te vergelijken."), 1)
+        self.assertNotIn("Goedkoper geworden", none)
 
 
 VAC = "vacationsYear(yearMonths(%r)).map((x) => [x.v.name, x.before, x.there])"
