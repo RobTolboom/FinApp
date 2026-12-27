@@ -20,6 +20,11 @@ nu de koppeling met de transacties en dus het totaal wist.
   bijgewerkt.
 - Een afgerond label kan niet worden toegekend of afgehaald; daarvoor eerst
   *Weer openen*.
+- In de gebruikersteksten heet een label voortaan **project**, overal in de
+  app (zie *Woordkeuze*). In code, API en database blijft het `label`.
+- De tests van de overgang van versie 3 naar 4 blijven: ze testen de omzetting
+  die elke bestaande database krijgt, en het terugzetten van de back-up die
+  de app vóór het omzetten maakt (die is van versie 3).
 
 ## Omvang
 
@@ -33,6 +38,7 @@ In de omvang:
 - Projecten, Transacties (menu "+ label", bulkactie, labelfilter) en het blok
   *Projecten* in het Jaaroverzicht.
 - Terugzetten van een back-up: versie 4 herkennen.
+- Woordkeuze: "label" wordt "project" in alle gebruikersteksten.
 
 Niet in de omvang:
 
@@ -135,8 +141,30 @@ uids. Afhalen van een verwijderd label blijft zoals nu.
 
 - Het blok *Projecten* blijft tellen zoals nu: elk label met een gelabelde
   transactie in het jaar, dus ook een jaar met alleen een terugbetaling.
-  Afgeronde labels tellen gewoon mee. Achter de naam van een afgerond
+  Afgeronde projecten tellen gewoon mee. Achter de naam van een afgerond
   project staat "afgerond". De bedragen veranderen niet.
+
+## Woordkeuze
+
+Het tabblad heet *Projecten* en afronden spreekt over "project afgerond".
+Daarom zegt de app in alle gebruikersteksten "project" in plaats van
+"label". Een label voor een reis heet dan ook "project"; vakanties zijn een
+apart onderdeel. Alleen tekst; identifiers, CSS-klassen, `data-`attributen,
+API-velden en de database blijven `label`.
+
+- Transacties: "+ project" (en `aria-label` "Project kiezen voor …"),
+  "Alle projecten", "Project toekennen", "Project weghalen", "Vink
+  transacties aan om een project toe te kennen", "Transacties van project X,
+  over alle periodes", "Een projectfilter geldt voor alle periodes", de
+  meldingen ("Project X toegekend", "Project X van deze transactie
+  gehaald", "Niets gewijzigd: …"), en de tip onderaan.
+- Projecten: "Nieuw project", "Nog geen projecten", de uitleg *Zo werkt het*
+  en de meldingen bij aanmaken en verwijderen.
+- Server: de foutmeldingen in `Store.label` en `Store.tx_labels` ("Geef het
+  project een naam", "Er bestaat al een project met deze naam", …).
+- `README.md` regel 23: "projecten toekennen". De regel over de back-up
+  (regel 84, de inhoud van de database) mag "labels" houden.
+- Bestaande tests die op deze teksten controleren, worden bijgewerkt.
 
 ## Takenlijst
 
@@ -170,6 +198,8 @@ uids. Afhalen van een verwijderd label blijft zoals nu.
    bulkkeuze wordt afgerond, alle labels afgerond, een verwijderd label dat
    het actieve filter was.
 5. Jaaroverzicht: "afgerond" achter de naam; test.
+5a. Woordkeuze: alle gebruikersteksten volgens *Woordkeuze*; tests die op
+   tekst controleren bijwerken.
 6. Controle in de browser met demogegevens en verzonnen labels: afronden,
    weer openen, filteren, Jaaroverzicht; licht en donker thema; 390 px.
 7. Release-tekst (later, bij de release): **Let op** over de omzetting naar
@@ -219,3 +249,10 @@ afgeleid; twee lijsten labels in `renderTx`; gedrag bij twee tabbladen;
 onbekend id bij afronden en openen; lege toestand op Projecten; de
 bevestiging bij verwijderen; het Jaaroverzicht houdt zijn huidige regel
 (ook een jaar met alleen een terugbetaling); extra acceptatiecriteria.
+
+## Na het overleg met de eigenaar
+
+- "+ label" wordt "+ project", en dan consequent: alle gebruikersteksten
+  zeggen "project" (*Woordkeuze*).
+- De tests van de overgang van versie 3 naar 4 blijven, na uitleg; de
+  eigenaar ging akkoord.
