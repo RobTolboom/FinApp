@@ -1,9 +1,9 @@
 """Tests voor het tabblad Jaaroverzicht (#100): welke maanden meetellen
 (yearMonths), de bedragen (yearSums), de grafiek Maandritme met tot vier
-jaren (yearBars, #164), vermogen en hypotheek (networthAt,
-networthYear, mortgageYear), vaste lasten per jaarultimo (fixedYear),
-vakanties (vacationsYear), meldingen (yearWarnings), doorklikken naar
-Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
+jaren (yearBars, #164), vermogen en hypotheek (networthAt met valueOn,
+geleidelijk tussen waarderingen, #171; networthYear, mortgageYear), vaste
+lasten per jaarultimo (fixedYear), vakanties (vacationsYear), meldingen
+(yearWarnings), doorklikken naar Transacties (showTx) en de render met de jaarkeuze in de kop. Ook de
 projecttotalen (labelAmount, labelStats, renderProjects; #81), omdat het
 Jaaroverzicht projecten op dezelfde manier telt als het tabblad Projecten.
 En op het tabblad Vermogen: de melding bij het hypotheekpatroon (#104), de
@@ -326,10 +326,11 @@ class VermogenEnHypotheek(JSTestCase):
         r = self.run_js([{"data": d, "expr": "networthYear(yearMonths('2026'))"}])[0]
         rows = {x["name"]: [x["begin"], x["end"]] for x in r["rows"]}
         self.assertEqual(rows["Rekeningen"], [100000 + 23000, 100000 + 34000])
-        self.assertEqual(rows["Woning"], [30000000, 32000000])
+        # 31 december 2025 ligt 364 van de 516 dagen tussen de twee waarderingen (#171)
+        self.assertEqual(rows["Woning"], [31410853, 32000000])
         self.assertEqual(rows["Lening ouders"], [0, 1000000])     # er nog niet: begint op 0
         self.assertEqual(rows["Hypotheek (restschuld)"], [20000000, 19500000])
-        self.assertEqual(r["begin"], 123000 + 30000000 - 20000000)
+        self.assertEqual(r["begin"], 123000 + 31410853 - 20000000)
         self.assertEqual(r["end"], 134000 + 32000000 - 1000000 - 19500000)
 
     def test_gelijk_aan_vermogen(self):
@@ -347,6 +348,68 @@ class VermogenEnHypotheek(JSTestCase):
                             "[networthAt('2026-11').net, networthYear(yearMonths('2026')).end, m && m[1], eur(%d, 1)]" % expected}])[0]
         self.assertEqual(out[:2], [expected, expected])
         self.assertEqual(out[2], out[3])
+
+    def gradual(self):
+        """#171: een dalende schuld met drie waarderingen (de laatste van
+        vandaag), een bezit met een waardering in de toekomst en een post met
+        alleen een toekomstige waardering."""
+        assets = [{"id": 1, "name": "Studieschuld", "side": "schuld", "valuations": [
+                      {"date": "2024-01-31", "value": 2000000}, {"date": "2024-03-31", "value": 1940010},
+                      {"date": "2026-11-20", "value": 1000000}]},
+                  {"id": 2, "name": "Beleggingen", "side": "bezit", "valuations": [
+                      {"date": "2026-06-30", "value": 500000}, {"date": "2027-06-30", "value": 900000}]},
+                  {"id": 3, "name": "Auto", "side": "bezit", "valuations": [{"date": "2027-01-01", "value": 100}]}]
+        return data(base(), end="2026-11-30", networth={"accounts": [], "assets": assets})
+
+    def test_geleidelijk_tussen_waarderingen(self):
+        pv = lambda k: "networthAt('%s', '2026-11-20').posts.map((p) => p.value)" % k
+        out = self.run_js([{"data": self.gradual(), "expr": "[%s]" % ", ".join(pv(k) for k in (
+            "2023-12", "2024-01", "2024-02", "2024-12", "2025-11", "2026-06", "2026-11"))},
+            {"data": self.gradual(), "expr": "const r = networthAt('2026-11', '2026-11-20'); [r.assetsSum, r.debt, r.net]"}])
+        self.assertEqual(out[0], [
+            [None, None, None],            # vóór de eerste waardering: nog geen waarde
+            [2000000, None, None],         # precies op een waardering
+            [1971005, None, None],         # 29 van de 60 dagen (schrikkeljaar), afgerond
+            [1671854, None, None],         # 275 van de 964 dagen
+            [1346166, None, None],
+            [1139441, 500000, None],       # een toekomstige waardering telt nog niet mee
+            [1000000, 500000, None]])      # waardering van vandaag; daarna blijft die gelden
+        self.assertEqual(out[1], [500000, 1000000, -500000])
+
+    def test_geleidelijk_op_het_scherm(self):
+        # Vermogen: de lijst toont de laatst ingevoerde waarde (geen
+        # toekomstige), het kerncijfer is gelijk aan die lijst en het verschil
+        # met een jaar geleden volgt de grafiek. Een post met alleen een
+        # waardering later deze maand geeft nog geen meetpunt. Daarbij
+        # de nieuwe uitleg en geen banknaam, ook niet op Importeren; het
+        # Jaaroverzicht zegt dat de waarde tussen twee waarderingen geschat is.
+        d = self.gradual()
+        d["imports"] = []
+        later = data(base(), end="2026-11-30", networth={"accounts": [], "assets": [
+            {"id": 1, "name": "Auto", "side": "bezit", "valuations": [{"date": "2026-11-25", "value": 100}]}]})
+        stub = "for (const s of ['#drop', '#file']) document.querySelector(s).addEventListener = () => {};"
+        out = self.run_js([
+            {"data": d, "expr": "localToday = () => '2026-11-20'; S.editAsset = null; S.partDetail = null;"
+                                " renderNetworth(); const h = __el('#tab-networth');"
+                                " [h, eur(-500000, 1), eur(1000000, 1), eur(1346166 - 500000, 1), eur(900000, 1)]"},
+            {"data": later, "expr": "localToday = () => '2026-11-20'; renderNetworth(); __el('#tab-networth')"},
+            {"data": d, "expr": stub + " renderImport(); __el('#tab-import')"},
+            {"data": d, "expr": "localToday = () => '2026-11-20'; S.year = '2025'; renderYear(); __el('#tab-year')"}])
+        h, net, debt, diff, future = out[0]
+        self.assertIn('<div class="v">%s</div>' % net, h)
+        self.assertIn("−%s" % debt, h)                                  # Studieschuld in de lijst
+        self.assertIn("+%s t.o.v. een jaar geleden" % diff, h)
+        self.assertNotIn(future, h)
+        self.assertIn('<div class="v">–</div>', out[1])
+        self.assertNotIn("<svg", out[1])
+        self.assertIn("Tussen twee waarderingen van een post loopt de waarde geleidelijk (naar rato van de dagen)"
+                      " van de ene naar de andere; na de laatste waardering geldt die waarde.", h)
+        self.assertIn("CAMT.053-bestand van je bank nog een keer", h)
+        self.assertIn("<strong>Je bank:</strong> transacties downloaden", out[2])
+        self.assertIn("Tussen twee waarderingen is de waarde van een post geschat.", out[3])
+        for html in (h, out[2], out[3]):
+            self.assertNotIn("Lanschot", html)
+            self.assertNotIn("laatst ingevoerde waarde", html)
 
     def test_ontbrekend_begin(self):
         nw, _ = self.nw()
