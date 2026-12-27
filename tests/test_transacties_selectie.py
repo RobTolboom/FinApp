@@ -6,7 +6,11 @@ bestand al in de JavaScript-job draait):
   transacties aan- of uitvinkt (#78);
 - een selectie bevat alleen transacties die in de tabel staan: "alles
   selecteren" neemt alleen de zichtbare rijen, en wat door een ander filter,
-  een andere periode of de limiet uit beeld raakt, valt uit de selectie (#80).
+  een andere periode of de limiet uit beeld raakt, valt uit de selectie (#80);
+- het maandfilter (#165): de keuzelijst toont de maanden van de lijst, de
+  nieuwste bovenaan, met "(lopend)" of "(onvolledig)"; met een maand gekozen
+  toont de lijst alleen die maand; buiten de periode, bij een labelfilter en
+  na doorklikken (showTx) staat het weer op Alle maanden.
 
 De test draait renderTx en de handlers uit app/static/app.js met node, via
 jsdriver.py, en kijkt welk verzoek de bulkactie naar de server stuurt. Alle
@@ -15,7 +19,9 @@ gegevens zijn verzonnen.
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
 """
+import json
 import os
+import re
 import sys
 import unittest
 
@@ -43,7 +49,7 @@ def data(txs):
 
 # Zet de app in een begintoestand: Transacties, standaardfilter, lege selectie.
 RESET = ("S.sel = new Set(); S.bulkLabel = undefined; __fetches.length = 0;"
-         "Object.assign(S.txFilter, { q: '', cat: '', source: '', flow: '', fixedOnly: false, label: '', limit: 300 });"
+         "Object.assign(S.txFilter, { q: '', cat: '', source: '', flow: '', fixedOnly: false, label: '', month: '', limit: 300 });"
          "renderTx();")
 
 
@@ -156,6 +162,198 @@ class SelectieTest(JSTestCase):
           __fire("change", { id: "sel-all", checked: true });
           return [...S.sel];""")
         self.assertEqual(out, ["bank:t0001"])
+
+
+def months(first, last):
+    """De maanden van 'first' t/m 'last' ("JJJJ-MM")."""
+    out, (y, m) = [], map(int, first.split("-"))
+    while "%d-%02d" % (y, m) <= last:
+        out.append("%d-%02d" % (y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def year_data(end="2026-12-15", first="2025-01"):
+    """Per maand van 'first' t/m de maand van 'end' drie transacties (twee
+    uitgaven, één inkomst), de laatste op 'end' zelf."""
+    txs, i = [], 0
+    for k in months(first, end[:7]):
+        for amount in (-1000, -2500, 5000):
+            i += 1
+            txs.append(tx(i, k, amount))
+    txs.append(dict(tx(i + 1, end[:7], -700), date=end))
+    return data(txs)
+
+
+def option_values(html):
+    """De opties van het maandfilter als (waarde, tekst)."""
+    sel = re.search(r'<select id="f-month"[^>]*>(.*?)</select>', html, re.S)
+    return re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', sel.group(1)) if sel else None
+
+
+class MaandfilterTest(JSTestCase):
+    def run1(self, d, steps, period="12"):
+        return self.run_js([{"data": d, "period": period, "expr": "(() => {" + RESET + steps + "})()"}])[0]
+
+    def test_options_newest_first_with_running_month(self):
+        # gegevens tot half december: december is lopend, de periode van
+        # 12 maanden loopt van december 2025 t/m november, plus december
+        html = self.run1(year_data(), 'return __el("#tab-tx");')
+        opts = option_values(html)
+        self.assertEqual(opts[0], ("", "Alle maanden"))
+        self.assertEqual(opts[1], ("2026-12", "december 2026 (lopend)"))
+        self.assertEqual(opts[2], ("2026-11", "november 2026"))
+        self.assertEqual(opts[-1], ("2025-12", "december 2025"))
+        self.assertEqual([v for v, _ in opts[1:]], list(reversed(months("2025-12", "2026-12"))))
+
+    def test_full_last_month_has_no_suffix(self):
+        opts = option_values(self.run1(year_data(end="2026-11-30"), 'return __el("#tab-tx");'))
+        self.assertEqual(opts[1], ("2026-11", "november 2026"))
+        self.assertEqual(opts[-1], ("2025-12", "december 2025"))
+        self.assertFalse(any("(" in label for _, label in opts))
+
+    def test_lagging_source_is_incomplete(self):
+        # de bank loopt t/m 31 december, Amex t/m 15 december: december is
+        # niet lopend maar onvolledig
+        d = year_data(end="2026-12-31")
+        d["sources"]["amex"] = {"count": 1, "from": "2025-01-05", "to": "2026-12-15"}
+        opts = option_values(self.run1(d, 'return __el("#tab-tx");'))
+        self.assertEqual(opts[1], ("2026-12", "december 2026 (onvolledig)"))
+        # Amex t/m 20 november: november onvolledig, december lopend
+        d = year_data()
+        d["sources"]["amex"] = {"count": 1, "from": "2025-01-05", "to": "2026-11-20"}
+        opts = option_values(self.run1(d, 'return __el("#tab-tx");'))
+        self.assertEqual(opts[1:3], [("2026-12", "december 2026 (lopend)"), ("2026-11", "november 2026 (onvolledig)")])
+        self.assertEqual(opts[3], ("2026-10", "oktober 2026"))
+
+    def test_closed_year(self):
+        # een afgesloten jaar terwijl er nieuwere gegevens zijn: januari t/m
+        # december van dat jaar, zonder achtervoegsel
+        opts = option_values(self.run1(year_data(), 'return __el("#tab-tx");', period="y2025"))
+        self.assertEqual([v for v, _ in opts[1:]], list(reversed(months("2025-01", "2025-12"))))
+        self.assertFalse(any("(" in label for _, label in opts))
+
+    def test_month_filters_list_count_and_balance(self):
+        out = self.run1(year_data(), """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          const html = __el("#tab-tx"), months = [...new Set(S.txList.map((t) => t.date.slice(0, 7)))], n = S.txList.length;
+          __fire("change", { id: "f-flow", value: "out" });
+          return [months, n, html, S.txList.length, __el("#tab-tx")];""")
+        months_, n, html, n_out, html_out = out
+        self.assertEqual(months_, ["2026-11"])
+        self.assertEqual(n, 3)
+        self.assertRegex(html, r"3 transacties · saldo €\s?15,00</span>")
+        self.assertIn('<option value="2026-11" selected>november 2026</option>', html)
+        self.assertEqual(n_out, 2)
+        self.assertRegex(html_out, r"2 transacties · saldo €\s?-35,00</span>")
+
+    def test_month_without_transactions(self):
+        d = data([tx(1, "2026-10"), tx(2, "2026-12")])
+        out = self.run1(d, """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          __fire("change", { id: "sel-all", checked: true });
+          return [S.txList.length, S.sel.size, __el("#tab-tx")];""")
+        self.assertEqual(out[:2], [0, 0])
+        self.assertRegex(out[2], r"0 transacties · saldo €\s?0,00</span>")
+        self.assertNotIn("data-more", out[2])
+
+    def test_period_change_outside_resets_month(self):
+        # op een ander tabblad de periode wisselen: de maand valt buiten de
+        # nieuwe periode en gaat terug naar Alle maanden, met de gewone limiet
+        out = self.run1(year_data(), """
+          S.txFilter.month = "2025-12"; S.txFilter.limit = 800; S.tab = "fixed";
+          __fire("change", { id: "period", value: "3" });
+          const outside = [S.txFilter.month, S.txFilter.limit];
+          S.txFilter.month = "2026-10";
+          __fire("change", { id: "period", value: "6" });
+          const inside = S.txFilter.month;
+          S.tab = "tx";
+          __fire("change", { id: "period", value: "3" });
+          return [outside, inside, S.txFilter.month, __el("#tab-tx")];""")
+        self.assertEqual(out[0], ["", 300])
+        self.assertEqual(out[1], "2026-10")
+        self.assertEqual(out[2], "2026-10")
+        self.assertIn('<option value="2026-10" selected>oktober 2026</option>', out[3])
+
+    def test_reload_outside_period_resets_month(self):
+        # na een import op een ander tabblad valt de maand bij terugkeer buiten
+        # de periode van 12 maanden
+        newer = year_data(end="2027-03-10")
+        out = self.run1(year_data(), """
+          __fire("change", { id: "f-month", value: "2025-12" });
+          S.txFilter.limit = 800; S.tab = "import"; S.data = __case.newer;
+          renderTx();
+          return [S.txFilter.month, S.txFilter.limit, S.txList.length,
+                  S.txList.some((t) => t.date < "2026-03")];""".replace("__case.newer", repr_js(newer)))
+        # 13 maanden (maart 2026 t/m maart 2027) van drie transacties, plus één op de einddatum
+        self.assertEqual(out, ["", 300, 40, False])
+
+    def test_label_filter_turns_month_off(self):
+        d = year_data()
+        d["transactions"][-1]["labels"] = [1]            # januari 2025, buiten de periode
+        d["transactions"][0]["labels"] = [1]
+        out = self.run1(d, """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          __fire("change", { id: "f-label", value: "1" });
+          const viaMenu = [S.txFilter.month, S.txList.length, __el("#tab-tx")];
+          __fire("click", { dataset: { clearlabel: "1" } });
+          const cleared = [S.txFilter.month, option_values(__el("#tab-tx")).length];
+          __fire("change", { id: "f-month", value: "2026-11" });
+          __fire("click", { dataset: { labelfilter: "1" } });
+          return [viaMenu, cleared, S.txFilter.month, S.txFilter.label];
+          function option_values(h) { return h.match(/<select id="f-month"[^>]*>.*?<\\/select>/s)[0].match(/<option/g); }""")
+        via_menu, cleared, month_after_click, label = out
+        self.assertEqual(via_menu[:2], ["", 2])
+        self.assertEqual(option_values(via_menu[2]), [("", "Alle maanden")])
+        self.assertIn('<select id="f-month" aria-label="Maand" disabled title="Een labelfilter geldt voor alle periodes">',
+                      via_menu[2])
+        self.assertEqual(cleared, ["", 14])
+        self.assertEqual([month_after_click, label], ["", "1"])
+
+    def test_show_tx_resets_month(self):
+        out = self.run1(year_data(), """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          showTx({ flow: "out" });
+          return [S.txFilter.month, __el("#tab-tx")];""")
+        self.assertEqual(out[0], "")
+        sel = re.search(r'<select id="f-month"[^>]*>(.*?)</select>', out[1], re.S).group(1)
+        self.assertNotIn("selected", sel)
+
+    def test_selection_follows_month(self):
+        # #80: alles in november selecteren, dan oktober: de selectie is leeg,
+        # en een bulkactie neemt alleen de rij uit oktober
+        out = self.run1(year_data(), """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          __fire("change", { id: "sel-all", checked: true });
+          const before = S.sel.size;
+          __fire("change", { id: "f-month", value: "2026-10" });
+          const after = S.sel.size, uid = S.txList[0].uid;
+          __fire("change", { dataset: { sel: uid }, checked: true });
+          __fire("click", { dataset: { bulklabel: "add" } });
+          return [before, after, __fetches[0].body.uids, uid, S.txList[0].date.slice(0, 7)];""")
+        self.assertEqual(out[:2], [3, 0])
+        self.assertEqual(out[2], [out[3]])
+        self.assertEqual(out[4], "2026-10")
+
+    def test_limit_and_selection_back_to_all_months(self):
+        # 350 transacties in november, 5 in december: in november met Toon meer
+        # alles selecteren, dan Alle maanden: limiet 300, alleen zichtbare rijen
+        d = data([tx(i, "2026-11") for i in range(350)] + [tx(i, "2026-12") for i in range(400, 405)])
+        out = self.run1(d, """
+          __fire("change", { id: "f-month", value: "2026-11" });
+          const first = S.txFilter.limit;
+          __fire("click", { dataset: { more: "1" } });
+          __fire("change", { id: "sel-all", checked: true });
+          const all = S.sel.size;
+          __fire("change", { id: "f-month", value: "" });
+          const shown = new Set(S.txList.map((t) => t.uid));
+          return [first, all, S.txFilter.limit, S.txList.length, S.sel.size, [...S.sel].every((u) => shown.has(u))];""")
+        self.assertEqual(out, [300, 350, 300, 300, 295, True])
+
+
+def repr_js(value):
+    """Een Python-waarde als JavaScript-uitdrukking (JSON)."""
+    return json.dumps(value)
 
 
 # Foutenlog en mislukte start (#65). De start bij het laden van app.js wacht

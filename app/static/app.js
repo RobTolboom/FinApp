@@ -7,7 +7,7 @@ const S = {
   tab: "overview",
   settingsTab: "accounts",
   period: "12",
-  txFilter: { q: "", cat: "", source: "", flow: "", fixedOnly: false, limit: 300 },
+  txFilter: { q: "", cat: "", source: "", flow: "", fixedOnly: false, label: "", month: "", limit: 300 },
   applyToMerchant: true,
   showInactive: false,
 };
@@ -1902,9 +1902,10 @@ function exportFixedCsv() {
    hoofdgroep ("c:..." of "g:...") of richting, de andere filters (ook een
    label, dat de periode negeert) gaan eraf. Met 'period' ("y2025", "12")
    komt ook de periodekeuze daarop te staan, zodat de lijst bij het blok past;
-   zonder blijft de gekozen periode staan. */
+   zonder blijft de gekozen periode staan. Het maandfilter gaat terug naar
+   Alle maanden (#165). */
 function showTx({ cat = "", flow = "", period = "" } = {}) {
-  Object.assign(S.txFilter, { cat, q: "", source: "", flow, fixedOnly: false, label: "", limit: 300 });
+  Object.assign(S.txFilter, { cat, q: "", source: "", flow, fixedOnly: false, label: "", month: "", limit: 300 });
   if (period) {
     S.period = period;
     const sel = $("#period");
@@ -1912,6 +1913,25 @@ function showTx({ cat = "", flow = "", period = "" } = {}) {
   }
   S.tab = "tx";
   render();
+}
+
+/* Het maandfilter bij Transacties (#165) geldt alleen binnen de periode: valt
+   de gekozen maand erbuiten (na een periodewissel, of na een import of
+   herladen), dan gaat het terug naar Alle maanden, met de gewone limiet. */
+function clampTxMonth(r) {
+  const f = S.txFilter;
+  if (f.month && (!r || f.month < r.from || f.month > r.txTo)) { f.month = ""; f.limit = 300; }
+}
+
+/* De maanden voor het maandfilter: dezelfde als de lijst bij Alle maanden
+   toont (van het begin van de periode tot het einde van de transactielijst),
+   de nieuwste bovenaan. Een onvolledige maand aan het eind heet "lopend" als
+   de nieuwste gegevens zelf nog niet tot het eind van die maand lopen, en
+   anders "onvolledig" (een bron loopt achter). */
+function txMonthOptions(r) {
+  const part = new Set(r.partial), last = lastFullMonth(S.data.end_date);
+  return monthsBetween(r.from, r.txTo).reverse().map((k) => [k, `${MONTHS_FULL[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}` +
+    (!part.has(k) ? "" : k === r.endKey && k > last ? " (lopend)" : " (onvolledig)")]);
 }
 
 function renderTx() {
@@ -1922,7 +1942,11 @@ function renderTx() {
   const labels = S.data.labels || [];
   // een labelfilter op een label dat niet meer bestaat, vervalt
   if (f.label && !labels.some((l) => l.id === +f.label)) f.label = "";
+  // een labelfilter gaat over alle periodes; het maandfilter geldt dan niet
+  if (f.label) f.month = "";
+  clampTxMonth(r);
   let list = f.label ? S.data.transactions.filter((t) => (t.labels || []).includes(+f.label))
+    : f.month ? S.data.transactions.filter((t) => monthKey(t.date) === f.month)
     : S.data.transactions.filter((t) => monthKey(t.date) >= r.from && monthKey(t.date) <= r.txTo);
   S.sel = S.sel || new Set();
   const fpick = parsePick(f.cat), fmeta = catMeta();
@@ -1953,6 +1977,7 @@ function renderTx() {
     <div class="panel">
       <div class="filters">
         <input type="search" id="f-q" placeholder="Zoek op naam of omschrijving" value="${esc(f.q)}">
+        <select id="f-month" aria-label="Maand" ${f.label ? 'disabled title="Een labelfilter geldt voor alle periodes"' : ""}><option value="">Alle maanden</option>${f.label ? "" : txMonthOptions(r).map(([k, l]) => `<option value="${k}" ${f.month === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select id="f-cat"><option value="">Alle categorieën</option>${groupedOptions(cats, f.cat, { groups: true })}</select>
         <select id="f-source"><option value="">Bank en Amex</option><option value="bank" ${f.source === "bank" ? "selected" : ""}>Bank</option><option value="amex" ${f.source === "amex" ? "selected" : ""}>Amex</option></select>
         <select id="f-flow"><option value="">In en uit</option><option value="out" ${f.flow === "out" ? "selected" : ""}>Alleen uitgaand</option><option value="in" ${f.flow === "in" ? "selected" : ""}>Alleen inkomend</option><option value="excl" ${f.flow === "excl" ? "selected" : ""}>Uitgesloten van gemiddelden</option></select>
@@ -2949,7 +2974,7 @@ document.addEventListener("click", async (e) => {
       toast(done); await reload();
     }
     else if (b.dataset.labelfilter) {
-      Object.assign(S.txFilter, { cat: "", q: "", source: "", flow: "", fixedOnly: false, limit: 300, label: b.dataset.labelfilter });
+      Object.assign(S.txFilter, { cat: "", q: "", source: "", flow: "", fixedOnly: false, month: "", limit: 300, label: b.dataset.labelfilter });
       S.tab = "tx"; render();
     }
     else if (b.dataset.clearlabel) { S.txFilter.label = ""; renderTx(); }
@@ -3059,13 +3084,14 @@ document.addEventListener("change", async (e) => {
   const el = e.target;
   const f = S.txFilter;
   try {
-    if (el.id === "period") { S.period = el.value; render(); }
+    if (el.id === "period") { S.period = el.value; clampTxMonth(periodRange()); render(); }
     else if (el.id === "restore-file") await checkRestoreFile(el.files && el.files[0]);
     else if (el.id === "f-cat") { f.cat = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-source") { f.source = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-flow") { f.flow = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "f-fixed") { f.fixedOnly = el.checked; renderTx(); }
-    else if (el.id === "f-label") { f.label = el.value; f.limit = 300; renderTx(); }
+    else if (el.id === "f-label") { f.label = el.value; f.month = ""; f.limit = 300; renderTx(); }
+    else if (el.id === "f-month") { f.month = el.value; f.limit = 300; renderTx(); }
     else if (el.id === "home-learn") {
       await api("/api/home", { action: "set_learn", learn: el.checked });
       toast(el.checked ? "Plaatsen worden automatisch bijgeleerd" : "Automatisch bijleren staat uit"); await reload();
