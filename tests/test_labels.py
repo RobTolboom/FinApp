@@ -236,14 +236,21 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(self.links(), [])
 
     def test_assign_and_remove_refused_when_archived(self):
+        # meer dan 500 uids, met bestaande transacties in de eerste en in een
+        # latere groep van 500: niets mag veranderen, ook niet gedeeltelijk
+        with self.store.conn() as c:
+            c.execute("INSERT INTO transactions (uid, source, date, amount, counterparty, description, merchant_key) "
+                      "VALUES ('bank:c', 'bank', '2026-03-03', -700, 'Bouwmarkt Voorbeeld', '', 'BOUWMARKT VOORBEELD')")
+        self.store.tx_labels({"label_id": self.lid, "uids": ["bank:c"], "action": "add"})
         self.act("archive")
-        many = ["bank:x%04d" % i for i in range(1234)] + ["bank:b"]
+        fake = ["bank:x%04d" % i for i in range(1234)]
+        many = ["bank:a", "bank:b"] + fake[:700] + ["bank:c"] + fake[700:]
         for action in ("add", "remove"):
             for uids in (["bank:b"], ["bank:a"], many):
                 with self.assertRaises(app.InvoerFout, msg=(action, len(uids))) as ctx:
                     self.store.tx_labels({"label_id": self.lid, "uids": uids, "action": action})
                 self.assertEqual(str(ctx.exception), "Dit project is afgerond. Open het eerst weer op Projecten.")
-        self.assertEqual(self.links(), [("bank:a", self.lid)])
+                self.assertEqual(self.links(), [("bank:a", self.lid), ("bank:c", self.lid)])
         # een ander, open label blijft gewoon werken
         self.assertEqual(self.store.tx_labels({"label_id": self.other, "uids": ["bank:b"], "action": "add"})["count"], 1)
 

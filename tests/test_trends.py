@@ -386,6 +386,8 @@ class ReloadVolgorde(JSTestCase):
             "const set = () => { S.ruleForm = { id: 3 }; S.ruleFormShown = S.ruleForm; S.sel = new Set(['t1']);"
             " S.bulkLabel = 2; S.editAsset = 4; S.editPart = 5; S.partDetail = 6; S.mMatchDraft = 'HYPO'; };"
             "const kept = () => [S.ruleForm, S.ruleFormShown, S.sel.size, S.bulkLabel, S.editAsset, S.editPart, S.partDetail, S.mMatchDraft ?? null];"
+            # een open project, anders wist applyData de selectie al (#174)
+            "S.data.labels = [{ id: 2, name: 'Verbouwing' }];"
             "S.data.generation = 'oud'; set(); S.reloadSeq = 1;"
             "applyData(1, Object.assign({}, S.data)); const same = kept();"
             "applyData(1, Object.assign({}, S.data, { generation: 'nieuw' }));"

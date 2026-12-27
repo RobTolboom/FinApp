@@ -310,6 +310,42 @@ class AfgerondTest(JSTestCase):
         self.assertIn("Tip: alle projecten zijn afgerond.", html)
         self.assertEqual([sel_after, bulk_after], [0, 1])
 
+    def test_all_archived_while_on_projects(self):
+        # Codex-review: de selectie vervalt ook als Transacties niet in beeld
+        # is, en komt niet terug na Weer openen
+        out = self.run1(data([tx(1), tx(2)]), """
+          __fire("change", { id: "sel-all", checked: true });
+          const before = S.sel.size;
+          S.tab = "projects";
+          const done = JSON.parse(JSON.stringify(__case.data));
+          done.labels.forEach((l) => (l.archived_at = "2026-12-01"));
+          applyData(S.reloadSeq = (S.reloadSeq || 0) + 1, done);
+          const after = [S.sel.size, S.bulkLabel, S.labelMenu];
+          applyData(S.reloadSeq = S.reloadSeq + 1, JSON.parse(JSON.stringify(__case.data)));
+          S.tab = "tx"; renderTx();
+          return [before, after, S.sel.size];""")
+        self.assertEqual(out, [2, [0, None, None], 0])
+
+    def test_failed_reload_after_refusal(self):
+        out = self.run1(data([tx(1), tx(2)]), """
+          __replies["/api/tx_labels"] = [{ status: 400, body: { error: "Dit project is afgerond. Open het eerst weer op Projecten." } }];
+          __replies["/api/data"] = [{ status: 500, body: { error: "Er ging iets mis" } }];
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          await __fire("click", { dataset: { labeltoggle: "2", labeltx: "bank:t0001" } });
+          return toastText();""")
+        self.assertEqual(out, "Dit project is afgerond. Open het eerst weer op Projecten. "
+                              "Vernieuwen lukte niet; laad de pagina opnieuw.")
+
+    def test_names_are_escaped(self):
+        d = self.archived_data()
+        d["labels"][2]["name"] = '<b>Reis</b> "x"'
+        out = self.run1(d, """
+          __fire("change", { id: "f-label", value: "3" });
+          return __el("#tab-tx");""")
+        self.assertNotIn("<b>Reis", out)
+        self.assertIn('<optgroup label="Afgerond"><option value="3" selected>&lt;b&gt;Reis&lt;/b&gt; &quot;x&quot;</option>', out)
+        self.assertIn("project <strong>&lt;b&gt;Reis&lt;/b&gt; &quot;x&quot;</strong> (afgerond)", out)
+
     def test_deleted_label_that_was_the_filter(self):
         out = self.run1(self.archived_data(), """
           __fire("change", { id: "f-label", value: "3" });

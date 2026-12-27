@@ -904,7 +904,8 @@ class ProjectAfronden(JSTestCase):
 
     def test_ingeklapt_blok(self):
         html = self.render(self.labels(None, "2027-05-03", "2027-06-10"))
-        self.assertIn('data-archivedlabels="1" aria-expanded="false"', html)
+        self.assertIn('data-archivedlabels="1" aria-expanded="false"><span', html)
+        self.assertNotIn("aria-controls", html)
         self.assertIn("Afgeronde projecten (2)", html)
         self.assertIn("Verbouwing", html)
         self.assertNotIn("Zolder", html)
@@ -966,6 +967,10 @@ class ProjectAfronden(JSTestCase):
         asked, sent, msg = self.handle(self.labels(), {"dellabel": "7"})
         self.assertEqual(sent, [["/api/labels", {"action": "delete", "id": 7}], ["/api/data", None]])
         self.assertEqual(msg, "Project Verbouwing verwijderd")
+        # een afgerond project: geen advies om af te ronden
+        asked, sent, msg = self.handle(self.labels(None, "2027-05-03"), {"dellabel": "8"}, answer=False)
+        self.assertIn("Project Zolder verwijderen?", asked[0])
+        self.assertNotIn("Afronden", asked[0])
 
     def test_jaaroverzicht_toont_afgerond(self):
         # een afgerond project telt mee in de jaren met uitgaven, met "afgerond" erachter
@@ -977,6 +982,13 @@ class ProjectAfronden(JSTestCase):
         self.assertIn('Fietsreis <span class="muted" style="font-size:12px">afgerond</span></td>', y2026)
         self.assertNotIn("Zolder", y2026)
         self.assertIn('Zolder <span class="muted" style="font-size:12px">afgerond</span></td>', out[1])
+        # de bedragen veranderen niet door afronden, ook niet in een jaar met
+        # alleen een terugbetaling
+        txs = self.txs() + [tx("2024-04-01", 1500, "Terugbetalingen (Tikkie e.d.)", labels=[9])]
+        sums = [self.run_js([{"data": data(txs, end="2026-11-30", labels=ls), "expr": SUMS % y} for y in ("2024", "2025", "2026")])
+                for ls in (self.labels(), self.labels("2027-01-01", "2027-01-02", "2027-01-03"))]
+        self.assertEqual([r["labels"] for r in sums[0]], [r["labels"] for r in sums[1]])
+        self.assertEqual(sums[0][0]["labels"], {"9": {"cost": 0, "refunds": 1500}})
 
 
 class Ontsnappen(JSTestCase):

@@ -88,6 +88,9 @@ function applyData(seq, data) {
     S.mSettings = S.mQueue = undefined; S.mPending = 0;      // de wachtrij van saveMortgageSettings
   }
   S.data = data;
+  // geen open projecten meer (#174): de selectie en de keuzes vervallen, ook
+  // als Transacties niet in beeld is, zodat ze niet terugkomen na Weer openen
+  if (!openLabels().length) { S.sel = new Set(); S.bulkLabel = null; S.labelMenu = null; }
   // een testuitslag hoort bij de oude gegevens (#50); de invoer blijft staan
   S.ruleTest = null; S.ruleTestSeq = (S.ruleTestSeq || 0) + 1;
   buildPeriodSelect();
@@ -1023,7 +1026,9 @@ async function postTxLabels(body) {
   } catch (err) {
     if (err.status !== 400) throw err;
     toastError(err);
-    try { await reload(); } catch (e) { /* de melding staat al */ }
+    try { await reload(); } catch (e) {
+      toast(`${err.message} Vernieuwen lukte niet; laad de pagina opnieuw.`, 10000);
+    }
     return null;
   }
 }
@@ -1123,7 +1128,7 @@ function renderProjects() {
           : labels.length ? `<div class="panel empty"><strong>Geen open projecten</strong>Alle projecten zijn afgerond. Maak rechts een nieuw project aan, of open er een weer onder <em>Afgeronde projecten</em>.</div>`
           : `<div class="panel empty"><strong>Nog geen projecten</strong>Maak rechts een project aan, bijvoorbeeld voor een reis of de auto.</div>`}
         ${done.length ? `<div class="panel">
-          <button class="grouptoggle" data-archivedlabels="1" aria-expanded="${openDone}" aria-controls="archived-projects"><span class="caret" aria-hidden="true">${openDone ? "▾" : "▸"}</span><strong>Afgeronde projecten (${done.length})</strong></button>
+          <button class="grouptoggle" data-archivedlabels="1" aria-expanded="${openDone}"${openDone ? ' aria-controls="archived-projects"' : ""}><span class="caret" aria-hidden="true">${openDone ? "▾" : "▸"}</span><strong>Afgeronde projecten (${done.length})</strong></button>
         </div>
         ${openDone ? `<div id="archived-projects">${done.map(card).join("")}</div>` : ""}` : ""}
       </div>
@@ -2678,7 +2683,7 @@ function backupPanelHtml(state) {
     <div class="panel" id="backup-panel">
       <h2>Back-up</h2>
       <p class="muted" style="font-size:13px;margin-top:-4px">Een back-up is een kopie van al je gegevens in FinApp:
-        transacties, categorieën en regels, labels, vakanties, vermogen, hypotheek en instellingen.
+        transacties, categorieën en regels, projecten, vakanties, vermogen, hypotheek en instellingen.
         Bewaar hem op een veilige plek.</p>
       <div class="notice">Het bestand bevat al je financiële gegevens, met rekeningnummers en namen van tegenpartijen.
         Deel het niet en bewaar het niet onversleuteld in de cloud.</div>
@@ -3203,7 +3208,7 @@ document.addEventListener("click", async (e) => {
     else if (b.dataset.dellabel) {
       const l = labelMap()[+b.dataset.dellabel];
       if (!l || !confirm(`Project ${l.name} verwijderen? Het totaal en de koppeling met de transacties verdwijnen; `
-        + "de transacties zelf blijven bestaan. Wil je het project alleen afsluiten, kies dan Afronden.")) return;
+        + "de transacties zelf blijven bestaan." + (l.archived_at ? "" : " Wil je het project alleen afsluiten, kies dan Afronden."))) return;
       await api("/api/labels", { action: "delete", id: l.id }); toast(`Project ${l.name} verwijderd`); await reload();
     }
     else if (b.dataset.archivelabel || b.dataset.reopenlabel) {
@@ -3215,7 +3220,15 @@ document.addEventListener("click", async (e) => {
         : `Project ${l.name} afgerond. Je vindt het onder Afgeronde projecten.`);
       await reload();
     }
-    else if (b.dataset.archivedlabels) { S.openArchivedLabels = !S.openArchivedLabels; renderProjects(); }
+    else if (b.dataset.archivedlabels) {
+      // het blok uit- of inklappen laat de invoer bij Nieuw project staan en
+      // houdt de focus op de knop
+      const keep = ["#l-name", "#l-vac"].map((id) => [id, $(id) && $(id).value]);
+      S.openArchivedLabels = !S.openArchivedLabels; renderProjects();
+      for (const [id, v] of keep) if (v != null && $(id)) $(id).value = v;
+      const btn = $("[data-archivedlabels]");
+      if (btn && btn.focus) btn.focus();
+    }
     else if (b.dataset.editasset) { S.editAsset = S.editAsset === +b.dataset.editasset ? null : +b.dataset.editasset; renderNetworth(); }
     else if (b.dataset.savevalue) {
       await api("/api/assets", { action: "value", id: +b.dataset.savevalue, value: $("#a-val").value, date: $("#a-date").value });
