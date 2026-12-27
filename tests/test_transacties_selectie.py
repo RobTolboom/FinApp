@@ -11,6 +11,9 @@ bestand al in de JavaScript-job draait):
   nieuwste bovenaan, met "(lopend)" of "(onvolledig)"; met een maand gekozen
   toont de lijst alleen die maand; buiten de periode, bij een labelfilter en
   na doorklikken (showTx) staat het weer op Alle maanden.
+- label per regel (#168): de knop "+ label" staat alleen op gewone regels
+  als er labels zijn; het blok toont per label of het al is toegekend, een
+  keuze stuurt één uid naar /api/tx_labels en laat filters en selectie staan.
 
 De test draait renderTx en de handlers uit app/static/app.js met node, via
 jsdriver.py, en kijkt welk verzoek de bulkactie naar de server stuurt. Alle
@@ -162,6 +165,81 @@ class SelectieTest(JSTestCase):
           __fire("change", { id: "sel-all", checked: true });
           return [...S.sel];""")
         self.assertEqual(out, ["bank:t0001"])
+
+
+class LabelPerRegelTest(JSTestCase):
+    """#168. Escape, Tab, een klik buiten het blok en de focus kent de
+    nep-DOM niet; die zijn in de browser nagelopen."""
+
+    def run1(self, d, steps):
+        reset = RESET + "S.labelMenu = null; S.labelBusy = false; const toastText = () => document.querySelector('#toast').textContent;"
+        return self.run_js([{"data": d, "expr": "(async () => {" + reset + steps + "})()"}])[0]
+
+    def test_button_and_menu(self):
+        d = data([tx(1), tx(3, synthetic=True)])
+        d["transactions"][1]["labels"] = [1]                # tx(1); tx(3) staat bovenaan (nieuwer)
+        out = self.run1(d, """
+          const plain = __el("#tab-tx");
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          const open = __el("#tab-tx"), opened = S.labelMenu;
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });          // nogmaals: dicht
+          const closed = S.labelMenu;
+          __fire("input", { id: "f-q", value: "winkel 3" });                  // zoekt nog: regel 1 valt straks weg
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          const afterSearch = S.labelMenu;
+          S.txFilter.q = ""; S.labelMenu = "bank:t0001"; S.data.labels = []; renderTx();
+          return [plain, open, opened, closed, afterSearch, S.labelMenu, __el("#tab-tx")];""")
+        plain, open_, opened, closed, after_search, no_labels_menu, no_labels = out
+        self.assertEqual(plain.count("data-labelmenu="), 1, "een knop op de berekende regel")
+        self.assertIn('data-labelmenu="bank:t0001" aria-expanded="false"', plain)
+        self.assertIn('aria-label="Label kiezen voor Winkel 1 op 2 nov 2026"', plain)
+        self.assertNotIn('class="labelmenu"', plain)
+        self.assertEqual(opened, "bank:t0001")
+        self.assertIn('aria-expanded="true" aria-controls="lm-1"', open_)
+        self.assertIn('id="lm-1" role="group" aria-label="Labels van Winkel 1 op 2 nov 2026"', open_)
+        self.assertEqual(re.findall(r'data-labeltoggle="(\d)" data-labeltx="bank:t0001" aria-pressed="(\w+)"', open_),
+                         [("1", "true"), ("2", "false")])
+        self.assertEqual([closed, after_search, no_labels_menu], [None, None, None])
+        self.assertNotIn("data-labelmenu=", no_labels)
+
+    def test_toggle_keeps_filters_and_selection(self):
+        d = data([tx(1), tx(2)])
+        d["transactions"][1]["labels"] = [1]
+        d["labels"][1]["color"] = "#336699"
+        out = self.run1(d, """
+          S.sel.add("bank:t0002"); S.txFilter.source = "bank"; renderTx();
+          const updated = JSON.parse(JSON.stringify(__case.data));
+          updated.transactions.find((t) => t.uid === "bank:t0001").labels = [1, 2];
+          __replies["/api/tx_labels"] = [{ status: 200, body: { ok: true, count: 1 } }, { status: 200, body: { ok: true, count: 0 } }];
+          __replies["/api/data"] = [{ status: 200, body: updated }, { status: 200, body: updated }];
+          const toasts = [];
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          await __fire("click", { dataset: { labeltoggle: "2", labeltx: "bank:t0001" } });
+          toasts.push(toastText(), S.labelMenu);
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          await __fire("click", { dataset: { labeltoggle: "1", labeltx: "bank:t0001" } });
+          toasts.push(toastText());
+          return [__fetches.filter((f) => f.path === "/api/tx_labels").map((f) => f.body), toasts,
+                  [...S.sel], S.txFilter.source, __el("#tab-tx").includes('style="--lc:#336699" data-labelfilter="2"')];""")
+        bodies, toasts, sel, source, chip = out
+        self.assertEqual(bodies, [{"label_id": 2, "uids": ["bank:t0001"], "action": "add"},
+                                  {"label_id": 1, "uids": ["bank:t0001"], "action": "remove"}])
+        self.assertEqual(toasts, ["Label Zakelijk toegekend", None,
+                                  "Niets gewijzigd: deze transactie had label Verbouwing al niet meer"])
+        self.assertEqual([sel, source, chip], [["bank:t0002"], "bank", True])
+
+    def test_second_choice_waits_and_bulk_still_works(self):
+        out = self.run1(data([tx(1), tx(2)]), """
+          __fire("change", { dataset: { sel: "bank:t0002" }, checked: true });
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          __fire("click", { dataset: { labeltoggle: "1", labeltx: "bank:t0001" } });     // antwoord blijft uit
+          __fire("click", { dataset: { labeltoggle: "2", labeltx: "bank:t0002" } });     // tweede keuze, andere regel
+          const busy = toastText();
+          __fire("click", { dataset: { bulklabel: "add" } });
+          return [busy, __fetches.map((f) => f.body)];""")
+        self.assertEqual(out, ["Even wachten: de vorige labelwijziging is nog bezig",
+                               [{"label_id": 1, "uids": ["bank:t0001"], "action": "add"},
+                                {"label_id": 1, "uids": ["bank:t0002"], "action": "add"}]])
 
 
 def months(first, last):

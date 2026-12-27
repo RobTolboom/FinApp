@@ -217,6 +217,16 @@ table.cmp tr.catlink:hover td { background: var(--bg); }
 .bulkbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--bg); margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 .bulkbar.active { background: var(--accent-soft); color: var(--accent); }
 .bulkbar button[disabled] { opacity: .5; cursor: default; }
+/* Label per regel (#168): de knop bij de labelchips en het blok dat hij uitklapt */
+button.labeladd { margin-left: 4px; padding: 1px 5px; font-size: 11.5px; }
+.labelmenu { display: flex; flex-wrap: wrap; gap: 6px; max-width: 360px; margin: 6px 0 2px; padding: 6px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.labelmenu button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 9px 3px 7px;
+  font-size: 12px; text-align: left; overflow-wrap: anywhere; border-left: 3px solid var(--lc, var(--line)); }
+.labelmenu .check { width: .8em; color: var(--accent); font-weight: 700; visibility: hidden; }
+.labelmenu button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); border-left-color: var(--lc, var(--accent)); }
+.labelmenu button[aria-pressed="true"] .check { visibility: visible; }
+@media (max-width: 520px) { .labelmenu button, button.labeladd { min-height: 32px; } }
 .panel.project h2 .dot { width: 11px; height: 11px; }
 .stackbar { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; }
 .stackbar span { display: block; height: 100%; }

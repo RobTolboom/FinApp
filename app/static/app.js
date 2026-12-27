@@ -84,7 +84,7 @@ function applyData(seq, data) {
   // bewerkingen wijzen naar rijen van de vorige en vervallen
   if (S.data && S.data.generation !== data.generation) {
     S.ruleForm = S.ruleFormShown = S.bulkLabel = S.editAsset = S.editPart = S.partDetail = null;
-    S.sel = new Set(); S.mMatchDraft = undefined;
+    S.sel = new Set(); S.mMatchDraft = undefined; S.labelMenu = null;
     S.mSettings = S.mQueue = undefined; S.mPending = 0;      // de wachtrij van saveMortgageSettings
   }
   S.data = data;
@@ -970,6 +970,65 @@ function labelChips(t) {
   const m = labelMap();
   return (t.labels || []).filter((id) => m[id]).map((id) =>
     `<span class="tag label" style="--lc:${esc(m[id].color)}" data-labelfilter="${id}" title="Toon alle transacties met dit label">${esc(m[id].name)}</span>`).join("");
+}
+
+/* Label per regel (#168): de knop "+ label" bij de labelchips klapt in de
+   cel een blok uit met alle labels (S.labelMenu is de uid). Een label kiezen
+   kent het toe of haalt het eraf, alleen voor die ene transactie. Niet op
+   berekende regels en niet zonder labels; dat bepaalt renderTx. */
+const labelMenuName = (t) => `${t.counterparty || "(onbekend)"} op ${fmtDate(t.date)}`;
+
+function labelMenuButton(t, i) {
+  const open = S.labelMenu === t.uid;
+  return `<button class="link small labeladd" data-labelmenu="${esc(t.uid)}" aria-expanded="${open}"${open ? ` aria-controls="lm-${i}"` : ""}
+    aria-label="Label kiezen voor ${esc(labelMenuName(t))}">+ label</button>`;
+}
+
+function labelMenuHtml(t, i, labels) {
+  if (S.labelMenu !== t.uid) return "";
+  const has = new Set(t.labels || []);
+  return `<div class="labelmenu" id="lm-${i}" role="group" aria-label="Labels van ${esc(labelMenuName(t))}">${labels.map((l) =>
+    `<button style="--lc:${esc(l.color)}" data-labeltoggle="${l.id}" data-labeltx="${esc(t.uid)}" aria-pressed="${has.has(l.id)}"><span class="check" aria-hidden="true">✓</span>${esc(l.name)}</button>`).join("")}</div>`;
+}
+
+const findLabelButton = (uid) => [...document.querySelectorAll("[data-labelmenu]")].find((x) => x.dataset.labelmenu === uid);
+
+/* Sluit het labelblok zonder de tabel opnieuw te tekenen: een klik die het
+   sluit (op een vinkje of keuzelijst in een andere rij) moet nog op hetzelfde
+   element aankomen. Met focus: terug op de knop. */
+function closeLabelMenu(focus) {
+  const uid = S.labelMenu;
+  if (!uid) return;
+  S.labelMenu = null;
+  const m = $(".labelmenu");
+  if (m && m.remove) m.remove();
+  const btn = findLabelButton(uid);
+  if (!btn) return;
+  btn.setAttribute("aria-expanded", "false");
+  btn.removeAttribute("aria-controls");
+  if (focus) btn.focus();
+}
+
+/* Kent een label toe aan of haalt het van één transactie (#168), via
+   /api/tx_labels met één uid. Het blok sluit na de keuze. Na het herladen
+   gaat de focus terug op de knop, maar alleen als hij daar nog stond en er
+   intussen geen ander element de focus kreeg (S.focusSeq): wie tijdens het
+   wachten elders verder werkt, wordt niet teruggehaald. Verdwijnt de regel
+   (labelfilter, label afgehaald), dan naar de knop op dezelfde plek. */
+async function toggleTxLabel(uid, labelId) {
+  const list = S.txList || [], t = list.find((x) => x.uid === uid), l = labelMap()[labelId];
+  closeLabelMenu(true);
+  if (!t || !l) return;
+  const remove = (t.labels || []).includes(labelId), idx = list.indexOf(t);
+  const r = await api("/api/tx_labels", { label_id: labelId, uids: [uid], action: remove ? "remove" : "add" });
+  toast(!r.count ? `Niets gewijzigd: deze transactie had label ${l.name} ${remove ? "al niet meer" : "al"}`
+    : remove ? `Label ${l.name} van deze transactie gehaald` : `Label ${l.name} toegekend`);
+  const a = document.activeElement, btn = findLabelButton(uid), seq = S.focusSeq;
+  const refocus = !a || a === document.body || (btn && a === btn);
+  if (!(await reload()) || !refocus || S.focusSeq !== seq) return;
+  const all = [...document.querySelectorAll("[data-labelmenu]")];
+  const again = all.find((x) => x.dataset.labelmenu === uid) || all[Math.min(idx, all.length - 1)] || $("#f-label");
+  if (again && again.focus) again.focus();
 }
 
 /* Het bedrag waarmee een transactie in een project telt (#81). Een
@@ -2022,6 +2081,8 @@ function renderTx() {
   const visible = new Set(selectable.map((t) => t.uid));
   for (const uid of [...S.sel]) if (!visible.has(uid) || !labels.length) S.sel.delete(uid);
   S.txList = selectable;
+  // het labelblok van een regel die uit beeld is, vervalt (#168)
+  if (S.labelMenu && (!labels.length || !visible.has(S.labelMenu))) S.labelMenu = null;
   // het gekozen label blijft staan als de lijst opnieuw wordt opgebouwd (#78)
   if (!labels.some((l) => l.id === S.bulkLabel)) S.bulkLabel = labels.length ? labels[0].id : null;
   const main = mainCardholder();
@@ -2052,7 +2113,7 @@ function renderTx() {
       </div>` : `<p class="muted" style="font-size:12.5px">Tip: maak bij <em>Projecten</em> een label aan om transacties te groeperen per reis of project.</p>`}
       <table>
         <tr>${labels.length ? `<th style="width:26px"><input type="checkbox" id="sel-all" title="Alle ${selectable.length} zichtbare transacties selecteren" ${selectable.length && selectable.every((t) => S.sel.has(t.uid)) ? "checked" : ""}></th>` : ""}<th>Datum</th><th>Omschrijving</th><th>Categorie</th><th class="num">Bedrag</th><th></th></tr>
-        ${shown.map((t) => `<tr>
+        ${shown.map((t, i) => `<tr>
           ${labels.length ? `<td>${t.synthetic ? "" : `<input type="checkbox" class="selbox" data-sel="${esc(t.uid)}" ${S.sel.has(t.uid) ? "checked" : ""}>`}</td>` : ""}
           <td class="num" style="text-align:left">${fmtDate(t.date)}</td>
           <td>${esc(t.counterparty || "(onbekend)")}
@@ -2060,10 +2121,11 @@ function renderTx() {
             ${t.group ? '<span class="tag fixed">vast</span>' : ""}
             ${t.excluded ? '<span class="tag warn">uitgesloten</span>' : ""}
             ${t.reason.startsWith("vakantie") ? `<span class="tag">${esc(t.reason)}</span>` : ""}
-            ${labelChips(t)}
+            ${labelChips(t)}${labels.length && !t.synthetic ? labelMenuButton(t, i) : ""}
             ${t.synthetic ? '<span class="tag">berekend deel van de termijn</span>' : ""}
             ${t.split_repayment ? `<span class="tag" title="Totale termijn ${eur(t.orig_amount)}">rente e.d.; ${eur(t.split_repayment)} aflossing apart</span>` : ""}
-            <div class="desc" title="${esc(t.description)}">${esc(t.description)}${t.foreign_amt ? " · " + esc(t.foreign_amt) : ""}</div></td>
+            <div class="desc" title="${esc(t.description)}">${esc(t.description)}${t.foreign_amt ? " · " + esc(t.foreign_amt) : ""}</div>
+            ${labels.length && !t.synthetic ? labelMenuHtml(t, i, labels) : ""}</td>
           <td>${t.synthetic ? `<span class="muted" style="font-size:12.5px">${esc(t.category)}</span>`
             : `<select data-uid="${esc(t.uid)}" title="Bron: ${esc(t.reason)}">${catOpts(t.category)}</select>`}</td>
           <td class="num ${t.amount > 0 ? "pos" : "neg"}">${eur(t.amount)}</td>
@@ -2905,6 +2967,9 @@ function ownAccountSuggestions() {
 /* ------------------------------------------------------------ events */
 
 document.addEventListener("click", async (e) => {
+  // een klik buiten het labelblok en zijn knop sluit het (#168), ook op een
+  // plek zonder knop; pas na de klik, zodat er niets onder de muis verschuift
+  if (S.labelMenu && !e.target.closest(".labelmenu, [data-labelmenu]")) closeLabelMenu(false);
   const b = e.target.closest("button, .catrow, .catlink, .tag.label, g.hover");
   if (!b) return;
   try {
@@ -3033,6 +3098,28 @@ document.addEventListener("click", async (e) => {
     }
     else if (b.dataset.clearlabel) { S.txFilter.label = ""; renderTx(); }
     else if (b.dataset.clearsel) { S.sel.clear(); renderTx(); }
+    else if (b.dataset.labelmenu) {
+      const uid = b.dataset.labelmenu;
+      if (S.labelMenu === uid) { closeLabelMenu(true); return; }
+      // een zoekopdracht die nog wacht, eerst verwerken: die kan de regel
+      // laten verdwijnen en zou de focus anders straks naar het zoekveld halen
+      flushSearch();
+      if (!(S.txList || []).some((t) => t.uid === uid)) {
+        // de regel viel weg door de zoekopdracht: de focus terug in het zoekveld
+        const q = $("#f-q");
+        if (q && q.focus) q.focus();
+        return;
+      }
+      S.labelMenu = uid; renderTx();
+      const first = $(".labelmenu button");
+      if (first && first.focus) first.focus();
+    }
+    else if (b.dataset.labeltoggle) {
+      // één wijziging tegelijk: een tweede keuze stuurt geen tweede verzoek
+      if (S.labelBusy) { toast("Even wachten: de vorige labelwijziging is nog bezig"); return; }
+      S.labelBusy = true;
+      try { await toggleTxLabel(b.dataset.labeltx, +b.dataset.labeltoggle); } finally { S.labelBusy = false; }
+    }
     else if (b.dataset.bulklabel) {
       // een zoekopdracht die nog wacht, eerst verwerken: die kan de selectie
       // verkleinen, en de bulkactie mag alleen zichtbare rijen raken (#80)
@@ -3175,6 +3262,17 @@ document.addEventListener("change", async (e) => {
       await reload();
     }
   } catch (err) { toastError(err); }
+});
+
+// telt elke focuswissel, zodat toggleTxLabel ziet of de gebruiker tijdens het
+// herladen elders verder is gegaan (#168)
+document.addEventListener("focusin", () => { S.focusSeq = (S.focusSeq || 0) + 1; });
+
+// Escape sluit het labelblok (#168), alleen als de focus erin of op de knop staat
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !S.labelMenu || !e.target.closest || !e.target.closest(".labelmenu, [data-labelmenu]")) return;
+  e.preventDefault();
+  closeLabelMenu(true);
 });
 
 let qTimer = null, qPending = "";
