@@ -1,4 +1,5 @@
-"""Tests voor het beheren van labels. Alle gegevens zijn verzonnen.
+"""Tests voor het beheren van labels, ook afronden en weer openen (#174).
+Alle gegevens zijn verzonnen.
 
 Draaien vanuit de hoofdmap:
     python3 -m unittest discover -s tests
@@ -7,6 +8,8 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import date
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 
@@ -36,20 +39,20 @@ class LabelTest(unittest.TestCase):
     def test_rename_to_existing_name_gives_clear_message(self):
         with self.assertRaises(ValueError) as ctx:
             self.store.label({"action": "rename", "id": self.a, "name": "Zakelijk"})
-        self.assertEqual(str(ctx.exception), "Er bestaat al een label met deze naam")
+        self.assertEqual(str(ctx.exception), "Er bestaat al een project met deze naam")
         self.assertEqual(self.names(), {self.a: "Verbouwing", self.b: "Zakelijk"})
 
     def test_rename_to_empty_name_is_refused(self):
         for name in ("", "   ", None):
             with self.assertRaises(ValueError) as ctx:
                 self.store.label({"action": "rename", "id": self.a, "name": name})
-            self.assertEqual(str(ctx.exception), "Geef het label een naam")
+            self.assertEqual(str(ctx.exception), "Geef het project een naam")
         self.assertEqual(self.names()[self.a], "Verbouwing")
 
     def test_add_existing_name_gives_the_same_message(self):
         with self.assertRaises(ValueError) as ctx:
             self.store.label({"action": "add", "name": "Zakelijk"})
-        self.assertEqual(str(ctx.exception), "Er bestaat al een label met deze naam")
+        self.assertEqual(str(ctx.exception), "Er bestaat al een project met deze naam")
 
 
 class TxLabelTest(unittest.TestCase):
@@ -142,13 +145,118 @@ class TxLabelTest(unittest.TestCase):
         for lid in (None, [1], "abc", {}):
             with self.assertRaises(ValueError, msg=repr(lid)) as ctx:
                 self.store.tx_labels({"label_id": lid, "uids": ["bank:a"], "action": "add"})
-            self.assertEqual(str(ctx.exception), "Ongeldig label")
+            self.assertEqual(str(ctx.exception), "Ongeldig project")
 
     def test_invalid_uids_refused(self):
         for uids in ([["bank:a"]], [1], [{"uid": "bank:a"}], "bank:a"):
             with self.assertRaises(ValueError, msg=repr(uids)):
                 self.call("add", uids)
         self.assertEqual(self.labelled(), [])
+
+
+class ArchiveTest(unittest.TestCase):
+    """#174: een label afronden en weer openen. Toekennen en afhalen kan pas
+    weer na openen; de koppelingen en het totaal blijven staan."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = app.Store(os.path.join(self.dir.name, "finapp.db"))
+        self.lid = self.store.label({"action": "add", "name": "Verbouwing"})["id"]
+        self.other = self.store.label({"action": "add", "name": "Zakelijk"})["id"]
+        with self.store.conn() as c:
+            c.executemany("INSERT INTO transactions (uid, source, date, amount, counterparty, description, merchant_key) "
+                          "VALUES (?,?,?,?,'Bouwmarkt Voorbeeld','','BOUWMARKT VOORBEELD')",
+                          [("bank:a", "bank", "2026-03-01", -1000), ("bank:b", "bank", "2026-03-02", -2500)])
+        self.store.tx_labels({"label_id": self.lid, "uids": ["bank:a"], "action": "add"})
+
+    def on(self, day):
+        """date.today() in app.py op een vaste dag."""
+        fake = mock.patch.object(app, "date", wraps=date)
+        m = fake.start()
+        self.addCleanup(fake.stop)
+        m.today.return_value = date.fromisoformat(day)
+
+    def archived(self):
+        with self.store.conn() as c:
+            return {r["id"]: r["archived_at"] for r in c.execute("SELECT id, archived_at FROM labels")}
+
+    def links(self):
+        with self.store.conn() as c:
+            return sorted((r["uid"], r["label_id"]) for r in c.execute("SELECT uid, label_id FROM tx_labels"))
+
+    def act(self, action, lid=None):
+        return self.store.label({"action": action, "id": self.lid if lid is None else lid})
+
+    def test_new_label_is_open(self):
+        self.assertEqual(self.archived(), {self.lid: None, self.other: None})
+        self.assertIsNone([l for l in self.store.data()["labels"] if l["id"] == self.lid][0]["archived_at"])
+
+    def test_archive_twice_keeps_the_first_date(self):
+        self.on("2027-05-03")
+        self.assertEqual(self.act("archive"), {"ok": True})
+        self.on("2027-06-10")
+        self.act("archive")
+        self.assertEqual(self.archived(), {self.lid: "2027-05-03", self.other: None})
+        data = {l["id"]: l for l in self.store.data()["labels"]}
+        self.assertEqual(data[self.lid]["archived_at"], "2027-05-03")
+        self.assertEqual(self.links(), [("bank:a", self.lid)])
+
+    def test_reopen_twice(self):
+        self.act("archive")
+        self.act("reopen")
+        self.act("reopen")
+        self.assertEqual(self.archived(), {self.lid: None, self.other: None})
+        self.assertEqual(self.links(), [("bank:a", self.lid)])
+
+    def test_unknown_id(self):
+        for action in ("archive", "reopen"):
+            with self.assertRaises(app.InvoerFout, msg=action) as ctx:
+                self.act(action, 999)
+            self.assertEqual(str(ctx.exception), "Dit project bestaat niet meer; laad de pagina opnieuw")
+
+    def test_deleted_between_two_actions(self):
+        self.act("archive")
+        self.act("delete")
+        with self.assertRaises(app.InvoerFout):
+            self.act("reopen")
+        self.assertEqual(self.archived(), {self.other: None})
+        self.assertEqual(self.links(), [])
+
+    def test_rename_and_delete_still_work_when_archived(self):
+        self.on("2027-05-03")
+        self.act("archive")
+        self.store.label({"action": "rename", "id": self.lid, "name": "Keuken"})
+        with self.store.conn() as c:
+            self.assertEqual(tuple(c.execute("SELECT name, archived_at FROM labels WHERE id=?", (self.lid,)).fetchone()),
+                             ("Keuken", "2027-05-03"))
+        self.assertEqual(self.links(), [("bank:a", self.lid)])
+        self.act("delete")
+        self.assertEqual(self.archived(), {self.other: None})
+        self.assertEqual(self.links(), [])
+
+    def test_assign_and_remove_refused_when_archived(self):
+        self.act("archive")
+        many = ["bank:x%04d" % i for i in range(1234)] + ["bank:b"]
+        for action in ("add", "remove"):
+            for uids in (["bank:b"], ["bank:a"], many):
+                with self.assertRaises(app.InvoerFout, msg=(action, len(uids))) as ctx:
+                    self.store.tx_labels({"label_id": self.lid, "uids": uids, "action": action})
+                self.assertEqual(str(ctx.exception), "Dit project is afgerond. Open het eerst weer op Projecten.")
+        self.assertEqual(self.links(), [("bank:a", self.lid)])
+        # een ander, open label blijft gewoon werken
+        self.assertEqual(self.store.tx_labels({"label_id": self.other, "uids": ["bank:b"], "action": "add"})["count"], 1)
+
+    def test_after_reopen_assign_works_again(self):
+        self.act("archive")
+        self.act("reopen")
+        self.assertEqual(self.store.tx_labels({"label_id": self.lid, "uids": ["bank:b"], "action": "add"})["count"], 1)
+        self.assertEqual(self.store.tx_labels({"label_id": self.lid, "uids": ["bank:a"], "action": "remove"})["count"], 1)
+        self.assertEqual(self.links(), [("bank:b", self.lid)])
+
+    def test_remove_from_deleted_label_still_allowed(self):
+        self.act("delete")
+        self.assertEqual(self.store.tx_labels({"label_id": self.lid, "uids": ["bank:a"], "action": "remove"})["count"], 0)
 
 
 class SplitMortgageLabelTest(unittest.TestCase):

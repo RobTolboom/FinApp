@@ -579,10 +579,14 @@ V0_TRANSACTIONS = """CREATE TABLE transactions (
     creditor_id TEXT, mandate_id TEXT, cardholder TEXT, foreign_amt TEXT,
     merchant_key TEXT, import_id INTEGER)"""
 LATEST = len(app.MIGRATIONS)
-# SCHEMA zoals vóór _migrate_3, zonder de kolom reversal (#153)
+# SCHEMA zoals vóór _migrate_4, zonder de kolom labels.archived_at (#174),
+# en daarvan afgeleid vóór _migrate_3, ook zonder de kolom reversal (#153)
+ARCHIVED_COLUMN = ", archived_at TEXT);"
+assert app.SCHEMA.count(ARCHIVED_COLUMN) == 1
+SCHEMA_V3 = app.SCHEMA.replace(ARCHIVED_COLUMN, ");")
 REVERSAL_COLUMN = ",\n    reversal INTEGER NOT NULL DEFAULT 0"
-assert app.SCHEMA.count(REVERSAL_COLUMN) == 1
-SCHEMA_V2 = app.SCHEMA.replace(REVERSAL_COLUMN, "")
+assert SCHEMA_V3.count(REVERSAL_COLUMN) == 1
+SCHEMA_V2 = SCHEMA_V3.replace(REVERSAL_COLUMN, "")
 
 
 def make_db(path, version=LATEST, sql=(), page_size=None, wal=False):
@@ -594,7 +598,7 @@ def make_db(path, version=LATEST, sql=(), page_size=None, wal=False):
     if version == 0:
         c.execute(V0_TRANSACTIONS)
     else:
-        c.executescript(app.SCHEMA if version >= 3 else SCHEMA_V2)
+        c.executescript(app.SCHEMA if version >= 4 else SCHEMA_V3 if version == 3 else SCHEMA_V2)
     if version == 1:
         c.executescript("DROP TABLE own_rules; DROP TABLE error_log;")
     c.execute("PRAGMA user_version=%d" % version)
@@ -777,7 +781,8 @@ class Controle(RestoreBase):
              unreadable % "ongeldige waarde in valuations.asset_id"),
             # INT (geen INTEGER) PRIMARY KEY laat NULL toe; ingevoegd kreeg die een nieuw id
             ("id NULL", lambda: b("ALTER TABLE labels RENAME TO oud; CREATE TABLE labels (id INT PRIMARY KEY, "
-                                  "name TEXT UNIQUE, color TEXT); INSERT INTO labels VALUES (NULL, 'Los', '#000000')"),
+                                  "name TEXT UNIQUE, color TEXT, archived_at TEXT); "
+                                  "INSERT INTO labels VALUES (NULL, 'Los', '#000000', NULL)"),
              unreadable % "ongeldige waarde in labels.id"),
             ("verplicht veld NULL", lambda: b("UPDATE transactions SET date=NULL WHERE uid='b1'"),
              unreadable % "ongeldige waarde in transactions.date"),
@@ -1078,10 +1083,10 @@ class Controle(RestoreBase):
 
 
 class Herstellen(RestoreBase):
-    def test_versie_0_1_en_2_en_de_automatische_kopie(self):
+    def test_oudere_versies_en_de_automatische_kopie(self):
         # precies de migratieback-up die Store bij het starten maakt; de
         # omzettingen draaien daarbij onder de echte authorizer (AUTH_WORK)
-        for version in (0, 1, 2):
+        for version in range(LATEST):
             with self.subTest(version=version):
                 old = make_db(os.path.join(self.other, "oud-v%d.db" % version), version=version)
                 kept = app.Store(old).backup_path
@@ -1100,12 +1105,16 @@ class Herstellen(RestoreBase):
                 # _migrate_3 (#153): de kolom reversal, 0 voor elke bestaande transactie
                 self.assertEqual(rows(self.db, "SELECT uid, reversal FROM transactions ORDER BY uid"),
                                  [("b1", 0), ("b2", 0), ("b3", 0)])
+                # _migrate_4 (#174): elk label open, de koppelingen blijven
+                if version >= 1:
+                    self.assertEqual(rows(self.db, "SELECT id, name, archived_at FROM labels"), [(1, "Verbouwing", None)])
+                    self.assertEqual(rows(self.db, "SELECT uid, label_id FROM tx_labels"), [("b2", 1)])
                 # de automatische kopie terugzetten geeft de gegevens van daarvoor terug
                 self.assertEqual(self.restore(done["backup_path"])[0], 200)
                 self.assertEqual(dump(self.db)["tables"]["transactions"], before["tables"]["transactions"])
         self.wait_no_leftovers()
 
-    def test_versie_3_met_terugboeking(self):
+    def test_huidige_versie_met_terugboeking(self):
         # een back-up van de huidige versie wordt aangenomen, met reversal zoals hij was (#153)
         path = self.backup("UPDATE transactions SET reversal=1 WHERE uid='b3'")
         status, res = self.check(path)
@@ -1116,6 +1125,27 @@ class Herstellen(RestoreBase):
         self.assertEqual(rows(self.db, "SELECT uid, reversal FROM transactions ORDER BY uid"),
                          [("b1", 0), ("b2", 0), ("b3", 1)])
         self.wait_no_leftovers()
+
+    def test_huidige_versie_met_afgerond_project(self):
+        # #174: archived_at komt terug zoals het was, NULL en een datum
+        path = self.backup("INSERT INTO labels (name, color, archived_at) VALUES ('Fietsreis', '#b36f3a', '2026-05-03')",
+                           "INSERT INTO tx_labels VALUES ('b1', 2)")
+        status, res = self.check(path)
+        self.assertEqual((status, res["file"]["version"]), (200, LATEST))
+        status, done = self.confirm(res["token"])
+        self.assertEqual(status, 200, done)
+        self.assertEqual(rows(self.db, "SELECT id, name, archived_at FROM labels ORDER BY id"),
+                         [(1, "Verbouwing", None), (2, "Fietsreis", "2026-05-03")])
+        self.assertEqual(rows(self.db, "SELECT uid, label_id FROM tx_labels ORDER BY uid"), [("b1", 2), ("b2", 1)])
+        self.wait_no_leftovers()
+
+    def test_ongeldige_afrondingsdatum(self):
+        unreadable = "De gegevens in dit bestand kan FinApp niet lezen (%s). Er is niets veranderd."
+        for bad in ("'3-5-2026'", "'2026-02-30'", "'gisteren'", "20260503"):
+            with self.subTest(bad):
+                status, res = self.check(self.backup("UPDATE labels SET archived_at=%s" % bad))
+                self.assertEqual((status, res["error"]), (400, unreadable % "ongeldige datum in labels.archived_at"))
+                self.assertUnchanged()
 
     def test_alleen_eigen_tabellen_kolommen_en_tellers(self):
         path = self.backup("ALTER TABLE transactions ADD COLUMN geheim TEXT",
