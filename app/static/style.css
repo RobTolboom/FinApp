@@ -241,8 +241,11 @@ table.compact td { padding: 5px 6px; font-size: 13px; }
 .big { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .grid2.even { grid-template-columns: 1fr 1fr; gap: 32px; }
 @media (max-width: 960px) { .grid2.even { grid-template-columns: 1fr; gap: 18px; } }
-.legend i.sw-prev { background: var(--var); }
-.bar-prev { fill: var(--var); }
+.legend i.sw-prev, .legend i.sw-prev2, .legend i.sw-prev3 { background: var(--var); }
+.bar-prev, .bar-prev2, .bar-prev3 { fill: var(--var); }
+/* Maandritme (#164): hoe ouder het jaar, hoe lichter */
+.legend i.sw-prev2, .bar-prev2 { opacity: .74; }
+.legend i.sw-prev3, .bar-prev3 { opacity: .5; }
 svg text.barnote { font-size: 10.5px; }
 .chg { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .chg.up { color: var(--exp-text); }
