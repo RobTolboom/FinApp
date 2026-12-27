@@ -20,7 +20,7 @@ niets naar internet verstuurd.
   categorieën, via herkenningsregels (`app/rules.py`), met eigen regels
   (Instellingen › Regels, met een testknop) en handmatige correcties per
   transactie of per tegenpartij.
-- Terugkerende lasten herkennen, vakanties apart zetten, labels toekennen.
+- Terugkerende lasten herkennen, vakanties apart zetten, projecten toekennen.
 - **Trends** over langere tijd: uitgaven, inkomsten en spaarpercentage als
   gemiddelde over 12 maanden, en per hoofdgroep de verandering ten opzichte
   van een jaar eerder.

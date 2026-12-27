@@ -11,9 +11,12 @@ bestand al in de JavaScript-job draait):
   nieuwste bovenaan, met "(lopend)" of "(onvolledig)"; met een maand gekozen
   toont de lijst alleen die maand; buiten de periode, bij een labelfilter en
   na doorklikken (showTx) staat het weer op Alle maanden.
-- label per regel (#168): de knop "+ label" staat alleen op gewone regels
+- label per regel (#168): de knop "+ project" staat alleen op gewone regels
   als er labels zijn; het blok toont per label of het al is toegekend, een
   keuze stuurt één uid naar /api/tx_labels en laat filters en selectie staan.
+- afgeronde projecten (#174): alleen open labels in "+ project", de
+  bulkactie en de vinkjes; het filter toont de afgeronde onder "Afgerond";
+  weigert de server, dan een melding en meteen herladen.
 
 De test draait renderTx en de handlers uit app/static/app.js met node, via
 jsdriver.py, en kijkt welk verzoek de bulkactie naar de server stuurt. Alle
@@ -192,11 +195,11 @@ class LabelPerRegelTest(JSTestCase):
         plain, open_, opened, closed, after_search, no_labels_menu, no_labels = out
         self.assertEqual(plain.count("data-labelmenu="), 1, "een knop op de berekende regel")
         self.assertIn('data-labelmenu="bank:t0001" aria-expanded="false"', plain)
-        self.assertIn('aria-label="Label kiezen voor Winkel 1 op 2 nov 2026"', plain)
+        self.assertIn('aria-label="Project kiezen voor Winkel 1 op 2 nov 2026"', plain)
         self.assertNotIn('class="labelmenu"', plain)
         self.assertEqual(opened, "bank:t0001")
         self.assertIn('aria-expanded="true" aria-controls="lm-1"', open_)
-        self.assertIn('id="lm-1" role="group" aria-label="Labels van Winkel 1 op 2 nov 2026"', open_)
+        self.assertIn('id="lm-1" role="group" aria-label="Projecten van Winkel 1 op 2 nov 2026"', open_)
         self.assertEqual(re.findall(r'data-labeltoggle="(\d)" data-labeltx="bank:t0001" aria-pressed="(\w+)"', open_),
                          [("1", "true"), ("2", "false")])
         self.assertEqual([closed, after_search, no_labels_menu], [None, None, None])
@@ -224,8 +227,8 @@ class LabelPerRegelTest(JSTestCase):
         bodies, toasts, sel, source, chip = out
         self.assertEqual(bodies, [{"label_id": 2, "uids": ["bank:t0001"], "action": "add"},
                                   {"label_id": 1, "uids": ["bank:t0001"], "action": "remove"}])
-        self.assertEqual(toasts, ["Label Zakelijk toegekend", None,
-                                  "Niets gewijzigd: deze transactie had label Verbouwing al niet meer"])
+        self.assertEqual(toasts, ["Project Zakelijk toegekend", None,
+                                  "Niets gewijzigd: deze transactie had project Verbouwing al niet meer"])
         self.assertEqual([sel, source, chip], [["bank:t0002"], "bank", True])
 
     def test_second_choice_waits_and_bulk_still_works(self):
@@ -237,9 +240,111 @@ class LabelPerRegelTest(JSTestCase):
           const busy = toastText();
           __fire("click", { dataset: { bulklabel: "add" } });
           return [busy, __fetches.map((f) => f.body)];""")
-        self.assertEqual(out, ["Even wachten: de vorige labelwijziging is nog bezig",
+        self.assertEqual(out, ["Even wachten: de vorige projectwijziging is nog bezig",
                                [{"label_id": 1, "uids": ["bank:t0001"], "action": "add"},
                                 {"label_id": 1, "uids": ["bank:t0002"], "action": "add"}]])
+
+
+class AfgerondTest(JSTestCase):
+    """#174: een afgerond label (archived_at) kun je niet toekennen of
+    afhalen, maar wel als filter kiezen; de chips blijven staan."""
+
+    def run1(self, d, steps):
+        reset = (RESET + "S.labelMenu = null; S.labelBusy = false; for (const k in __replies) delete __replies[k];"
+                 "document.querySelector('#toast').textContent = '';"
+                 "const toastText = () => document.querySelector('#toast').textContent;")
+        return self.run_js([{"data": d, "expr": "(async () => {" + reset + steps + "})()"}])[0]
+
+    def archived_data(self):
+        d = data([tx(1), tx(2)])
+        d["labels"].append({"id": 3, "name": "Fietsreis", "color": "#336699", "archived_at": "2026-10-01"})
+        d["transactions"][1]["labels"] = [3]             # tx(1)
+        return d
+
+    def test_menu_bulk_and_filter(self):
+        out = self.run1(self.archived_data(), """
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          return __el("#tab-tx");""")
+        menu = re.search(r'<div class="labelmenu".*?</div>', out, re.S).group(0)
+        self.assertEqual(re.findall(r'data-labeltoggle="(\d)"', menu), ["1", "2"])
+        bulk = re.search(r'<select id="bulk-label"[^>]*>(.*?)</select>', out, re.S).group(1)
+        self.assertNotIn("Fietsreis", bulk)
+        flt = re.search(r'<select id="f-label"[^>]*>(.*?)</select>', out, re.S).group(1)
+        self.assertEqual(flt, '<option value="">Alle projecten</option><option value="1" >Verbouwing</option>'
+                              '<option value="2" >Zakelijk</option><optgroup label="Afgerond">'
+                              '<option value="3" >Fietsreis</option></optgroup>')
+        # de chip van het afgeronde project blijft, met zijn eigen kleur, klikbaar als filter
+        self.assertIn('style="--lc:#336699" data-labelfilter="3"', out)
+
+    def test_filter_on_archived_label(self):
+        out = self.run1(self.archived_data(), """
+          __fire("change", { id: "f-label", value: "3" });
+          return [S.txList.map((t) => t.uid), __el("#tab-tx")];""")
+        self.assertEqual(out[0], ["bank:t0001"])
+        self.assertIn("Transacties van project <strong>Fietsreis</strong> (afgerond), over alle periodes.", out[1])
+        self.assertIn('<option value="3" selected>Fietsreis</option>', out[1])
+
+    def test_active_filter_and_bulk_choice_get_archived(self):
+        # het actieve filter blijft staan; de bulkkeuze gaat naar het eerste open label
+        out = self.run1(data([tx(1), tx(2)]), """
+          __fire("change", { id: "bulk-label", value: "2" });
+          __fire("change", { id: "f-label", value: "2" });
+          S.data.labels[1].archived_at = "2026-12-01"; renderTx();
+          return [S.txFilter.label, S.bulkLabel, __el("#tab-tx").includes("(afgerond), over alle periodes")];""")
+        self.assertEqual(out, ["2", 1, True])
+
+    def test_all_archived(self):
+        out = self.run1(data([tx(1), tx(2)]), """
+          __fire("change", { id: "sel-all", checked: true });
+          S.labelMenu = "bank:t0001";
+          S.data.labels.forEach((l) => (l.archived_at = "2026-12-01")); renderTx();
+          const html = __el("#tab-tx"), state = [S.sel.size, S.bulkLabel, S.labelMenu];
+          // weer een open project: de oude selectie komt niet terug
+          S.data.labels[0].archived_at = null; renderTx();
+          return [state, html, S.sel.size, S.bulkLabel];""")
+        state, html, sel_after, bulk_after = out
+        self.assertEqual(state, [0, None, None])
+        for gone in ('id="sel-all"', 'class="selbox"', "data-labelmenu=", 'class="bulkbar'):
+            self.assertNotIn(gone, html)
+        self.assertIn('<optgroup label="Afgerond">', html)
+        self.assertIn("Tip: alle projecten zijn afgerond.", html)
+        self.assertEqual([sel_after, bulk_after], [0, 1])
+
+    def test_deleted_label_that_was_the_filter(self):
+        out = self.run1(self.archived_data(), """
+          __fire("change", { id: "f-label", value: "3" });
+          S.data.labels = S.data.labels.filter((l) => l.id !== 3); renderTx();
+          return [S.txFilter.label, S.txList.length];""")
+        self.assertEqual(out, ["", 2])
+
+    def test_refused_in_other_tab_reloads(self):
+        # een ander tabblad rondde Zakelijk af: de server weigert, de app
+        # meldt het en herlaadt, waarna Zakelijk niet meer te kiezen is
+        out = self.run1(data([tx(1), tx(2)]), """
+          S.tab = "tx";
+          const updated = JSON.parse(JSON.stringify(__case.data));
+          updated.labels[1].archived_at = "2026-12-01";
+          const refused = { status: 400, body: { error: "Dit project is afgerond. Open het eerst weer op Projecten." } };
+          __replies["/api/tx_labels"] = [refused, refused];
+          __replies["/api/data"] = [{ status: 200, body: updated }, { status: 200, body: updated }];
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          await __fire("click", { dataset: { labeltoggle: "2", labeltx: "bank:t0001" } });
+          const one = [toastText(), S.data.labels[1].archived_at];
+          __fire("click", { dataset: { labelmenu: "bank:t0001" } });
+          const menu = __el("#tab-tx");
+          closeLabelMenu(false);
+          // de bulkactie: eerst weer de oude gegevens, met Zakelijk gekozen
+          S.data = JSON.parse(JSON.stringify(__case.data)); S.sel = new Set(["bank:t0002"]); S.bulkLabel = 2; renderTx();
+          document.querySelector('#toast').textContent = '';
+          await __fire("click", { dataset: { bulklabel: "add" } });
+          return [one, menu, toastText(), [...S.sel], S.bulkLabel,
+                  __fetches.filter((f) => f.path !== "/api/data").map((f) => f.body.label_id),
+                  __fetches.filter((f) => f.path === "/api/data").length];""")
+        one, menu, bulk_toast, sel, bulk_label, sent, reloads = out
+        self.assertEqual(one, ["Dit project is afgerond. Open het eerst weer op Projecten.", "2026-12-01"])
+        self.assertEqual(re.findall(r'data-labeltoggle="(\d)"', menu), ["1"])
+        self.assertEqual(bulk_toast, "Dit project is afgerond. Open het eerst weer op Projecten.")
+        self.assertEqual([sel, bulk_label, sent, reloads], [["bank:t0002"], 1, [2, 2], 2])
 
 
 def months(first, last):
@@ -383,7 +488,7 @@ class MaandfilterTest(JSTestCase):
         via_menu, cleared, month_after_click, label = out
         self.assertEqual(via_menu[:2], ["", 2])
         self.assertEqual(option_values(via_menu[2]), [("", "Alle maanden")])
-        self.assertIn('<select id="f-month" aria-label="Maand" disabled title="Een labelfilter geldt voor alle periodes">',
+        self.assertIn('<select id="f-month" aria-label="Maand" disabled title="Een projectfilter geldt voor alle periodes">',
                       via_menu[2])
         self.assertEqual(cleared, ["", 14])
         self.assertEqual([month_after_click, label], ["", "1"])
